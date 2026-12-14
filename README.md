@@ -41,6 +41,7 @@ mmx-hub/
     mmx1/
       config/                hash da ROM (rom.toml), regras da recompilação (recomp.toml)
       src/                   executável do jogo
+      scripts/               entradas de controle reproduzíveis para testes
       hooks/                 widescreen, HUD, save, atalhos
       gen/                   C gerado a partir da ROM (nunca versionado)
     mmx2/

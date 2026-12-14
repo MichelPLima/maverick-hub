@@ -60,19 +60,30 @@ Variáveis de ambiente do snesrecomp úteis para testes reproduzíveis:
 
 ## 5. Gerar o código recompilado
 
-Todo o código gerado sai da ROM e fica em `games/mmx1/gen/`, que nunca vai para o git.
+Todo o código gerado sai da ROM e fica em `games/mmx1/gen/`, que nunca vai para o git. O script de controle `games/mmx1/scripts/pad_intro.sh` leva o jogo do boot até a fase de introdução, sempre com as mesmas entradas.
+
+O ciclo tem quatro passos: profile, geração, validação e filtro.
 
 ```
-cd scratch
-..\build\windows-msvc\Release\mmx1.exe --headless "..\roms\Mega Man X (USA) (Rev 1).sfc" --profile 8192 2> profile.log
-cd ..
-python -I tools/recompiler/build_gen.py "roms/Mega Man X (USA) (Rev 1).sfc" scratch/profile.log games/mmx1/gen --prefix mmx1
-cmake --preset windows-msvc
+# 1. Profile: quais rotinas rodam (pode repetir com outros trajetos; as listas se acumulam)
+. games/mmx1/scripts/pad_intro.sh
+SNESRECOMP_EXIT_FRAME=9001 build/windows-msvc/Release/mmx1.exe --headless "roms/Mega Man X (USA) (Rev 1).sfc" --profile 8192 2> scratch/profile.log
+
+# 2. Geração: autogen do snesrecomp, excluindo o que chega ao escalonador (recomp.toml)
+python -I tools/recompiler/build_gen.py "roms/Mega Man X (USA) (Rev 1).sfc" scratch/profile.log games/mmx1/gen --prefix mmx1 --config games/mmx1/config/recomp.toml
+cmake --preset windows-msvc && cmake --build --preset windows-release
+
+# 3. Validação lockstep de todas as chamadas (lento: cerca de 7 min até o quadro 5000)
+SNESRECOMP_VALIDATE_MAX=1000000 SNESRECOMP_EXIT_FRAME=5001 build/windows-msvc/Release/mmx1.exe --headless "roms/Mega Man X (USA) (Rev 1).sfc" --recomp validate 2> scratch/validate.log
+
+# 4. Filtro: só ficam as rotinas aprovadas (sem falha e sem chamada pulada)
+python -I tools/recompiler/build_gen.py "roms/Mega Man X (USA) (Rev 1).sfc" scratch/vazio.log games/mmx1/gen --prefix mmx1 --config games/mmx1/config/recomp.toml --validated scratch/validate.log
 cmake --build --preset windows-release
 ```
 
-Para que o profile seja salvo, use `SNESRECOMP_EXIT_FRAME` ou feche a janela normalmente.
+Repita os passos 3 e 4 até o número de rotinas parar de mudar. `scratch/vazio.log` é um arquivo vazio: sem profile novo, a lista acumulada é usada como está. O motivo de cada rotina excluída fica em `games/mmx1/gen/excluded.txt`.
 
-Vários profiles se acumulam em `games/mmx1/gen/routines.txt`: rode um para o boot, outro para uma fase e assim por diante.
+Observações:
 
-Depois de gerar, confira as rotinas com `--recomp validate`. O modo `validate` roda a ROM original e, a cada chamada, compara memória e registradores com o que a rotina gerada produziria. Ao sair, imprime uma linha `VALIDATE` por rotina.
+- O validador aceita no máximo 256 rotinas por execução. Acima disso, use `--recomp-range a:b` em execuções separadas.
+- Se o modo `on` travar, faça bisseção com `--recomp-range` para achar a rotina. Se o stderr mostrar `recomp_interp: $XXXXXX exceeded ... pc=80:8097`, a rotina chega ao escalonador por um caminho que a análise estática não vê: acrescente o endereço a `yield` no `recomp.toml`.
