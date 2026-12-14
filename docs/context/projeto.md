@@ -21,7 +21,7 @@ O projeto é gratuito e de código aberto.
 
 ## Dependências e licenças
 
-sp00nznet/snesrecomp, MIT. Base do runtime SNES: PPU, SPC700 com DSP, DMA/HDMA, mapeamentos de cartucho, estrutura de registradores do 65816, kit de operações, tabela de despacho JSR/JSL e ferramentas (disassembler, crawler do call graph). Não traz recompilador automático completo nem Cx4 nem Android.
+sp00nznet/snesrecomp, MIT. Base do runtime SNES: PPU, SPC700 com DSP, DMA/HDMA, mapeamentos de cartucho, estrutura de registradores do 65816, kit de operações, tabela de despacho JSR/JSL e ferramentas (disassembler, crawler do call graph). Também traz o modo "timed", em que a ROM original roda na CPU do LakeSnes e as rotinas recompiladas vão substituindo trechos, com validação lockstep, e o autogen.py, um gerador 65816 → C que converte rotinas inteiras, mas recusa algumas construções (TXS, troca de pilha, larguras de M/X conflitantes). Não traz Cx4 nem Android. Está em alpha e sem versões: o submódulo fica fixado num commit.
 LakeSnes, MIT. Vem dentro do snesrecomp acima.
 ares, ISC. Fonte da emulação do Cx4 no nível de instrução.
 snesrev/zelda3 e snesrev/smw, MIT. Referência de como estruturar runtime, widescreen e configuração de um port de SNES.

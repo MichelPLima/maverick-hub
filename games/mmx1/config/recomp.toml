@@ -1,0 +1,13 @@
+# Configuração da recompilação do X1, lida por tools/recompiler/build_gen.py.
+# Só endereços e motivos: nada aqui é derivado do conteúdo da ROM.
+
+[recomp]
+
+# Rotinas que trocam de pilha: o escalonador de tarefas do jogo. $808100 e
+# $80810C guardam o S da tarefa atual (TSC / STA $34,x) e saltam para o
+# escalonador em $8080B9. Uma rotina que chega a elas, direta ou indiretamente,
+# não pode virar função C comum e fica de fora da geração automática.
+yield = ["808100", "80810C"]
+
+# Exclusões manuais, com o motivo. Formato: "BBAAAA" = "motivo".
+[recomp.exclude]

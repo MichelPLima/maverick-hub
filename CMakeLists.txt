@@ -52,6 +52,19 @@ if(MMX_BUILD_GAMES)
   target_compile_definitions(mmx1 PRIVATE
     MMX1_DEFAULT_ROM_TOML="${CMAKE_SOURCE_DIR}/games/mmx1/config/rom.toml")
 
+  # Código gerado da ROM (tools/recompiler/build_gen.py). Fica fora do git;
+  # sem ele o mmx1 compila e roda só a ROM original.
+  set(MMX1_GEN "${CMAKE_SOURCE_DIR}/games/mmx1/gen/mmx1_gen.c")
+  if(EXISTS "${MMX1_GEN}")
+    target_sources(mmx1 PRIVATE "${MMX1_GEN}")
+    target_compile_definitions(mmx1 PRIVATE MMX1_HAS_GEN=1)
+    # O C gerado não segue o /W4 do projeto.
+    set_source_files_properties("${MMX1_GEN}" PROPERTIES COMPILE_OPTIONS "$<IF:$<C_COMPILER_ID:MSVC>,/W1,-w>")
+    message(STATUS "mmx1: usando código gerado em games/mmx1/gen")
+  else()
+    message(STATUS "mmx1: sem código gerado; só a ROM original")
+  endif()
+
   # Copia o SDL2.dll para junto do executável no Windows.
   if(WIN32 AND TARGET SDL2::SDL2)
     add_custom_command(TARGET mmx1 POST_BUILD
