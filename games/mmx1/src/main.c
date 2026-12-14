@@ -8,7 +8,7 @@
  *
  * Uso:
  *   mmx1 [--headless] [--record out.mp4] <rom> [--config rom.toml]
- *        [--profile N] [--recomp off|validate|on]
+ *        [--profile N] [--recomp off|validate|on] [--fibers off|on]
  *
  *   --config   rom.toml usado na conferência (padrão: o do repositório)
  *   --profile  liga o profiler de chamadas JSR/JSL e, ao sair, imprime no
@@ -21,6 +21,21 @@
  *   --recomp-range a:b
  *              usa só as rotinas de índice a até b-1 da tabela gerada
  *              (depuração: bisseção de uma rotina que falha ou trava)
+ *   --recomp-only arquivo
+ *              usa só as rotinas listadas no arquivo (um endereço BBAAAA por
+ *              linha; '#' começa comentário). Combina com --recomp-range.
+ *   --fibers   off (padrão): as rotinas geradas que cedem a vez ao escalonador
+ *              de tarefas ficam de fora e o escalonador roda como na ROM.
+ *              on: todas as rotinas interceptadas rodam em fibers
+ *              (backends/snes/task_fibers) e as que cedem a vez também são
+ *              usadas. Só com --recomp on e com código gerado por
+ *              build_gen.py --fibers.
+ *   --compare N
+ *              confere cada quadro contra a ROM original rodada a partir do
+ *              mesmo estado (backends/snes/frame_compare) e detalha até N
+ *              quadros divergentes. Endereços de WRAM ignorados vêm de
+ *              MMX_CMP_IGNORE ("7E0100-7E02FF,7E0B9E"). Com N negativo, para
+ *              no primeiro quadro divergente.
  *
  * Variáveis de ambiente úteis do snesrecomp (ver docs/runtime.md dele):
  *   SNESRECOMP_SHOT_FRAMES, SNESRECOMP_EXIT_FRAME, SNESRECOMP_PAD_SCRIPT
@@ -34,6 +49,8 @@
 #include <snesrecomp/snesrecomp.h>
 
 #include "launcher/rom_verify.h"
+#include "frame_compare.h"
+#include "task_fibers.h"
 
 #ifndef MMX1_DEFAULT_ROM_TOML
 #define MMX1_DEFAULT_ROM_TOML "games/mmx1/config/rom.toml"
@@ -41,12 +58,24 @@
 
 #ifdef MMX1_HAS_GEN
 /* Gerados por tools/recompiler/build_gen.py em games/mmx1/gen/mmx1_gen.c. */
+#define MMX1_GEN_TABLE_VERSION 3
 typedef struct GenRoutine {
   unsigned addr;
   int is_long;
+  int needs_fiber;
+  int entry_p; /* bits M/X do P com que o código foi gerado */
 } GenRoutine;
+typedef struct GenTasks {
+  unsigned task_id, task_start;
+  const unsigned *yield;
+  int yield_count;
+  const unsigned *exit;
+  int exit_count;
+} GenTasks;
+extern const int gen_table_version;
 extern const GenRoutine gen_routines[];
 extern const int gen_routine_count;
+extern const GenTasks gen_tasks;
 void gen_register_all(void);
 #endif
 
@@ -55,13 +84,25 @@ typedef enum RecompMode { RECOMP_OFF, RECOMP_VALIDATE, RECOMP_ON } RecompMode;
 static int g_profile_top = 0;
 static RecompMode g_recomp_mode = RECOMP_OFF;
 static int g_range_begin = 0, g_range_end = -1; /* -1 = até o fim */
+static bool g_fibers = false;
+static unsigned *g_only = NULL; /* --recomp-only: endereços, ordenados */
+static int g_only_n = 0;
+static bool g_only_set = false; /* --recomp-only dado (lista vazia = nenhuma rotina) */
+static int g_compare = 0; /* 0 = desligado */
+static unsigned long g_irq_timing_frames, g_slot6_timing_frames; /* ver mmx1_compare_mask */
 
 static void report_at_exit(void) {
   if (g_profile_top > 0) recomp_timed_profile_dump(g_profile_top);
   if (g_recomp_mode == RECOMP_VALIDATE) recomp_timed_validate_report();
-  if (g_recomp_mode == RECOMP_ON)
+  if (g_recomp_mode == RECOMP_ON && !g_fibers)
     fprintf(stderr, "mmx1: %lu chamadas desviadas para código recompilado\n",
             recomp_timed_intercept_hits());
+  if (g_fibers) snes_tasks_report();
+  if (g_compare) {
+    snes_compare_report();
+    fprintf(stderr, "mmx1: ignorados por temporização: $0BA0 (cadeia de IRQ) em %lu quadros, "
+            "slot 6 em %lu quadros\n", g_irq_timing_frames, g_slot6_timing_frames);
+  }
 }
 
 static bool parse_recomp_mode(const char *s, RecompMode *mode) {
@@ -72,20 +113,77 @@ static bool parse_recomp_mode(const char *s, RecompMode *mode) {
   return true;
 }
 
+static int cmp_unsigned(const void *a, const void *b) {
+  unsigned x = *(const unsigned *)a, y = *(const unsigned *)b;
+  return x < y ? -1 : x > y;
+}
+
+static bool load_only_list(const char *path) {
+  FILE *f = fopen(path, "r");
+  if (!f) {
+    fprintf(stderr, "mmx1: não foi possível ler %s\n", path);
+    return false;
+  }
+  char line[256];
+  int cap = 0;
+  while (fgets(line, sizeof(line), f)) {
+    char *hash = strchr(line, '#');
+    if (hash) *hash = 0;
+    unsigned addr;
+    if (sscanf(line, "%x", &addr) != 1) continue;
+    if (g_only_n == cap) {
+      cap = cap ? cap * 2 : 256;
+      unsigned *n = (unsigned *)realloc(g_only, (size_t)cap * sizeof(unsigned));
+      if (!n) break;
+      g_only = n;
+    }
+    g_only[g_only_n++] = addr;
+  }
+  fclose(f);
+  g_only_set = true;
+  qsort(g_only, (size_t)g_only_n, sizeof(unsigned), cmp_unsigned);
+  return true;
+}
+
+#ifdef MMX1_HAS_GEN
+static bool routine_selected(int i) {
+  int end = g_range_end < 0 || g_range_end > gen_routine_count ? gen_routine_count : g_range_end;
+  int begin = g_range_begin < 0 ? 0 : g_range_begin;
+  if (i < begin || i >= end) return false;
+  if (!g_only_set) return true;
+  if (g_only_n == 0) return false;
+  unsigned key = gen_routines[i].addr;
+  return bsearch(&key, g_only, (size_t)g_only_n, sizeof(unsigned), cmp_unsigned) != NULL;
+}
+#endif
+
+/* Registra as rotinas geradas. Com fibers, a interceptação é do backend de
+ * tarefas e precisa vir depois de recomp_timed_recomp_enable (ver main). */
 static bool setup_recomp(RecompMode mode) {
   if (mode == RECOMP_OFF) return true;
 #ifdef MMX1_HAS_GEN
+  if (gen_table_version != MMX1_GEN_TABLE_VERSION) {
+    fprintf(stderr, "mmx1: games/mmx1/gen foi gerado por outra versão do build_gen.py;"
+                    " gere de novo\n");
+    return false;
+  }
   gen_register_all();
-  int end = g_range_end < 0 || g_range_end > gen_routine_count ? gen_routine_count : g_range_end;
-  int begin = g_range_begin < 0 ? 0 : g_range_begin;
-  for (int i = begin; i < end; i++) {
+  if (g_fibers) return true;
+  int used = 0, skipped = 0;
+  for (int i = 0; i < gen_routine_count; i++) {
+    if (!routine_selected(i)) continue;
+    if (gen_routines[i].needs_fiber) { /* cede a vez: só com --fibers on */
+      skipped++;
+      continue;
+    }
     if (mode == RECOMP_VALIDATE)
       recomp_timed_add_validate(gen_routines[i].addr, gen_routines[i].is_long != 0);
     else
       recomp_timed_add_intercept(gen_routines[i].addr, gen_routines[i].is_long != 0);
+    used++;
   }
-  fprintf(stderr, "mmx1: rotinas geradas %d..%d de %d, modo %s\n", begin, end - 1,
-          gen_routine_count, mode == RECOMP_VALIDATE ? "validate" : "on");
+  fprintf(stderr, "mmx1: %d rotinas geradas, modo %s: %d usadas, %d precisam de fiber\n",
+          gen_routine_count, mode == RECOMP_VALIDATE ? "validate" : "on", used, skipped);
   return true;
 #else
   fprintf(stderr,
@@ -95,10 +193,95 @@ static bool setup_recomp(RecompMode mode) {
 #endif
 }
 
+static bool setup_fibers(void) {
+#ifdef MMX1_HAS_GEN
+  SnesTaskConfig cfg;
+  memset(&cfg, 0, sizeof(cfg));
+  cfg.task_id_addr = gen_tasks.task_id;
+  cfg.task_start_pc = gen_tasks.task_start;
+  if (gen_tasks.yield_count > SNES_TASKS_MAX_POINTS || gen_tasks.exit_count > SNES_TASKS_MAX_POINTS ||
+      !gen_tasks.task_id) {
+    fprintf(stderr, "mmx1: [recomp.tasks] incompleto ou grande demais no código gerado\n");
+    return false;
+  }
+  cfg.yield_count = gen_tasks.yield_count;
+  for (int i = 0; i < cfg.yield_count; i++) cfg.yield_points[i] = gen_tasks.yield[i];
+  cfg.exit_count = gen_tasks.exit_count;
+  for (int i = 0; i < cfg.exit_count; i++) cfg.exit_points[i] = gen_tasks.exit[i];
+  if (!snes_tasks_enable(&cfg)) return false;
+  int used = 0, fiber_only = 0;
+  for (int i = 0; i < gen_routine_count; i++) {
+    if (!routine_selected(i)) continue;
+    snes_tasks_add_intercept(gen_routines[i].addr, gen_routines[i].is_long != 0,
+                             (uint8_t)gen_routines[i].entry_p);
+    used++;
+    fiber_only += gen_routines[i].needs_fiber != 0;
+  }
+  fprintf(stderr, "mmx1: %d rotinas geradas, modo on com fibers: %d usadas (%d cedem a vez)\n",
+          gen_routine_count, used, fiber_only);
+  return true;
+#else
+  return false;
+#endif
+}
+
+/* Comparador por quadro: o que não importa no fim de um quadro do X1
+ * (ver docs/context/mmx1-escalonador.md). */
+static void mark_dead_stacks(const uint8_t *wram, uint8_t *ignore) {
+  /* Pilha do escalonador e das tarefas: o que fica abaixo do S é lixo de
+   * interrupções e chamadas antigas, e depende de quando o NMI caiu. */
+  for (int slot = 0; slot < 7; slot++) {
+    const uint8_t *t = wram + 0x30 + slot * 0x10;
+    uint16_t top = (uint16_t)(t[6] | (t[7] << 8)); /* $36,x: topo */
+    uint16_t base = (uint16_t)(top - 0x3F);
+    uint16_t live = (uint16_t)(t[4] | (t[5] << 8)); /* $34,x: S salvo */
+    uint16_t last_dead = t[0] == 2 && live >= base && live <= top ? live : top;
+    if (top >= 0x013F && top <= 0x02BF) snes_compare_mark(ignore, 0x7E0000u + base, 0x7E0000u + last_dead);
+  }
+  snes_compare_mark(ignore, 0x7E02C0, 0x7E02FF); /* pilha do escalonador */
+}
+
+static void mmx1_compare_mask(const uint8_t *rom, const uint8_t *rec, uint8_t *ignore) {
+  mark_dead_stacks(rom, ignore);
+  mark_dead_stacks(rec, ignore);
+  /* $0BA0: a cadeia de IRQ da tela terminou. Uma rotina nativa roda de uma
+   * vez e a IRQ só é atendida quando ela volta; se demorar mais que o
+   * intervalo entre duas IRQs, uma se perde e o NMI pula os uploads daquele
+   * quadro (como um lag). É temporização, não lógica: conta à parte. */
+  if (rom[0x0BA0] != rec[0x0BA0]) {
+    g_irq_timing_frames++;
+    snes_compare_mark(ignore, 0x7E0BA0, 0x7E0BA0);
+  }
+  /* Estado do slot 6 (descompressor): rodando ou já terminado depende de
+   * quanto ele andou até o NMI. */
+  if (rom[0x90] != rec[0x90] && (rom[0x90] == 3 || rec[0x90] == 3 || rom[0xF4] != rec[0xF4])) {
+    g_slot6_timing_frames++;
+    snes_compare_mark(ignore, 0x7E0090, 0x7E009F);
+    snes_compare_mark(ignore, 0x7E00F4, 0x7E00F4);
+  }
+  /* Descompressor do slot 6 ($F4 ligado): ele cede a vez conforme o momento
+   * do NMI, então o quanto andou por quadro depende da temporização. */
+  if (rom[0xF4] || rec[0xF4]) {
+    snes_compare_mark(ignore, 0x7E0000, 0x7E0002); /* contadores do laço dele */
+    snes_compare_mark(ignore, 0x7E00F5, 0x7E00FB);
+    snes_compare_mark(ignore, 0x7F0000, 0x7F7FFF);
+  }
+}
+
+/* A lógica do quadro terminou se nenhuma tarefa dos slots 0 a 5 está rodando
+ * (estado 3). O slot 6 é o descompressor, que roda até o NMI. */
+static bool mmx1_frame_done(const uint8_t *wram) {
+  for (int slot = 0; slot < 6; slot++)
+    if (wram[0x30 + slot * 0x10] == 3) return false;
+  return true;
+}
+
 static void print_usage(void) {
   fprintf(stderr,
           "uso: mmx1 [--headless] [--record out.mp4] <rom> [--config rom.toml]\n"
-          "          [--profile N] [--recomp off|validate|on] [--recomp-range a:b]\n");
+          "          [--profile N] [--recomp off|validate|on] [--recomp-range a:b]\n"
+          "          [--recomp-only arquivo]\n"
+          "          [--fibers off|on] [--compare N]\n");
 }
 
 static bool verify_rom(const char *config_path, const char *rom_path) {
@@ -147,6 +330,19 @@ int main(int argc, char **argv) {
         print_usage();
         return 2;
       }
+    } else if (strcmp(argv[i], "--fibers") == 0 && i + 1 < argc) {
+      const char *v = argv[++i];
+      if (strcmp(v, "on") == 0) g_fibers = true;
+      else if (strcmp(v, "off") == 0) g_fibers = false;
+      else {
+        print_usage();
+        return 2;
+      }
+    } else if (strcmp(argv[i], "--recomp-only") == 0 && i + 1 < argc) {
+      if (!load_only_list(argv[++i])) return 2;
+    } else if (strcmp(argv[i], "--compare") == 0 && i + 1 < argc) {
+      g_compare = atoi(argv[++i]);
+      if (!g_compare) g_compare = 1;
     } else if (argv[i][0] != '-' && !rom_path) {
       rom_path = argv[i];
     } else {
@@ -156,6 +352,10 @@ int main(int argc, char **argv) {
   }
   if (!rom_path) {
     print_usage();
+    return 2;
+  }
+  if (g_fibers && g_recomp_mode != RECOMP_ON) {
+    fprintf(stderr, "mmx1: --fibers on só vale com --recomp on\n");
     return 2;
   }
 
@@ -179,9 +379,32 @@ int main(int argc, char **argv) {
   /* O gancho do modo timed serve à interceptação, à validação e ao profiler. */
   recomp_timed_recomp_enable();
   if (g_profile_top > 0) recomp_timed_profile_enable();
+  if (g_fibers && !setup_fibers()) {
+    snesrecomp_shutdown();
+    return 1;
+  }
   atexit(report_at_exit); /* SNESRECOMP_EXIT_FRAME sai via exit() */
 
-  while (snesrecomp_realframe_begin()) snesrecomp_realframe_end();
+  if (g_compare) {
+    SnesCompareConfig cmp;
+    memset(&cmp, 0, sizeof(cmp));
+    cmp.ignore = getenv("MMX_CMP_IGNORE");
+    cmp.logical_frame_addr = 0x7E0B9B; /* contador de quadros lógicos do escalonador */
+    cmp.max_report = g_compare < 0 ? 1 : g_compare;
+    cmp.stop_on_diff = g_compare < 0;
+    cmp.frame_mask = mmx1_compare_mask;
+    cmp.frame_done = mmx1_frame_done;
+    if (!snes_compare_init(&cmp)) {
+      snesrecomp_shutdown();
+      return 1;
+    }
+  }
+
+  while (snesrecomp_realframe_begin()) {
+    if (g_compare) snes_compare_before_frame();
+    snesrecomp_realframe_end();
+    if (g_compare && !snes_compare_after_frame()) break;
+  }
 
   snesrecomp_shutdown();
   return 0;

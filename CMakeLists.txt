@@ -24,6 +24,7 @@ endif()
 add_library(mmx_core STATIC
   core/util/sha256.c
   core/launcher/rom_verify.c
+  core/fiber/fiber.c
 )
 target_include_directories(mmx_core PUBLIC core)
 target_compile_options(mmx_core PRIVATE ${MMX_WARNINGS})
@@ -46,8 +47,16 @@ if(MMX_BUILD_GAMES)
   set(SNESRECOMP_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
   add_subdirectory(third_party/snesrecomp EXCLUDE_FROM_ALL)
 
+  # Backend SNES do projeto: o que serve para mais de um jogo de SNES.
+  add_library(mmx_snes STATIC
+    backends/snes/task_fibers.c
+    backends/snes/frame_compare.c)
+  target_include_directories(mmx_snes PUBLIC backends/snes)
+  target_link_libraries(mmx_snes PUBLIC mmx_core snesrecomp)
+  target_compile_options(mmx_snes PRIVATE ${MMX_WARNINGS})
+
   add_executable(mmx1 games/mmx1/src/main.c)
-  target_link_libraries(mmx1 PRIVATE mmx_core snesrecomp SDL2::SDL2main)
+  target_link_libraries(mmx1 PRIVATE mmx_core mmx_snes snesrecomp SDL2::SDL2main)
   target_compile_options(mmx1 PRIVATE ${MMX_WARNINGS})
   target_compile_definitions(mmx1 PRIVATE
     MMX1_DEFAULT_ROM_TOML="${CMAKE_SOURCE_DIR}/games/mmx1/config/rom.toml")
@@ -82,6 +91,11 @@ if(MMX_BUILD_TESTS)
   target_link_libraries(test_sha256 PRIVATE mmx_core)
   target_compile_options(test_sha256 PRIVATE ${MMX_WARNINGS})
   add_test(NAME sha256 COMMAND test_sha256)
+
+  add_executable(test_fiber tests/core/test_fiber.c)
+  target_link_libraries(test_fiber PRIVATE mmx_core)
+  target_compile_options(test_fiber PRIVATE ${MMX_WARNINGS})
+  add_test(NAME fiber COMMAND test_fiber)
 
   set(MMX_TEST_TMP "${CMAKE_BINARY_DIR}/test-tmp")
   file(MAKE_DIRECTORY "${MMX_TEST_TMP}")

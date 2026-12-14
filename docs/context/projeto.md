@@ -17,7 +17,7 @@ Fora do escopo por enquanto: X7 (PS2, 3D) e X8 (PS2/PC, 3D). Reavaliar o X8 depo
 O repositório nunca contém ROM, imagem de disco, BIOS, código gerado a partir da ROM ou arte extraída dos jogos. O usuário fornece a ROM, o app confere o SHA-256 e gera ou carrega o código localmente.
 Arte nova (HUD, menus) é original. Não usar material da Legacy Collection nem de outros jogos da Capcom.
 Só código MIT, ISC ou zlib pode ser reaproveitado. O resto pode ser lido como referência, mas não copiado. Isso inclui os projetos do mstan (mstan/snesrecomp, megamanxsnesrecomp, MegaManX2Recomp etc.), que hoje usam a PolyForm Noncommercial 1.0.0 (verificado em 14/12/2026).
-Anotações de terceiros, como as do dizProjects (bogaa), só entram depois de conferida a licença.
+Anotações de terceiros só entram depois de conferida a licença. O bogaa/dizProjects (arquivos do DiztinGUIsh do X1 ao X4) não declara licença nenhuma: o repositório não tem LICENSE e o README não fala do assunto (conferido em 14/12/2026). O material do X1 vem em parte da desmontagem em texto do GoldS. Então ele serve só como referência de leitura, como os projetos do mstan, e não entra no repositório nem no build.
 O projeto é gratuito e de código aberto.
 
 ## Dependências e licenças

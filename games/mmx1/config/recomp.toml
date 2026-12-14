@@ -1,20 +1,31 @@
 # Configuração da recompilação do X1, lida por tools/recompiler/build_gen.py.
 # Só endereços e motivos: nada aqui é derivado do conteúdo da ROM.
+# O escalonador está descrito em docs/context/mmx1-escalonador.md.
 
 [recomp]
 
-# Rotinas que trocam de pilha: o escalonador de tarefas do jogo. $808100 e
-# $80810C guardam o S da tarefa atual (TSC / STA $34,x) e saltam para o
-# escalonador em $8080B9. Uma rotina que chega a elas, direta ou indiretamente,
-# não pode virar função C comum e fica de fora da geração automática.
-yield = [
-  "808100", "80810C",
-  # Achados em execução: no modo on, o interpretador de fallback chegou ao
-  # escalonador ($808097) a partir destas rotinas, por caminho que a análise
-  # estática não segue (salto indireto ou truque de pilha).
-  "81825D", "80DE40",
-]
+# Rotinas que travam o jogo no modo on. Ficam de fora junto com todas as que
+# as alcançam. Vazio desde 14/12/2026: $81825D e $80DE40 estavam aqui (o
+# interpretador estourava o limite na armadilha $808097). A causa provável era
+# o M/X errado depois de chamadas que voltam com outra largura, corrigido pelo
+# --call-width propagate do autogen_ext.py; a bisseção confirma ou devolve.
+avoid = []
+
+# Escalonador de tarefas cooperativas. Os pontos de troca nunca viram código
+# gerado: rodam sempre o original. Sem --fibers no build_gen, as rotinas que
+# chegam a eles também ficam de fora. Com --fibers, entram e rodam em fibers
+# (backends/snes/task_fibers), ligadas com mmx1 --fibers on.
+[recomp.tasks]
+task_id = "7E00A0"     # byte com o slot da tarefa atual ($00, $10, ..., $60)
+task_start = "8080DA"  # o escalonador inicia a tarefa do slot X aqui
+# yield (1 quadro), sleep (A quadros) e yield condicional do slot 6.
+yield = ["808100", "80810C", "808121"]
+# Saída da tarefa atual, alcançada com JMP.
+exit = ["8080F8"]
 
 # Exclusões manuais, com o motivo. Formato: "BBAAAA" = "motivo".
+# $819435 saiu daqui em 14/12/2026: congelava o menu do título porque chama
+# $82:833E, que volta com X em 16 bits; com --call-width propagate o autogen
+# não a gera mais (o mesmo endereço seria alcançado com X de 8 e de 16 bits).
 [recomp.exclude]
-"819435" = "congela o jogo no menu do título no modo on (achado por bisseção); a validação sempre a pula. Investigar: compara $809E5F com $818544 e liga o bit 7 de $1F9E."
+"80EFBE" = "laço da tarefa 0 (PHP, PHD, JSR ($EFF0,X), yield $808100). Com ela nativa, a partir do quadro ~5800 (pad do bisect_compare.py) a tarefa 0 cede a vez com S 2 bytes mais fundo que na ROM ($7E0034 = $29 em vez de $2B): cedeu dentro do alvo do despacho, não no yield do laço. Achado por bisseção em 14/12/2026; causa a investigar."
