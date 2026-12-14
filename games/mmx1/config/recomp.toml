@@ -7,7 +7,14 @@
 # $80810C guardam o S da tarefa atual (TSC / STA $34,x) e saltam para o
 # escalonador em $8080B9. Uma rotina que chega a elas, direta ou indiretamente,
 # não pode virar função C comum e fica de fora da geração automática.
-yield = ["808100", "80810C"]
+yield = [
+  "808100", "80810C",
+  # Achados em execução: no modo on, o interpretador de fallback chegou ao
+  # escalonador ($808097) a partir destas rotinas, por caminho que a análise
+  # estática não segue (salto indireto ou truque de pilha).
+  "81825D", "80DE40",
+]
 
 # Exclusões manuais, com o motivo. Formato: "BBAAAA" = "motivo".
 [recomp.exclude]
+"819435" = "congela o jogo no menu do título no modo on (achado por bisseção); a validação sempre a pula. Investigar: compara $809E5F com $818544 e liga o bit 7 de $1F9E."

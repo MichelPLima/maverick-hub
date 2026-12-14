@@ -15,6 +15,11 @@ build_gen.py: gera o C recompilado de um jogo a partir de um log de profile.
    direta ou indiretamente, um endereço de [recomp].yield (rotinas que trocam
    de pilha não podem virar funções C comuns). O motivo de cada exclusão vai
    para <gen>/excluded.txt.
+   Com --validated LOG..., só entram as rotinas que passaram na validação
+   lockstep (linhas VALIDATE do mmx1 --recomp validate): chamadas > 0,
+   nenhuma falha de memória ou registrador e nenhuma chamada pulada. Rode a
+   validação com SNESRECOMP_VALIDATE_MAX alto: o padrão (300) só confere as
+   primeiras chamadas de cada rotina. É a lista segura para o modo on.
 3. Roda third_party/snesrecomp/tools/autogen.py e gera <gen>/<prefix>_gen.c.
 4. Acrescenta ao .c uma tabela com as rotinas geradas e o tipo de chamada,
    usada para interceptar ou validar cada uma no modo timed:
@@ -40,6 +45,24 @@ from disasm65816 import OPCODES, detect_mapping, rom_read  # noqa: E402
 PROF_RE = re.compile(r"^PROF\s+([0-9A-Fa-f]{6})\s+\d+\s+([0-9A-Fa-f]{2})\s+(JSR|JSL)\b(.*)$")
 LIST_RE = re.compile(r"^([0-9A-Fa-f]{6})\s+([0-9A-Fa-f]{2})\s+(JSR|JSL)\s*$")
 REGISTER_RE = re.compile(r"func_table_register\(0x([0-9A-Fa-f]{6}),")
+VALIDATE_RE = re.compile(
+    r"^VALIDATE ([0-9A-Fa-f]{6}) calls=(\d+) mem_fail=(\d+) reg_fail=(\d+) mx_fail=\d+ skipped=(\d+)")
+
+
+def read_validation(paths):
+    """{addr: (calls, falhas)} somando todos os relatórios. Uma chamada pulada
+    (a rotina caiu no interpretador no meio) conta como falha: não foi conferida."""
+    result = {}
+    for path in paths:
+        with open(path, encoding="utf-8", errors="replace") as f:
+            for line in f:
+                m = VALIDATE_RE.match(line.strip())
+                if m:
+                    addr = int(m.group(1), 16)
+                    calls, fails = result.get(addr, (0, 0))
+                    result[addr] = (calls + int(m.group(2)),
+                                    fails + int(m.group(3)) + int(m.group(4)) + int(m.group(5)))
+    return result
 
 
 def read_profile(path):
@@ -190,6 +213,8 @@ def main():
     ap.add_argument("gen_dir")
     ap.add_argument("--prefix", default="game")
     ap.add_argument("--config", help="recomp.toml com [recomp].yield e [recomp.exclude]")
+    ap.add_argument("--validated", nargs="+", metavar="LOG",
+                    help="relatórios do --recomp validate; só gera as rotinas aprovadas")
     args = ap.parse_args()
     for stream in (sys.stdout, sys.stderr):
         stream.reconfigure(encoding="utf-8")  # pipes no Windows usam cp1252
@@ -220,6 +245,16 @@ def main():
         for addr, path in find_yield_paths(data, routines, yields).items():
             if path and addr not in excluded:
                 excluded[addr] = "alcança yield: " + " -> ".join(f"${a:06X}" for a in path)
+    if args.validated:
+        report = read_validation(args.validated)
+        for addr in routines:
+            if addr in excluded:
+                continue
+            calls, fails = report.get(addr, (0, 0))
+            if fails:
+                excluded[addr] = f"falhou ou foi pulada na validação ({fails} ocorrências, {calls} conferidas)"
+            elif calls == 0:
+                excluded[addr] = "não validada (pulada ou não chamada)"
     with open(os.path.join(args.gen_dir, "excluded.txt"), "w", encoding="utf-8", newline="\n") as f:
         for addr in sorted(excluded):
             f.write(f"{addr:06X} {excluded[addr]}\n")
