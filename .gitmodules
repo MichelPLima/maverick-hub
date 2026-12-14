@@ -1,0 +1,3 @@
+[submodule "third_party/snesrecomp"]
+	path = third_party/snesrecomp
+	url = https://github.com/sp00nznet/snesrecomp

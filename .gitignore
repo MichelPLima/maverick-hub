@@ -22,3 +22,6 @@ platform/android/app/build/
 .vscode/*
 !.vscode/settings.json
 __pycache__/
+
+# Dependências binárias baixadas localmente (SDL2 etc.)
+deps/
