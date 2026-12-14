@@ -16,7 +16,8 @@ Fora do escopo por enquanto: X7 (PS2, 3D) e X8 (PS2/PC, 3D). Reavaliar o X8 depo
 
 O repositório nunca contém ROM, imagem de disco, BIOS, código gerado a partir da ROM ou arte extraída dos jogos. O usuário fornece a ROM, o app confere o SHA-256 e gera ou carrega o código localmente.
 Arte nova (HUD, menus) é original. Não usar material da Legacy Collection nem de outros jogos da Capcom.
-O código de projetos sem licença declarada (por exemplo mstan/snesrecomp e os MegaManX*Recomp do mstan) pode ser lido como referência, mas não copiado.
+Só código MIT, ISC ou zlib pode ser reaproveitado. O resto pode ser lido como referência, mas não copiado. Isso inclui os projetos do mstan (mstan/snesrecomp, megamanxsnesrecomp, MegaManX2Recomp etc.), que hoje usam a PolyForm Noncommercial 1.0.0 (verificado em 14/12/2026).
+Anotações de terceiros, como as do dizProjects (bogaa), só entram depois de conferida a licença.
 O projeto é gratuito e de código aberto.
 
 ## Dependências e licenças
@@ -44,9 +45,20 @@ Fluxo de execução: o usuário escolhe a ROM, o hub verifica o hash, gera ou ca
 Flags M e X do 65816: o tamanho do acumulador e dos registradores de índice muda em tempo de execução. O recompilador precisa saber o modo em cada instrução. Quando a análise estática não resolver, usar anotações por jogo.
 Saltos indiretos e tabelas de ponteiros: precisam ser resolvidos para gerar as chamadas. Os casos que sobrarem caem num interpretador de fallback.
 Código executado só por NMI ou IRQ.
+Escalonador de tarefas do X1: a lógica de jogo roda em tarefas cooperativas que trocam de pilha ($808100/$80810C guardam o S e saltam para o escalonador em $8080B9). Rotinas que passam por ele não viram funções C comuns.
 Widescreen: os inimigos surgem e somem conforme a borda da tela de 256 pixels, as fases têm travas de câmera e os gráficos podem não estar carregados fora da área original. Cada jogo precisa de hooks específicos.
 120 fps: a lógica do jogo é presa a 60 Hz. O caminho é interpolar posições de sprites e câmera entre quadros lógicos, e não acelerar a lógica.
 MSU-1: interceptar os comandos de música enviados ao APU e tocar faixas PCM fornecidas pelo usuário no lugar.
+
+## Decisões técnicas (14/12/2026)
+
+Estas decisões tomam como referência os ports do snesrev (zelda3, smw) e os recomps do mstan.
+
+1. Execução híbrida. O jogo roda no modo "timed" do snesrecomp: a ROM original roda na CPU do LakeSnes e as rotinas recompiladas substituem trechos por endereço. A cobertura cresce aos poucos; o que não foi recompilado continua no interpretador. É o mesmo caminho do mstan (interpretador primeiro, código compilado como otimização).
+2. Critério de validação: estado ao fim de cada quadro lógico, como no zelda3 e no smw. A ROM original roda em paralelo, e WRAM, VRAM, OAM e CGRAM são comparadas depois do NMI. Ciclo exato não é exigido. É assim que se aplica a regra de "comparar memória e quadro a quadro": a comparação é por quadro lógico do jogo, não por pixel no mesmo instante de relógio. A validação lockstep por rotina continua como teste de unidade, ignorando os endereços que o NMI escreve.
+3. Escalonador do X1 com fibers: cada tarefa do jogo ganha uma pilha nativa, e o yield ($808100/$80810C) vira uma troca de fiber em C. A troca de contexto precisa ser portável para x64 e arm64, porque o bionic do Android não tem ucontext. Pode ser código próprio ou uma biblioteca MIT, ISC ou zlib.
+4. Upstream. Propor ao sp00nznet/snesrecomp um validador ciente de NMI e um limite maior que 256 rotinas. Enquanto isso, o filtro do projeto usa o critério estrito: só entram rotinas sem falha e sem chamada pulada.
+5. Diferencial em relação ao megamanxsnesrecomp do mstan, que já cobre o X1 com widescreen e netplay: hub Android, cobertura de X1 a X6 e licença aberta.
 
 ## Melhorias previstas (todas opcionais)
 

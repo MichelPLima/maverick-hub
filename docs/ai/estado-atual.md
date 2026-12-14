@@ -36,20 +36,28 @@ Fase: 1 (X1 no desktop até a tela de título). A meta de boot até o título fo
 
 ## Quebrado ou em aberto
 
-- Deriva de tempo no modo on: o código gerado usa custos de ciclo estimados, então a sequência anda alguns quadros adiantada ou atrasada em relação à ROM original. Isso conflita com a regra de comparar quadro a quadro. É preciso decidir se a meta é igualdade de quadros (exige custo de ciclo exato) ou igualdade de estado nos pontos de sincronização.
-- Os falsos positivos de NMI no validador derrubam rotinas provavelmente corretas. Para resolver, é preciso um validador que ignore escritas do NMI, como contribuição upstream ou validação própria.
+- Deriva de tempo no modo on: o código gerado usa custos de ciclo estimados, então a sequência anda alguns quadros adiantada ou atrasada em relação à ROM original. Pela decisão 2 do projeto.md, isso deixou de ser critério de falha: a comparação passa a ser por quadro lógico. Falta implementar esse comparador.
+- Os falsos positivos de NMI no validador por rotina derrubam rotinas provavelmente corretas ($80D2DE, $80D43A, $80D76A, $8199D3 e as seis do boot).
 - O validador aceita no máximo 256 rotinas por execução (s_val[256] no snesrecomp).
 - O --record precisa do ffmpeg no PATH, o que não foi verificado.
 
+## Decisões tomadas
+
+As cinco decisões técnicas de 14/12/2026 estão na seção "Decisões técnicas" de docs/context/projeto.md: execução híbrida, validação por quadro lógico, fibers para o escalonador, contribuições upstream e diferencial em relação ao mstan.
+
 ## Próximo passo
 
-1. Decidir o critério de validação no modo on (ver "Quebrado ou em aberto").
-2. Estudar o escalonador ($8080B9, $808097, tabelas $30,x / $34,x) e definir como recompilar as tarefas: corrotinas em C, máquina de estados por ponto de yield ou manter o escalonador no interpretador. Sem isso, a maior parte da lógica de jogo fica na CPU emulada.
-3. Ampliar a cobertura com mais trajetos de profile (outras fases, menus, passwords) e repetir o ciclo de docs/build.md.
-4. Investigar $819435 e $818ADD: por que funcionam na CPU emulada e quebram no código gerado com fallback.
+1. Fibers para o escalonador do X1. Detalhes nas subetapas abaixo.
+   a. Ler o escalonador com o disassembler (tools/disasm65816.py do snesrecomp): o laço em $808097/$8080B9, as tabelas por tarefa em $30,x e $34,x (S guardado) e o índice da tarefa atual em $A0. Registrar em docs/context/mmx1-escalonador.md como as tarefas são criadas, retomadas e encerradas.
+   b. Escolher a troca de contexto: código próprio em assembly para x64 (MSVC precisa de .asm separado, porque não tem asm inline em x64) e arm64, ou uma biblioteca MIT, ISC ou zlib. Confirmar a licença antes de adotar.
+   c. Implementar em backends/snes ou core (é reaproveitável no X2 e no X3) e ligar no mmx1 atrás de uma opção. O padrão continua sendo o escalonador no interpretador.
+   d. Tirar os yields de [recomp].yield à medida que as tarefas passarem a rodar como fibers, e repetir o ciclo de docs/build.md.
+2. Comparador por quadro lógico (decisão 2): rodar a ROM original em paralelo e comparar WRAM, VRAM, OAM e CGRAM depois de cada NMI, com uma lista de endereços ignorados. Ver como o snesrev/zelda3 faz (MIT).
+3. Preparar as duas propostas ao snesrecomp (validador ciente de NMI e limite maior que 256). Não abrir PR sem confirmação do usuário.
+4. Conferir a licença das anotações do dizProjects para o X1.
+5. Ampliar a cobertura com mais trajetos de profile (outras fases, menus, passwords).
+6. Investigar $819435 e $818ADD: por que funcionam na CPU emulada e quebram no código gerado com fallback.
 
 ## Pendências de decisão
 
 - Definir o nome final do projeto.
-- Critério de validação no modo on.
-- Se vale propor ao snesrecomp (upstream) um validador ciente de NMI e um limite maior que 256.
