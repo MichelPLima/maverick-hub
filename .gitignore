@@ -1,0 +1,24 @@
+# Nada derivado de jogo da Capcom entra no repositório
+roms/
+*.sfc
+*.smc
+*.bin
+*.cue
+*.iso
+games/*/gen/
+scratch/
+
+# Build
+build/
+out/
+*.o
+*.obj
+*.exe
+*.apk
+*.aab
+platform/android/.gradle/
+platform/android/app/build/
+.vs/
+.vscode/*
+!.vscode/settings.json
+__pycache__/

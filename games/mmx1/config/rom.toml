@@ -1,0 +1,10 @@
+# ROM base do Mega Man X (X1).
+# A ROM não vai para o repositório: o usuário a fornece e o hub confere o hash.
+
+[rom]
+title = "Mega Man X (USA) (Rev 1)"
+region = "USA"
+revision = 1
+format = "sfc"     # sem header de copiador de 512 bytes
+size = 1572864     # bytes (12 Mbit)
+sha256 = "b8f70a6e7fb93819f79693578887e2c11e196bdf1ac6ddc7cb924b1ad0be2d32"
