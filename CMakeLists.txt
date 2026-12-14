@@ -50,7 +50,9 @@ if(MMX_BUILD_GAMES)
   # Backend SNES do projeto: o que serve para mais de um jogo de SNES.
   add_library(mmx_snes STATIC
     backends/snes/task_fibers.c
-    backends/snes/frame_compare.c)
+    backends/snes/frame_compare.c
+    backends/snes/pad_script.c
+    backends/snes/snes_call.c)
   target_include_directories(mmx_snes PUBLIC backends/snes)
   target_link_libraries(mmx_snes PUBLIC mmx_core snesrecomp)
   target_compile_options(mmx_snes PRIVATE ${MMX_WARNINGS})

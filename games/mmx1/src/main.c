@@ -36,6 +36,22 @@
  *              quadros divergentes. Endereços de WRAM ignorados vêm de
  *              MMX_CMP_IGNORE ("7E0100-7E02FF,7E0B9E"). Com N negativo, para
  *              no primeiro quadro divergente.
+ *   --pad arquivo
+ *              controle por script lido do arquivo (backends/snes/pad_script.h),
+ *              sem limite de passos. Substitui a entrada ao vivo da porta 1.
+ *   --load-state [N:]arquivo
+ *              começa do estado salvo (save state do LakeSnes) em vez do boot.
+ *              N é o quadro em que o estado foi salvo: a contagem do --pad, do
+ *              --save-state e do --exit-frame continua dele, então o mesmo
+ *              script serve com e sem o estado. Sem N, conta do zero.
+ *   --exit-frame N
+ *              sai ao fim do quadro N (na mesma contagem do --pad). O
+ *              SNESRECOMP_EXIT_FRAME do snesrecomp conta sempre do início do
+ *              processo.
+ *   --save-state N:arquivo
+ *              salva o estado da máquina ao fim do quadro N (pode repetir).
+ *              Não vale com --fibers on: as tarefas suspensas em fibers não
+ *              entram no save state.
  *
  * Variáveis de ambiente úteis do snesrecomp (ver docs/runtime.md dele):
  *   SNESRECOMP_SHOT_FRAMES, SNESRECOMP_EXIT_FRAME, SNESRECOMP_PAD_SCRIPT
@@ -50,6 +66,8 @@
 
 #include "launcher/rom_verify.h"
 #include "frame_compare.h"
+#include "pad_script.h"
+#include "snes_call.h"
 #include "task_fibers.h"
 
 #ifndef MMX1_DEFAULT_ROM_TOML
@@ -58,7 +76,7 @@
 
 #ifdef MMX1_HAS_GEN
 /* Gerados por tools/recompiler/build_gen.py em games/mmx1/gen/mmx1_gen.c. */
-#define MMX1_GEN_TABLE_VERSION 3
+#define MMX1_GEN_TABLE_VERSION 4
 typedef struct GenRoutine {
   unsigned addr;
   int is_long;
@@ -89,7 +107,17 @@ static unsigned *g_only = NULL; /* --recomp-only: endereços, ordenados */
 static int g_only_n = 0;
 static bool g_only_set = false; /* --recomp-only dado (lista vazia = nenhuma rotina) */
 static int g_compare = 0; /* 0 = desligado */
-static unsigned long g_irq_timing_frames, g_slot6_timing_frames; /* ver mmx1_compare_mask */
+#define MAX_SAVE_STATES 32
+static struct {
+  long frame;
+  const char *path;
+} g_save_states[MAX_SAVE_STATES];
+static int g_save_state_n = 0;
+static const char *g_load_state = NULL;
+static long g_start_frame = 0; /* quadro do --load-state */
+static long g_exit_frame = -1;
+static unsigned long g_irq_timing_frames, g_slot6_timing_frames, g_nmi_flag_frames,
+    g_nmi_count_frames; /* ver mmx1_compare_mask */
 
 static void report_at_exit(void) {
   if (g_profile_top > 0) recomp_timed_profile_dump(g_profile_top);
@@ -98,10 +126,13 @@ static void report_at_exit(void) {
     fprintf(stderr, "mmx1: %lu chamadas desviadas para código recompilado\n",
             recomp_timed_intercept_hits());
   if (g_fibers) snes_tasks_report();
+  if (g_recomp_mode == RECOMP_ON) snes_call_report();
   if (g_compare) {
     snes_compare_report();
     fprintf(stderr, "mmx1: ignorados por temporização: $0BA0 (cadeia de IRQ) em %lu quadros, "
-            "slot 6 em %lu quadros\n", g_irq_timing_frames, g_slot6_timing_frames);
+            "slot 6 em %lu quadros, $0B9D/$A0 (fim do laço do escalonador) em %lu quadros, "
+            "$0B9E (NMI na virada do quadro) em %lu quadros\n",
+            g_irq_timing_frames, g_slot6_timing_frames, g_nmi_flag_frames, g_nmi_count_frames);
   }
 }
 
@@ -241,7 +272,8 @@ static void mark_dead_stacks(const uint8_t *wram, uint8_t *ignore) {
   snes_compare_mark(ignore, 0x7E02C0, 0x7E02FF); /* pilha do escalonador */
 }
 
-static void mmx1_compare_mask(const uint8_t *rom, const uint8_t *rec, uint8_t *ignore) {
+static void mmx1_compare_mask(const uint8_t *rom, const uint8_t *rec, const uint8_t *before,
+                              uint8_t *ignore) {
   mark_dead_stacks(rom, ignore);
   mark_dead_stacks(rec, ignore);
   /* $0BA0: a cadeia de IRQ da tela terminou. Uma rotina nativa roda de uma
@@ -252,19 +284,49 @@ static void mmx1_compare_mask(const uint8_t *rom, const uint8_t *rec, uint8_t *i
     g_irq_timing_frames++;
     snes_compare_mark(ignore, 0x7E0BA0, 0x7E0BA0);
   }
+  /* Fim do laço do escalonador. $0B9D: o NMI grava $FF e o laço zera em
+   * $8080CC, depois de passar por todos os slots. $A0: o slot em que o laço
+   * está ($60 = slot 6, o descompressor, que fica com a CPU até o NMI). No
+   * mesmo quadro lógico e sem tarefa dos slots 0 a 5 rodando, um lado ainda
+   * percorrendo os slots e o outro já no fim (ou no slot 6) é temporização:
+   * o código nativo chega lá antes. */
+  bool loop_flag = rom[0x0B9D] != rec[0x0B9D] && (rom[0x0B9D] | rec[0x0B9D]) == 0xFF &&
+                   (rom[0x0B9D] == 0 || rec[0x0B9D] == 0);
+  bool loop_slot = rom[0xA0] != rec[0xA0] && (rom[0xA0] == 0x60 || rec[0xA0] == 0x60);
+  if (loop_flag || loop_slot) {
+    g_nmi_flag_frames++;
+    snes_compare_mark(ignore, 0x7E0B9D, 0x7E0B9D);
+    snes_compare_mark(ignore, 0x7E00A0, 0x7E00A0);
+  }
+  /* $0B9E conta NMIs. Cada quadro é comparado a partir do mesmo estado, então
+   * uma diferença de 1 quer dizer que o NMI caiu antes da virada do quadro de
+   * um lado e depois do outro (o código nativo chega antes a uma escrita em
+   * $4200 que dispara o NMI). Se o handler fez algo diferente, aparece nos
+   * outros bytes. */
+  if ((uint8_t)(rom[0x0B9E] - rec[0x0B9E] + 1) <= 2 && rom[0x0B9E] != rec[0x0B9E]) {
+    g_nmi_count_frames++;
+    snes_compare_mark(ignore, 0x7E0B9E, 0x7E0B9E);
+  }
   /* Estado do slot 6 (descompressor): rodando ou já terminado depende de
    * quanto ele andou até o NMI. */
-  if (rom[0x90] != rec[0x90] && (rom[0x90] == 3 || rec[0x90] == 3 || rom[0xF4] != rec[0xF4])) {
+  if ((rom[0x90] != rec[0x90] && (rom[0x90] == 3 || rec[0x90] == 3)) || rom[0xF4] != rec[0xF4]) {
     g_slot6_timing_frames++;
     snes_compare_mark(ignore, 0x7E0090, 0x7E009F);
     snes_compare_mark(ignore, 0x7E00F4, 0x7E00F4);
   }
   /* Descompressor do slot 6 ($F4 ligado): ele cede a vez conforme o momento
-   * do NMI, então o quanto andou por quadro depende da temporização. */
-  if (rom[0xF4] || rec[0xF4]) {
+   * do NMI, então o quanto andou por quadro depende da temporização. A saída
+   * vai para o banco $7F a partir de $7F0000 e pode passar de $7F8000; o
+   * ponteiro de escrita fica em registrador. No banco $7F, um byte só é
+   * ignorado se um dos lados ainda não o escreveu neste quadro (igual ao
+   * início do quadro): a frente de escrita. Se os dois escreveram valores
+   * diferentes, é divergência. */
+  if (rom[0xF4] || rec[0xF4] || before[0xF4]) {
     snes_compare_mark(ignore, 0x7E0000, 0x7E0002); /* contadores do laço dele */
     snes_compare_mark(ignore, 0x7E00F5, 0x7E00FB);
-    snes_compare_mark(ignore, 0x7F0000, 0x7F7FFF);
+    for (uint32_t i = 0x10000; i < 0x20000; i++)
+      if (rom[i] != rec[i] && (rom[i] == before[i] || rec[i] == before[i]))
+        snes_compare_mark(ignore, 0x7E0000 + i, 0x7E0000 + i);
   }
 }
 
@@ -281,7 +343,9 @@ static void print_usage(void) {
           "uso: mmx1 [--headless] [--record out.mp4] <rom> [--config rom.toml]\n"
           "          [--profile N] [--recomp off|validate|on] [--recomp-range a:b]\n"
           "          [--recomp-only arquivo]\n"
-          "          [--fibers off|on] [--compare N]\n");
+          "          [--fibers off|on] [--compare N] [--pad arquivo]\n"
+          "          [--load-state [N:]arquivo] [--save-state N:arquivo]\n"
+          "          [--exit-frame N]\n");
 }
 
 static bool verify_rom(const char *config_path, const char *rom_path) {
@@ -343,6 +407,29 @@ int main(int argc, char **argv) {
     } else if (strcmp(argv[i], "--compare") == 0 && i + 1 < argc) {
       g_compare = atoi(argv[++i]);
       if (!g_compare) g_compare = 1;
+    } else if (strcmp(argv[i], "--pad") == 0 && i + 1 < argc) {
+      if (!snes_pad_script_load(argv[++i])) return 2;
+    } else if (strcmp(argv[i], "--load-state") == 0 && i + 1 < argc) {
+      const char *v = argv[++i];
+      char *end;
+      long n = strtol(v, &end, 10);
+      if (end != v && *end == ':' && n >= 0) { /* "N:arquivo" (cuidado com "C:\...") */
+        g_start_frame = n;
+        v = end + 1;
+      }
+      g_load_state = v;
+    } else if (strcmp(argv[i], "--exit-frame") == 0 && i + 1 < argc) {
+      g_exit_frame = strtol(argv[++i], NULL, 10);
+    } else if (strcmp(argv[i], "--save-state") == 0 && i + 1 < argc) {
+      const char *v = argv[++i];
+      const char *colon = strchr(v, ':');
+      if (!colon || colon == v || g_save_state_n == MAX_SAVE_STATES) {
+        print_usage();
+        return 2;
+      }
+      g_save_states[g_save_state_n].frame = strtol(v, NULL, 10);
+      g_save_states[g_save_state_n].path = colon + 1;
+      g_save_state_n++;
     } else if (argv[i][0] != '-' && !rom_path) {
       rom_path = argv[i];
     } else {
@@ -358,6 +445,10 @@ int main(int argc, char **argv) {
     fprintf(stderr, "mmx1: --fibers on só vale com --recomp on\n");
     return 2;
   }
+  if (g_fibers && g_save_state_n) {
+    fprintf(stderr, "mmx1: --save-state não vale com --fibers on\n");
+    return 2;
+  }
 
   if (!verify_rom(config_path, rom_path)) return 1;
 
@@ -367,6 +458,11 @@ int main(int argc, char **argv) {
   }
   if (!snesrecomp_load_rom(rom_path)) {
     fprintf(stderr, "mmx1: falha ao carregar a ROM\n");
+    snesrecomp_shutdown();
+    return 1;
+  }
+
+  if (g_load_state && !snesrecomp_load_state(g_load_state)) {
     snesrecomp_shutdown();
     return 1;
   }
@@ -400,10 +496,20 @@ int main(int argc, char **argv) {
     }
   }
 
+  long frame = g_start_frame;
+  snes_pad_script_set_frame((int)frame);
   while (snesrecomp_realframe_begin()) {
+    snes_pad_script_apply();
     if (g_compare) snes_compare_before_frame();
     snesrecomp_realframe_end();
     if (g_compare && !snes_compare_after_frame()) break;
+    frame++;
+    for (int i = 0; i < g_save_state_n; i++)
+      if (g_save_states[i].frame == frame && !snesrecomp_save_state(g_save_states[i].path)) {
+        snesrecomp_shutdown();
+        return 1;
+      }
+    if (frame == g_exit_frame) break;
   }
 
   snesrecomp_shutdown();

@@ -27,5 +27,7 @@ exit = ["8080F8"]
 # $819435 saiu daqui em 14/12/2026: congelava o menu do título porque chama
 # $82:833E, que volta com X em 16 bits; com --call-width propagate o autogen
 # não a gera mais (o mesmo endereço seria alcançado com X de 8 e de 16 bits).
+# $80EFBE saiu daqui em 14/12/2026: o S 2 bytes mais fundo vinha do retorno
+# sentinela do fallback do snesrecomp; o fallback do projeto
+# (backends/snes/snes_call) não empilha sentinela.
 [recomp.exclude]
-"80EFBE" = "laço da tarefa 0 (PHP, PHD, JSR ($EFF0,X), yield $808100). Com ela nativa, a partir do quadro ~5800 (pad do bisect_compare.py) a tarefa 0 cede a vez com S 2 bytes mais fundo que na ROM ($7E0034 = $29 em vez de $2B): cedeu dentro do alvo do despacho, não no yield do laço. Achado por bisseção em 14/12/2026; causa a investigar."

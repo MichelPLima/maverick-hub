@@ -11,7 +11,11 @@ build_gen.py: gera o C recompilado de um jogo a partir de um log de profile.
    MULTI-MX (chamadas com larguras de M/X diferentes) ficam de fora.
 2. Escreve <gen>/routines.txt no formato do autogen.py ("BBAAAA P JSR|JSL").
    Se o arquivo já existir, as rotinas novas são somadas às antigas, para que
-   vários profiles (boot, fases diferentes) se acumulem.
+   vários profiles (boot, fases diferentes) se acumulem. O profile pode ser a
+   concatenação de vários logs. Uma rotina vista com larguras de M/X (ou tipo
+   de chamada) diferentes em logs diferentes, ou diferente da lista acumulada,
+   também conta como MULTI-MX. As MULTI-MX ficam em <gen>/multi_mx.txt e não
+   voltam à lista em profiles seguintes.
    Ficam de fora as rotinas de [recomp.exclude] do config e as que alcançam,
    direta ou indiretamente, um endereço de [recomp].avoid. Os pontos de troca
    de tarefa ([recomp.tasks] yield e exit) nunca são gerados. Sem --fibers, as
@@ -30,7 +34,10 @@ build_gen.py: gera o C recompilado de um jogo a partir de um log de profile.
    <gen>/<prefix>_gen.c.
 4. Acrescenta ao .c uma tabela com as rotinas geradas, o tipo de chamada e se
    precisam de fiber, as larguras de M/X com que o código foi gerado, mais os
-   endereços de [recomp.tasks]:
+   endereços de [recomp.tasks]. Antes, troca as chamadas do código gerado
+   (func_table_call_jsr/func_table_call) por snes_call_jsr/snes_call_jsl de
+   backends/snes/snes_call.h, cujo fallback para o interpretador não empilha
+   retorno sentinela:
      const GenRoutine gen_routines[]; const int gen_routine_count;
      const GenTasks gen_tasks;
 
@@ -47,7 +54,7 @@ REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)
 SNESRECOMP_TOOLS = os.path.join(REPO, "third_party", "snesrecomp", "tools")
 AUTOGEN_EXT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "autogen_ext.py")
 # Versão do formato da tabela acrescentada ao .c; o executável confere.
-GEN_TABLE_VERSION = 3
+GEN_TABLE_VERSION = 4
 
 sys.path.insert(0, SNESRECOMP_TOOLS)
 from callgraph import insn_len, resolve_table  # noqa: E402
@@ -87,7 +94,12 @@ def read_profile(path):
             if "MULTI-MX" in m.group(4):
                 multi.add(addr)
                 continue
-            routines[addr] = (int(m.group(2), 16) & 0x30, m.group(3))
+            entry = (int(m.group(2), 16) & 0x30, m.group(3))
+            if routines.get(addr, entry) != entry:
+                multi.add(addr)  # larguras diferentes em logs diferentes
+            routines[addr] = entry
+    for addr in multi:
+        routines.pop(addr, None)
     return routines, multi
 
 
@@ -271,6 +283,17 @@ def main():
     routines = read_list(list_path)
     before = len(routines)
     new, multi = read_profile(args.profile)
+    multi_path = os.path.join(args.gen_dir, "multi_mx.txt")
+    if os.path.exists(multi_path):
+        with open(multi_path, encoding="utf-8") as f:
+            multi |= {int(line.split()[0], 16) for line in f if line.strip() and not line.startswith("#")}
+    for addr, entry in new.items():
+        if addr in routines and routines[addr] != entry:
+            multi.add(addr)  # profile novo contradiz a lista acumulada
+    with open(multi_path, "w", encoding="utf-8", newline="\n") as f:
+        f.write("# Rotinas chamadas com mais de uma largura de M/X. Gerado por build_gen.py.\n")
+        for addr in sorted(multi):
+            f.write(f"{addr:06X}\n")
     routines.update(new)
     for addr in multi:
         routines.pop(addr, None)
@@ -343,6 +366,12 @@ def main():
 
     with open(out_c, encoding="utf-8") as f:
         text = f.read()
+    # Chamadas pelo despacho do projeto (ver backends/snes/snes_call.h).
+    text = text.replace("func_table_call_jsr(", "snes_call_jsr(").replace("func_table_call(", "snes_call_jsl(")
+    text = text.replace("#include <snesrecomp/gen_ops.h>",
+                        "#include <snesrecomp/gen_ops.h>\n#include \"snes_call.h\"", 1)
+    with open(out_c, "w", encoding="utf-8", newline="\n") as f:
+        f.write(text)
     lifted = [int(a, 16) for a in REGISTER_RE.findall(text)]
     def addr_list(values):
         return ", ".join(f"0x{a:06X}" for a in sorted(values)) or "0"

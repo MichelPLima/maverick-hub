@@ -5,16 +5,22 @@ usando o comparador por quadro do mmx1 (--compare) e testes em grupo.
 
   python -I tools/recompiler/bisect_compare.py <mmx1.exe> <rom> <gen dir> <trabalho>
          [--base lista.txt] [--frames 4500] [--jobs 12] [--group 10] [--fibers]
+         [--pad arquivo.pad] [--load-state N:estado.sav]
 
 1. Base: as rotinas de --base (já aprovadas); sem --base, nenhuma.
 2. Candidatas: as rotinas registradas em <gen>/<prefixo>_gen.c que não estão
    na base.
-3. Cada grupo de candidatas roda junto com a base até --frames, com a entrada
-   de games/mmx1/scripts/pad_intro.sh. O grupo passa se o comparador não vê
+3. Cada grupo de candidatas roda junto com a base até o quadro --frames, com a
+   entrada de --pad (padrão: a de games/mmx1/scripts/pad_intro.sh). Com
+   --load-state, cada execução começa do save state, salvo no quadro N; os
+   quadros do pad e de --frames continuam contando do boot. O grupo passa se o comparador não vê
    nenhum quadro divergente e o número de quadros com lag não passa muito do
    da base (lag demais quer dizer que o jogo travou).
 4. Grupo reprovado é dividido ao meio até sobrar a rotina culpada.
-5. No fim, roda base + todas as aprovadas juntas, para pegar interações.
+5. No fim, roda base + todas as aprovadas juntas, para pegar interações. Se
+   falhar, minimiza (ddmin) o conjunto de aprovadas até um conjunto mínimo que
+   ainda falha junto com a base, reprova uma rotina dele e repete. Os conjuntos
+   achados ficam em <trabalho>/interactions.txt.
 
 Escreve <trabalho>/approved.txt e <trabalho>/rejected.txt (endereços).
 """
@@ -60,10 +66,13 @@ class Runner:
             for a in sorted(routines):
                 f.write(f"{a:06X}\n")
         env = dict(os.environ)
-        env["SNESRECOMP_PAD_SCRIPT"] = pad_intro()
-        env["SNESRECOMP_EXIT_FRAME"] = str(self.args.frames + 1)
+        env.pop("SNESRECOMP_PAD_SCRIPT", None)
+        env.pop("SNESRECOMP_EXIT_FRAME", None)
         cmd = [self.args.exe, "--headless", self.args.rom, "--recomp", "on",
-               "--recomp-only", lst, "--compare", "3"]
+               "--recomp-only", lst, "--compare", "3", "--pad", self.args.pad,
+               "--exit-frame", str(self.args.frames)]
+        if self.args.load_state:
+            cmd += ["--load-state", self.args.load_state]
         if self.args.fibers:
             cmd += ["--fibers", "on"]
         with open(os.path.join(d, "err.txt"), "w", encoding="utf-8", errors="replace") as err:
@@ -81,6 +90,42 @@ class Runner:
         return (int(m.group(2)), int(m.group(3))), d
 
 
+def split(items, n):
+    k, r = divmod(len(items), n)
+    out, i = [], 0
+    for j in range(n):
+        size = k + (j < r)
+        out.append(items[i:i + size])
+        i += size
+    return [c for c in out if c]
+
+
+def ddmin(items, fails, pool):
+    """Menor subconjunto de `items` (lista) que ainda falha (delta debugging).
+    Testa em paralelo todos os pedaços e complementos de cada rodada."""
+    n = 2
+    while len(items) >= 2:
+        chunks = split(items, n)
+        tests = [("sub", c) for c in chunks]
+        if n > 2:
+            tests += [("comp", [a for a in items if a not in set(c)]) for c in chunks]
+        futures = [(kind, sub, pool.submit(fails, sub)) for kind, sub in tests]
+        hit = None
+        for kind, sub, fut in futures:  # na ordem: pedaço menor primeiro
+            if fut.result() and hit is None:
+                hit = (kind, sub)
+        if hit and hit[0] == "sub":
+            items, n = hit[1], 2
+        elif hit:
+            items, n = hit[1], max(n - 1, 2)
+        elif n >= len(items):
+            break
+        else:
+            n = min(len(items), n * 2)
+        print(f"ddmin: {len(items)} rotinas, n={n}", flush=True)
+    return items
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("exe")
@@ -92,6 +137,8 @@ def main():
     ap.add_argument("--jobs", type=int, default=12)
     ap.add_argument("--group", type=int, default=10)
     ap.add_argument("--fibers", action="store_true")
+    ap.add_argument("--pad", help="script de controle (padrão: o do pad_intro.sh)")
+    ap.add_argument("--load-state", help="N:arquivo, save state salvo no quadro N")
     ap.add_argument("--lag-margin", type=int, default=40)
     ap.add_argument("--timeout", type=int, default=600,
                     help="segundos por execução; estourou conta como reprovada")
@@ -99,6 +146,20 @@ def main():
     for stream in (sys.stdout, sys.stderr):
         stream.reconfigure(encoding="utf-8")
     os.makedirs(args.work, exist_ok=True)
+    args.work = os.path.abspath(args.work)
+    for name in ("exe", "rom"):
+        setattr(args, name, os.path.abspath(getattr(args, name)))
+    if args.pad:
+        args.pad = os.path.abspath(args.pad)
+    else:
+        args.pad = os.path.join(args.work, "intro.pad")
+        with open(args.pad, "w", encoding="utf-8") as f:
+            f.write(pad_intro().replace(" ", "\n") + "\n")
+    if args.load_state:
+        n, sep, path = args.load_state.partition(":")
+        if not sep or not n.isdigit():
+            ap.error("--load-state precisa ser N:arquivo")
+        args.load_state = f"{n}:{os.path.abspath(path)}"
 
     gen_c = [f for f in os.listdir(args.gen_dir) if f.endswith("_gen.c")][0]
     lifted = {int(a, 16) for a in REGISTER_RE.findall(open(os.path.join(args.gen_dir, gen_c)).read())}
@@ -139,6 +200,26 @@ def main():
 
     final, d = runner.run(base | set(approved), "final")
     print(f"final: base + {len(approved)} aprovadas -> {final} ({d})")
+    interactions = []
+    with cf.ThreadPoolExecutor(max_workers=args.jobs) as pool:
+        while not ok(final) and approved:
+            def fails(sub):
+                res, _ = runner.run(base | set(sub), f"dd{len(sub)}_{sub[0]:06X}")
+                return not ok(res)
+            culprits = ddmin(sorted(approved), fails, pool)
+            names = " ".join(f"{a:06X}" for a in culprits)
+            interactions.append(names)
+            # Qualquer uma do conjunto resolve; fica de fora a última (a primeira
+            # costuma ser chamadora comum).
+            out = culprits[-1]
+            approved.remove(out)
+            rejected.append(out)
+            print(f"INTERAÇÃO {names}: reprovada {out:06X}", flush=True)
+            final, d = runner.run(base | set(approved), "final")
+            print(f"final: base + {len(approved)} aprovadas -> {final} ({d})", flush=True)
+    if interactions:
+        with open(os.path.join(args.work, "interactions.txt"), "w", encoding="utf-8") as f:
+            f.write("\n".join(interactions) + "\n")
     with open(os.path.join(args.work, "approved.txt"), "w", encoding="utf-8") as f:
         for a in sorted(base | set(approved)):
             f.write(f"{a:06X}\n")

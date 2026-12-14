@@ -1,0 +1,4 @@
+# Sem entrada: abertura, título e o modo de atração, com duas demos (uma fase
+# interna com escadas e a mina do Armored Armadillo, com a tela de armas).
+# O ciclo recomeça perto do quadro 19000. Rodar até o 18500.
+# Com arquivo sem passos, o mmx1 usa a entrada ao vivo, que é vazia no --headless.

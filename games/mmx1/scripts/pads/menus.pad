@@ -1,0 +1,15 @@
+# Menus do título: OPTION MODE (troca teclas, modo de som, BGM e S.E.),
+# EXIT, volta ao título, PASS WORD, muda dígitos e confirma uma senha
+# inválida em END. Rodar até o quadro 4600.
+# Atenção: o OPTION MODE troca a configuração de teclas; não use este pad
+# como prefixo de um trajeto de jogo.
+# Título -> menu -> OPTION MODE
+900:START 1550:START 1700:DOWN 1730:DOWN 1760:START
+# Opções: KEY CONFIG, SOUND MODE, BGM, S.E. e EXIT
+1950:DOWN 2000:RIGHT 2050:DOWN 2100:RIGHT 2150:DOWN 2200:DOWN 2250:DOWN
+2300:DOWN 2350:DOWN 2400:B 2450:DOWN 2500:DOWN 2550:B 2600:START
+# Abertura de novo -> título -> menu -> PASS WORD
+3000:START 3300:START 3450:DOWN 3490:START
+# Dígitos e END
+3700:DOWN 3750:RIGHT 3800:B 3850:B 3900:RIGHT 3950:B 4000:UP 4050:B
+4100:LEFT 4150:B 4200:UP 4250:B 4400:B

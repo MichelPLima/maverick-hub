@@ -43,7 +43,9 @@ typedef struct SnesCompareConfig {
    * não importa naquele momento (pilha abaixo do S de cada tarefa, buffers
    * ainda em preenchimento). `ignore` tem um bit por byte de WRAM
    * ($7E0000 = bit 0 do byte 0) e chega zerado; marque com snes_compare_mark. */
-  void (*frame_mask)(const uint8_t *rom_wram, const uint8_t *recomp_wram, uint8_t *ignore);
+  /* `before` é a WRAM no início do quadro, igual para os dois lados. */
+  void (*frame_mask)(const uint8_t *rom_wram, const uint8_t *recomp_wram, const uint8_t *before,
+                     uint8_t *ignore);
   /* Opcional: o jogo diz se a lógica do quadro terminou (as tarefas cederam
    * a vez). Se um dos lados não terminou, o estado é de um ponto qualquer no
    * meio do trabalho e depende da temporização: o quadro conta como lag. */

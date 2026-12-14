@@ -119,12 +119,21 @@ O que foi feito, e por quê:
 O que o comparador por quadro precisa saber do X1 (games/mmx1/src/main.c):
 
 - **Pilha morta:** o que fica abaixo do S de cada tarefa e a pilha do escalonador ($02C0–$02FF) é lixo de interrupção e depende de quando o NMI caiu.
-- **Descompressor do slot 6:** enquanto $F4 ≠ 0, $00–$02, $F5–$FB e $7F0000–$7F7FFF dependem de quanto ele andou até o NMI.
+- **Descompressor do slot 6:** enquanto $F4 ≠ 0, $00–$02, $F5–$FB e a frente de escrita no banco $7F dependem de quanto ele andou até o NMI. A saída começa em $7F0000 e pode passar de $7F8000 (na morte do X na fase de introdução vai até perto de $7FA9xx). O ponteiro de escrita fica em registrador, então a máscara compara com a WRAM do início do quadro: um byte do banco $7F só é ignorado se um dos lados ainda não o escreveu. Até 14/12/2026 a máscara era a faixa fixa $7F0000–$7F7FFF, o que deu um falso positivo a partir de um save state no quadro 3000 (bytes em $7F8492 e seguintes, 4 bytes à frente no lado recompilado).
 - **Quadro terminado:** é quando nenhum slot de 0 a 5 está em estado 3. Se um dos lados não terminou, o quadro é de lag e não é comparado.
+- **Fim do laço do escalonador ($0B9D e $A0):** o NMI grava $FF em $0B9D, o laço em $8080A1 espera, percorre os slots (o slot atual fica em $A0) e zera $0B9D em $8080CC. Sem tarefa dos slots 0 a 5 rodando, um lado ainda percorrendo os slots e o outro já no fim, ou já no slot 6 ($A0 = $60), é temporização. Os dois bytes são ignorados nesse caso e o quadro é contado à parte. Visto no modo de atração, de 4 a 13 quadros por execução de 9.600.
+- **NMI na virada do quadro ($0B9E):** cada quadro é comparado a partir do mesmo estado, então uma diferença de 1 no contador de NMIs quer dizer que o NMI caiu antes da virada de um lado e depois do outro. Visto uma vez em 9.000 quadros com a $80EFBE nativa.
+- **Fim do descompressor ($F4 diferente):** um lado terminou de descomprimir e o outro não. Entra na regra do slot 6.
 
 ## Em aberto
 
 - Slot 5: confirmar em execução se alguma tarefa usa.
 - Mapear os modos de jogo que a tarefa 0 percorre (pelos saltos a partir de $8086A9 em diante).
-- $80EFBE (laço da tarefa 0: PHP, PHD, `JSR ($EFF0,x)`, yield $808100), excluída no recomp.toml. Com ela nativa, a partir do quadro ~5800 a tarefa 0 cede a vez com o S 2 bytes mais fundo que na ROM ($7E0034 = $29 em vez de $2B): cedeu dentro do alvo do despacho, e não no yield do próprio laço. Os dois lados voltam a coincidir depois de 2 ou 3 quadros. Hipóteses: o tratamento de PHP/PHD ao redor de um yield na fiber, ou o alvo do despacho chegando ao yield por um caminho que o par (PC de retorno, S) não distingue.
+- ~~$80EFBE~~ resolvida em 14/12/2026 (ver abaixo).
+
+## Resolvido: S 2 bytes mais fundo ($80EFBE, $80EE85)
+
+$80EFBE e $80EE85 são laços de modo da tarefa 0: `PHP : PHD`, despacho por `JSR ($xxxx,X)` e yield. Quando o alvo do despacho não tem versão nativa, o código gerado chamava o fallback do snesrecomp (`recomp_interp_call`), que empilha um retorno sentinela **além** do retorno que o código gerado já empilhou. O alvo rodava no interpretador com o S 2 bytes mais fundo que na ROM e, se cedia a vez lá dentro, o S salvo da tarefa ($7E0034) e a pilha ficavam diferentes da ROM. A fiber retomava certo, mas a ROM não conseguia seguir daquele estado (o comparador via a passada de referência cair em $808097).
+
+Correção: backends/snes/snes_call. O build_gen troca as chamadas do código gerado por `snes_call_jsr`/`snes_call_jsl`, cujo fallback interpreta a partir do S como está (a pilha já é a da ROM) e termina quando um RTS/RTL/RTI, ou o RTS simulado de uma rotina nativa alcançada por JMP, tira o quadro de entrada. As interrupções pedidas durante a interpretação são adiadas para o laço temporizado. Com isso o $0BA0 (IRQ perdida) também deixou de aparecer no comparador.
 - $818ADD: rejeitada numa bisseção antiga, antes da correção do banco, e aprovada depois. Não precisa de nada.

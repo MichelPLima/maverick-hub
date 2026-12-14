@@ -5,12 +5,12 @@ Fase: 1 (X1 no desktop até a tela de título). A meta de boot até o título fo
 ## Feito
 
 - ROM base do X1: Mega Man X (USA) (Rev 1), arquivo .sfc sem header, 1.572.864 bytes, SHA-256 B8F70A6E7FB93819F79693578887E2C11E196BDF1AC6DDC7CB924B1AD0BE2D32. A cópia local fica em roms/ (fora do git) e o hash está em games/mmx1/config/rom.toml.
-- Repositório git iniciado. O trabalho está na branch fase1-rom-verify (a main tem só o commit inicial). O trabalho de 14/12/2026 ainda não foi commitado.
+- Repositório git iniciado. O trabalho está na branch fase1-rom-verify (a main tem só o commit inicial). Todo o trabalho de 14/12/2026 está commitado: a primeira parte em c1408b6 e a da tarde no commit seguinte.
 - Build de desktop com CMake e o compilador da Microsoft (Ferramentas de Build do VS 2022). O passo a passo completo, inclusive os ciclos de geração, está em docs/build.md. O SDL2 2.32.10 fica em deps/, fora do git.
 - core/util/sha256 (implementação própria) e core/launcher/rom_verify, com CLI em tools/rom-verify.
 - third_party/snesrecomp é submódulo (MIT, com LakeSnes). Compila sem alterações.
 - Executável mmx1 (games/mmx1/src/main.c): confere a ROM e roda no modo "timed" do snesrecomp.
-  - Opções: --profile N, --recomp off|validate|on, --recomp-range a:b, --recomp-only arquivo, --fibers off|on e --compare N.
+  - Opções: --profile N, --recomp off|validate|on, --recomp-range a:b, --recomp-only arquivo, --fibers off|on, --compare N, --pad arquivo, --exit-frame N, --save-state N:arquivo e --load-state N:arquivo.
   - Uma lista vazia em --recomp-only quer dizer "nenhuma rotina".
 - Feito em 14/12/2026:
   - **core/fiber**: troca de contexto, com backend win32 (CreateFiberEx) testado e ucontext escrito, mas não compilado. O teste fica em tests/core/test_fiber.c.
@@ -27,14 +27,25 @@ Fase: 1 (X1 no desktop até a tela de título). A meta de boot até o título fo
   - **docs/upstream/snesrecomp-propostas.md**: 7 propostas ao snesrecomp, com rascunho em inglês. Nenhum PR aberto.
   - **Licença do dizProjects**: não tem (registrado em docs/context/projeto.md). Serve só como referência de leitura.
 
+- Feito na tarde de 14/12/2026 (ampliação da cobertura):
+  - **backends/snes/pad_script**: script de controle lido de arquivo, sem o limite de 256 passos do snesrecomp (`--pad`). Os scripts antigos valem como estão: o mesmo estado no quadro 3000 com os dois.
+  - **Save states** no mmx1: `--save-state N:arquivo`, `--load-state N:arquivo` (a contagem de quadros continua do N) e `--exit-frame N`. Conferido: o estado no quadro 6000 é idêntico com e sem o load no 3000.
+  - **Trajetos** em games/mmx1/scripts/pads: `intro.pad` (o mesmo do pad_intro.sh, completo), `menus.pad` (OPTION MODE e PASS WORD) e `attract.pad` (sem entrada: as duas demos do modo de atração, uma fase interna e a mina do Armored Armadillo com a tela de armas).
+  - **bisect_compare.py**: `--pad`, `--load-state` e minimização (ddmin) quando as aprovadas falham juntas (interactions.txt).
+  - **build_gen.py**: rotina com M/X diferente entre profiles, ou contra a lista acumulada, vira MULTI-MX e fica em gen/multi_mx.txt. Antes valia a última largura, sem aviso.
+  - **backends/snes/snes_call**: fallback próprio para o interpretador. O do snesrecomp empilhava um retorno sentinela além do retorno que o código gerado já empilhou; uma rotina interpretada que cedia a vez deixava a pilha da tarefa 2 bytes diferente da ROM. Era a causa da $80EFBE e da $80EE85. O fallback novo também adia NMI e IRQ para o laço temporizado e anda o contador da leitura automática do controle ao ler $4212. Acabaram os abortos do interpretador ($80:87B0, com o NMI preso em $80:819B) e as IRQs perdidas ($0BA0). O build_gen troca as chamadas no C gerado; versão da tabela 4.
+  - **$80EFBE** saiu das exclusões.
+  - **Comparador**: o frame_mask recebe a WRAM do início do quadro. Máscara do descompressor pela frente de escrita no banco $7F (a faixa fixa $7F0000–$7F7FFF dava falso positivo além de $7F8000); temporização do fim do laço do escalonador ($0B9D e $A0), do NMI na virada do quadro ($0B9E ±1) e do fim do descompressor ($F4). Detalhes em docs/context/mmx1-escalonador.md.
+  - **docs/upstream/snesrecomp-propostas.md**: propostas 8 (NMI dentro do interpretador e $4212) e 9 (retorno sentinela). Nenhuma aberta.
+
 ## Resultado atual
 
-- O profile tem 317 rotinas distintas. O autogen gera 277 e a configuração exclui uma ($80EFBE); ficam 276, das quais 17 cedem a vez.
-- Com `--recomp on --fibers on --compare 5` e o pad do bisect_compare.py (boot, título e fase de introdução jogada com direita, tiro e pulo), foram 9.000 quadros:
-  - 0 quadros divergentes da ROM e 16 com lag (não comparados);
-  - 1.222 yields do código nativo, todos retomados;
-  - nenhum yield fora de fiber e nenhuma fiber descartada.
-- Controles até o quadro 6200: com `--recomp off` e com lista vazia, 0 divergências.
+- Profiles dos três trajetos: 437 rotinas distintas. A lista acumulada tem 406 (31 MULTI-MX fora, 8 delas antes geradas). O autogen gera 351, das quais 24 cedem a vez; só os pontos de troca ficam excluídos.
+- Bisseção com `--recomp on --fibers on` nos três trajetos: as 351 aprovadas em todos, nenhuma rejeitada. Execuções finais com as 351 e o mesmo executável:
+  - intro, do boot ao quadro 9000: 0 divergências, 16 quadros de lag; 1.234 yields (5 do interpretador), todos retomados;
+  - menus, do boot ao 4600: 0 divergências, 7 de lag;
+  - atração, do save state 8900 ao 18500: 0 divergências, 370 de lag (a base sem rotinas também tem 370);
+  - nenhum aborto do interpretador, nenhuma fiber descartada.
 
 ## Descobertas sobre o X1
 
@@ -52,13 +63,15 @@ Fase: 1 (X1 no desktop até a tela de título). A meta de boot até o título fo
 
 ## Quebrado ou em aberto
 
-- $80EFBE excluída. Com ela nativa, a tarefa 0 cede a vez com o S 2 bytes mais fundo a partir do quadro ~5800. Detalhes em docs/context/mmx1-escalonador.md, "Em aberto".
 - Nove rotinas deixaram de ser geradas com `--call-width propagate`, porque o autogen só admite uma largura por endereço: $8193B2, $819435, $8199D3, $81F6AB, $839B56, $83C316, $83FD7B, $8491BE e $87A07F. Antes elas eram geradas erradas sem aviso. Rodam no original.
 - core/fiber: o backend ucontext (Linux e macOS) nunca foi compilado. O Android ainda não tem backend (candidatos: libco, ISC, ou asm próprio).
 - Com fibers, o SMK_RECOMP_MAXDEPTH (limite de profundidade da tabela de despacho) fica desligado.
-- O gancho padrão do snesrecomp (modo on sem fibers) ainda tem o bug do banco no retorno e o limite de 128 interceptações. Com `--fibers on` o gancho é o nosso, sem esses problemas. Propostas 2 e 5.
-- O pad_intro.sh tem 278 passos, acima do PAD_SCRIPT_MAX 256 do snesrecomp. Os últimos passos são ignorados. O pad do bisect_compare.py tem o mesmo problema.
-- 36 alvos de chamada não podem ser analisados pelo `--call-width` (pilha manipulada, salto indireto) e são supostos preservando o M/X.
+- O gancho padrão do snesrecomp (modo on sem fibers) ainda tem o bug do banco no retorno e o limite de 128 interceptações. Com `--fibers on` o gancho é o nosso, sem esses problemas. As chamadas feitas pelo código gerado já passam pelo snes_call nos dois modos. Propostas 2 e 5.
+- O pad_intro.sh (variável SNESRECOMP_PAD_SCRIPT) continua cortado em 256 passos pelo snesrecomp; use games/mmx1/scripts/pads/intro.pad com `--pad`.
+- As 31 rotinas MULTI-MX não são geradas. Como o gancho com fibers só intercepta quando o M/X de entrada bate, daria para gerar cada uma para a largura mais comum.
+- 53 rotinas da lista não são geradas pelo autogen (largura dupla, construções recusadas); ver a saída do build_gen.
+- A fase de introdução não é jogada até o fim: o X morre perto do quadro 5800 e volta ao começo. Sem senha válida conhecida, a seleção de fases e as fases dos chefes só aparecem nas demos.
+- 42 alvos de chamada não podem ser analisados pelo `--call-width` (pilha manipulada, salto indireto) e são supostos preservando o M/X.
 - O --record precisa do ffmpeg no PATH, o que não foi verificado.
 
 ## Decisões tomadas
@@ -67,14 +80,14 @@ As cinco decisões técnicas de 14/12/2026 estão na seção "Decisões técnica
 
 ## Próximo passo
 
-1. Ampliar a cobertura (passo 5 antigo): profiles de outros trajetos (menu de fases, outras fases, password), depois regerar e rodar o bisect_compare.py com mais quadros. Para isso:
-   - subir o limite do pad script, ou dividir o pad em trechos com save state;
-   - usar 6.200 quadros ou mais, porque a $80EFBE só aparecia depois do quadro 5.800.
-2. Investigar a $80EFBE com MMX_TRAP_PC e MMX_CMP_DUMP no quadro 5795, usando a base de 128 rotinas e o pad do bisect.
-3. Gerar as nove rotinas de largura dupla. O caminho é ensinar o autogen_ext a duplicar o trecho a partir do ponto em que as duas larguras se encontram, ou aceitar o caso em que só um `SEP`/`REP` fica entre elas.
-4. Commitar o trabalho de 14/12/2026, mas só quando o usuário pedir.
-5. Propostas ao snesrecomp (docs/upstream/snesrecomp-propostas.md): abrir issues ou PRs só com confirmação do usuário. As mais importantes são a 5 (banco no retorno) e a 7 (M/X depois de chamadas).
-6. Backend de fiber para Android, quando o Android entrar.
+1. Mais cobertura de jogo de verdade:
+   - roteirizar a fase de introdução até o fim, para chegar à seleção de fases, com save states a cada trecho e screenshots (cada tentativa leva segundos);
+   - ou descobrir uma senha válida (a rotina de conferência roda no END da tela de senha; o menus.pad já passa por ela) para pular direto para fases com chefes vencidos;
+   - depois, profiles das fases dos chefes, nova geração e bisseção.
+2. Gerar as MULTI-MX para a largura mais comum, contando com a checagem de M/X de entrada do gancho.
+3. Gerar as nove rotinas de largura dupla (ensinar o autogen_ext a duplicar o trecho a partir do ponto em que as larguras se encontram).
+4. Propostas ao snesrecomp: abrir issues ou PRs só com confirmação do usuário. As mais importantes agora são a 9 (retorno sentinela), a 5 (banco no retorno) e a 7 (M/X depois de chamadas).
+5. Backend de fiber para Android, quando o Android entrar.
 
 ## Pendências de decisão
 

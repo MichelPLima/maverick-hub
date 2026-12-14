@@ -34,6 +34,7 @@ static int s_state_size;
 static Snapshot *s_ref;
 static uint8_t s_ignore[WRAM_SIZE / 8];
 static uint8_t s_mask[WRAM_SIZE / 8]; /* do quadro atual (frame_mask) */
+static uint8_t *s_before;             /* WRAM no início do quadro (frame_mask) */
 static uint32_t *s_addr_hits; /* divergências por endereço de WRAM */
 static unsigned long s_frames, s_diff_frames, s_lag_frames, s_vram_frames, s_oam_frames,
     s_cgram_frames;
@@ -80,7 +81,8 @@ bool snes_compare_init(const SnesCompareConfig *cfg) {
   s_state = (uint8_t *)malloc(STATE_MAX);
   s_ref = (Snapshot *)calloc(1, sizeof(Snapshot));
   s_addr_hits = (uint32_t *)calloc(WRAM_SIZE, sizeof(uint32_t));
-  if (!s_state || !s_ref || !s_addr_hits) return false;
+  s_before = (uint8_t *)malloc(WRAM_SIZE);
+  if (!s_state || !s_ref || !s_addr_hits || !s_before) return false;
   parse_ignore(s_cfg.ignore);
   s_on = true;
   fprintf(stderr, "frame_compare: ligado (ignorando: %s)\n",
@@ -104,6 +106,7 @@ void snes_compare_before_frame(void) {
   Snes *s = snesrecomp_get_snes();
   if (!s) return;
   s_state_size = snes_saveState(s, s_state);
+  memcpy(s_before, s->ram, WRAM_SIZE);
   bool (*hook)(Cpu *) = g_cpuRecompHook;
   g_cpuRecompHook = NULL; /* só a ROM original */
   snes_runFrame(s);
@@ -142,7 +145,7 @@ bool snes_compare_after_frame(void) {
   }
 
   memset(s_mask, 0, sizeof(s_mask));
-  if (s_cfg.frame_mask) s_cfg.frame_mask(s_ref->wram, cur.wram, s_mask);
+  if (s_cfg.frame_mask) s_cfg.frame_mask(s_ref->wram, cur.wram, s_before, s_mask);
 
   unsigned wram_n = 0;
   uint32_t first = 0;
