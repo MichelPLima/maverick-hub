@@ -507,7 +507,7 @@ static void parse_env_capture(void) {
 
 /* Menu de opções (Esc/F1). As melhorias que ainda não existem aparecem
  * desabilitadas, com aviso. */
-enum { ACTION_RESUME = 1, ACTION_QUIT, ACTION_INSTALL_MOD, ACTION_OPEN_MODS, ACTION_HUB };
+enum { ACTION_RESUME = 1, ACTION_QUIT, ACTION_INSTALL_MOD, ACTION_INSTALL_MOD_FOLDER, ACTION_OPEN_MODS, ACTION_HUB };
 static const char *const k_off_on[] = {"off", "on", NULL};
 static const char *const k_no_yes[] = {"Não", "Sim", NULL};
 static const char *const k_touch_values[] = {"auto", "on", "off", NULL};
@@ -993,6 +993,12 @@ static int hub_menu_items(void) {
 #endif
       };
       k_hub_menu_items[n++] = install;
+#ifdef __ANDROID__
+      MenuItem folder = {MENU_ITEM_ACTION, "Instalar mod de uma pasta", NULL, NULL, NULL, 0,
+                         ACTION_INSTALL_MOD_FOLDER, NULL,
+                         "Escolha a pasta com os .pcm (MSU-1) ou o patch (.ips/.bps)."};
+      k_hub_menu_items[n++] = folder;
+#endif
 #ifndef __ANDROID__
       MenuItem open = {MENU_ITEM_ACTION, "Abrir pasta de mods", NULL, NULL, NULL, 0, ACTION_OPEN_MODS, NULL,
                        "Cada pasta ali dentro é um mod; .ips e .bps soltos também."};
@@ -1125,6 +1131,10 @@ static bool run_hub(Frontend *fe, const char *x1_rom_toml) {
           menu.notice_error = false;
           menu.notice = tr(host_request_file() ? "Escolha o arquivo do mod."
                                                : "Arraste a pasta do mod, o .ips ou o .bps para a janela.");
+        } else if (r.event == MENU_EVENT_ACTION && r.action == ACTION_INSTALL_MOD_FOLDER) {
+          menu.notice_error = false;
+          menu.notice = tr(host_request_folder() ? "Escolha a pasta do mod."
+                                                 : "Arraste a pasta do mod, o .ips ou o .bps para a janela.");
         } else if (r.event == MENU_EVENT_ACTION && r.action == ACTION_OPEN_MODS) {
           fs_mkdirs(g_mods_root);
           menu.notice_error = !host_open_folder(g_mods_root);

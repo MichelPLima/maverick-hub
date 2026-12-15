@@ -34,6 +34,8 @@ Opções do jogo > Mods:
   arquivos; no desktop pede para arrastar a pasta ou o patch para a janela.
   Arrastar funciona também sem o menu aberto. O mod instalado já fica
   escolhido.
+- **Instalar mod de uma pasta** (só no Android): abre o seletor de pastas do
+  sistema, para pacotes que já estão descompactados no aparelho.
 - **Abrir pasta de mods** (só no desktop).
 
 ## Instalação
@@ -44,6 +46,13 @@ Opções do jogo > Mods:
   `import/<nome original>`; o resto é tratado como ROM, como antes. O código
   nativo recebe o caminho como arquivo solto, move para a pasta de mods
   (mesmo disco) e apaga `import`.
+- Android, pasta (`pickFolder`, ACTION_OPEN_DOCUMENT_TREE): os arquivos
+  `.pcm`, `.msu`, `.ips` e `.bps` da pasta e de até 3 níveis de subpastas são
+  copiados para `import/<nome da pasta>` (até 4 GiB), mantendo as subpastas, e
+  seguem o caminho do zip. ROMs, textos e o resto ficam de fora. O Android não
+  deixa escolher a raiz do armazenamento nem a raiz de Download, só pastas
+  dentro delas. Conferido no emulador (Android 14) com um pacote de teste em
+  Download/PacoteTeste.
 - Desktop: pasta ou patch arrastado é copiado (zip não: extraia antes).
 - Nome repetido ganha " (2)", " (3)"...
 

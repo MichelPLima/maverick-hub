@@ -3,6 +3,7 @@ package org.maverickhub.app;
 import android.content.Intent;
 import android.database.Cursor;
 import android.net.Uri;
+import android.provider.DocumentsContract;
 import android.provider.OpenableColumns;
 import android.util.Log;
 import android.view.KeyEvent;
@@ -30,10 +31,19 @@ import java.util.zip.ZipInputStream;
  * Mods (core/mods): um .zip é extraído para <pasta externa>/import/<nome>, e
  * um patch (.ips, .bps) vai para lá com o nome original. O código nativo
  * reconhece a pasta ou o patch e o move para a pasta de mods do jogo.
+ *
+ * Pasta de mod (pickFolder, ACTION_OPEN_DOCUMENT_TREE): os arquivos de mod
+ * dela e das subpastas (.pcm, .msu, .ips, .bps) são copiados para
+ * <pasta externa>/import/<nome da pasta> e seguem o mesmo caminho do zip.
  */
 public class HubActivity extends SDLActivity {
     private static final String TAG = "maverick-hub";
     private static final int REQUEST_PICK_FILE = 4201;
+    private static final int REQUEST_PICK_FOLDER = 4202;
+    /** Arquivos copiados de uma pasta de mod; o resto (ROM, textos) fica. */
+    private static final String[] MOD_EXTENSIONS = { ".pcm", ".msu", ".ips", ".bps" };
+    /** Limite da cópia de uma pasta, como no zip: pacotes MSU-1 passam de 1 GiB. */
+    private static final long FOLDER_LIMIT = 4L << 30;
 
     @Override
     protected String[] getLibraries() {
@@ -90,8 +100,29 @@ public class HubActivity extends SDLActivity {
         });
     }
 
+    /** Chamado do código nativo (qualquer thread): escolha de uma pasta de mod. */
+    public static void pickFolder() {
+        final SDLActivity activity = (SDLActivity) mSingleton;
+        if (activity == null) return;
+        activity.runOnUiThread(new Runnable() {
+            @Override
+            public void run() {
+                Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
+                try {
+                    activity.startActivityForResult(intent, REQUEST_PICK_FOLDER);
+                } catch (Exception e) {
+                    Log.e(TAG, "sem seletor de pastas", e);
+                }
+            }
+        });
+    }
+
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        if (requestCode == REQUEST_PICK_FOLDER) {
+            if (resultCode == RESULT_OK && data != null && data.getData() != null) importFolder(data.getData());
+            return;
+        }
         if (requestCode != REQUEST_PICK_FILE) {
             super.onActivityResult(requestCode, resultCode, data);
             return;
@@ -133,6 +164,73 @@ public class HubActivity extends SDLActivity {
                 }
             }
         }).start();
+    }
+
+    /** Copia os arquivos de mod da pasta escolhida e a entrega ao código nativo. */
+    private void importFolder(final Uri tree) {
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    String rootId = DocumentsContract.getTreeDocumentId(tree);
+                    String name = documentName(tree, rootId);
+                    toast(msg("Copiando o mod...", "Copying the mod...", "Copiando el mod..."));
+                    File dropped = new File(importRoot(), safeName(name, "mod"));
+                    dropped.mkdirs();
+                    long[] total = { 0 };
+                    copyTree(tree, rootId, dropped, 0, total);
+                    SDLActivity.onNativeDropFile(dropped.getAbsolutePath());
+                } catch (Exception e) {
+                    Log.e(TAG, "falha ao copiar a pasta escolhida", e);
+                    toast(msg("Não foi possível ler a pasta.", "Could not read the folder.",
+                            "No se pudo leer la carpeta."));
+                }
+            }
+        }).start();
+    }
+
+    private String documentName(Uri tree, String docId) {
+        Uri doc = DocumentsContract.buildDocumentUriUsingTree(tree, docId);
+        try (Cursor c = getContentResolver().query(doc,
+                new String[] { DocumentsContract.Document.COLUMN_DISPLAY_NAME }, null, null, null)) {
+            if (c != null && c.moveToFirst()) return c.getString(0);
+        } catch (Exception e) {
+            Log.w(TAG, "sem nome para " + doc, e);
+        }
+        return null;
+    }
+
+    /** Copia os arquivos de mod de docId (e de até 3 níveis de subpastas) para dir. */
+    private void copyTree(Uri tree, String docId, File dir, int depth, long[] total) throws IOException {
+        Uri children = DocumentsContract.buildChildDocumentsUriUsingTree(tree, docId);
+        String[] cols = { DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+                DocumentsContract.Document.COLUMN_DISPLAY_NAME, DocumentsContract.Document.COLUMN_MIME_TYPE };
+        try (Cursor c = getContentResolver().query(children, cols, null, null, null)) {
+            if (c == null) return;
+            while (c.moveToNext()) {
+                String id = c.getString(0), name = c.getString(1), mime = c.getString(2);
+                if (DocumentsContract.Document.MIME_TYPE_DIR.equals(mime)) {
+                    if (depth < 3) copyTree(tree, id, new File(dir, safeName(name, "pasta")), depth + 1, total);
+                    continue;
+                }
+                if (!isModFile(name)) continue;
+                File out = new File(dir, safeName(name, "arquivo"));
+                File parent = out.getParentFile();
+                if (parent != null) parent.mkdirs();
+                Uri doc = DocumentsContract.buildDocumentUriUsingTree(tree, id);
+                try (InputStream in = getContentResolver().openInputStream(doc)) {
+                    if (in == null) continue;
+                    total[0] += copy(in, out, FOLDER_LIMIT - total[0]);
+                }
+            }
+        }
+    }
+
+    private static boolean isModFile(String name) {
+        if (name == null) return false;
+        String lower = name.toLowerCase(java.util.Locale.ROOT);
+        for (String ext : MOD_EXTENSIONS) if (lower.endsWith(ext)) return true;
+        return false;
     }
 
     /** Texto no idioma do sistema (o hub usa o mesmo, a menos que o usuário escolha outro). */
@@ -190,7 +288,8 @@ public class HubActivity extends SDLActivity {
         f.delete();
     }
 
-    private static void copy(InputStream in, File out, long limit) throws IOException {
+    /** Copia até limit bytes; devolve quantos copiou. */
+    private static long copy(InputStream in, File out, long limit) throws IOException {
         try (OutputStream os = new FileOutputStream(out)) {
             byte[] buf = new byte[1 << 16];
             long total = 0;
@@ -200,6 +299,7 @@ public class HubActivity extends SDLActivity {
                 if (total > limit) throw new IOException("arquivo grande demais");
                 os.write(buf, 0, n);
             }
+            return total;
         }
     }
 

@@ -40,6 +40,11 @@ const char *host_dropped_file(void);
  * há seletor (desktop: o usuário arrasta o arquivo para a janela). */
 bool host_request_file(void);
 
+/* Abre o seletor de pastas do sistema, quando há um (Android). A cópia da
+ * pasta chega depois como INPUT_ACTION_DROP_FILE. Devolve false onde não há
+ * seletor (desktop: o usuário arrasta a pasta para a janela). */
+bool host_request_folder(void);
+
 /* Arquivo escolhido pelo seletor (cópia temporária na pasta do app) e já
  * conferido: muda o nome para name, na mesma pasta, e devolve o caminho novo.
  * Qualquer outro caminho volta como veio. */

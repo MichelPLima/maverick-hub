@@ -286,10 +286,9 @@ const char *host_adopt_file(const char *path, const char *name) {
 #endif
 }
 
-bool host_request_file(void) {
 #ifdef __ANDROID__
-  /* HubActivity.pickFile() abre o ACTION_OPEN_DOCUMENT, copia o arquivo para
-   * a pasta do app e o entrega como SDL_DROPFILE. */
+/* Chama o método estático HubActivity.<method>(), sem argumentos. */
+static bool call_hub_activity(const char *method) {
   JNIEnv *env = (JNIEnv *)SDL_AndroidGetJNIEnv();
   if (!env) return false;
   jclass cls = (*env)->FindClass(env, "org/maverickhub/app/HubActivity");
@@ -316,7 +315,7 @@ bool host_request_file(void) {
       return false;
     }
   }
-  jmethodID pick = (*env)->GetStaticMethodID(env, cls, "pickFile", "()V");
+  jmethodID pick = (*env)->GetStaticMethodID(env, cls, method, "()V");
   if (!pick) {
     (*env)->ExceptionClear(env);
     (*env)->DeleteLocalRef(env, cls);
@@ -327,6 +326,25 @@ bool host_request_file(void) {
   if (!ok) (*env)->ExceptionClear(env);
   (*env)->DeleteLocalRef(env, cls);
   return ok;
+}
+#endif
+
+bool host_request_file(void) {
+#ifdef __ANDROID__
+  /* HubActivity.pickFile() abre o ACTION_OPEN_DOCUMENT, copia o arquivo para
+   * a pasta do app e o entrega como SDL_DROPFILE. */
+  return call_hub_activity("pickFile");
+#else
+  return false;
+#endif
+}
+
+bool host_request_folder(void) {
+#ifdef __ANDROID__
+  /* HubActivity.pickFolder() abre o ACTION_OPEN_DOCUMENT_TREE, copia os
+   * arquivos de mod da pasta para a pasta do app e a entrega como
+   * SDL_DROPFILE. */
+  return call_hub_activity("pickFolder");
 #else
   return false;
 #endif
