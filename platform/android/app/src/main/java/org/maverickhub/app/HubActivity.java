@@ -1,16 +1,23 @@
 package org.maverickhub.app;
 
 import android.content.Intent;
+import android.database.Cursor;
 import android.net.Uri;
+import android.provider.OpenableColumns;
 import android.util.Log;
 import android.view.KeyEvent;
+import android.widget.Toast;
 
 import org.libsdl.app.SDLActivity;
 
+import java.io.BufferedInputStream;
 import java.io.File;
 import java.io.FileOutputStream;
+import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipInputStream;
 
 /**
  * Atividade do hub: o SDLActivity com a escolha de arquivo do sistema.
@@ -19,6 +26,10 @@ import java.io.OutputStream;
  * escolhido é copiado para a pasta interna do app e entregue ao jogo como um
  * arquivo solto (SDL_DROPFILE), o mesmo caminho do arrastar e soltar do
  * desktop. O hub confere o hash antes de usar.
+ *
+ * Mods (core/mods): um .zip é extraído para <pasta externa>/import/<nome>, e
+ * um patch (.ips, .bps) vai para lá com o nome original. O código nativo
+ * reconhece a pasta ou o patch e o move para a pasta de mods do jogo.
  */
 public class HubActivity extends SDLActivity {
     private static final String TAG = "maverick-hub";
@@ -90,27 +101,127 @@ public class HubActivity extends SDLActivity {
         new Thread(new Runnable() {
             @Override
             public void run() {
-                // Nome temporário: só vira definitivo depois que o hub confere
-                // o hash (host_adopt_file), para um arquivo errado não apagar
-                // a ROM boa escolhida antes.
-                File out = new File(getFilesDir(), "escolhido.tmp");
-                try (InputStream in = getContentResolver().openInputStream(uri);
-                     OutputStream os = new FileOutputStream(out)) {
-                    if (in == null) return;
-                    byte[] buf = new byte[1 << 16];
-                    long total = 0;
-                    int n;
-                    // ROMs de SNES têm poucos MiB; corta em 64 MiB por segurança.
-                    while ((n = in.read(buf)) > 0 && total < (64L << 20)) {
-                        os.write(buf, 0, n);
-                        total += n;
+                String name = displayName(uri);
+                try (InputStream raw = getContentResolver().openInputStream(uri)) {
+                    if (raw == null) return;
+                    BufferedInputStream in = new BufferedInputStream(raw, 1 << 16);
+                    in.mark(16);
+                    byte[] head = new byte[5];
+                    int got = 0, n;
+                    while (got < head.length && (n = in.read(head, got, head.length - got)) > 0) got += n;
+                    in.reset();
+                    File dropped;
+                    if (got >= 4 && head[0] == 'P' && head[1] == 'K' && head[2] == 3 && head[3] == 4) {
+                        toast("Extraindo o mod...");
+                        dropped = new File(importRoot(), safeName(stem(name), "mod"));
+                        extractZip(in, dropped);
+                    } else if ((got >= 5 && new String(head, 0, 5, "US-ASCII").equals("PATCH"))
+                            || (got >= 4 && new String(head, 0, 4, "US-ASCII").equals("BPS1"))) {
+                        dropped = new File(importRoot(), safeName(name, "mod.ips"));
+                        copy(in, dropped, 64L << 20);
+                    } else {
+                        // ROM. Nome temporário: só vira definitivo depois que
+                        // o hub confere o hash (host_adopt_file), para um
+                        // arquivo errado não apagar a ROM boa escolhida antes.
+                        dropped = new File(getFilesDir(), "escolhido.tmp");
+                        copy(in, dropped, 64L << 20); // ROMs de SNES têm poucos MiB
                     }
+                    SDLActivity.onNativeDropFile(dropped.getAbsolutePath());
                 } catch (Exception e) {
-                    Log.e(TAG, "falha ao copiar o arquivo escolhido", e);
-                    return;
+                    Log.e(TAG, "falha ao trazer o arquivo escolhido", e);
+                    toast("Não foi possível ler o arquivo.");
                 }
-                SDLActivity.onNativeDropFile(out.getAbsolutePath());
             }
         }).start();
+    }
+
+    private void toast(final String msg) {
+        runOnUiThread(new Runnable() {
+            @Override
+            public void run() {
+                Toast.makeText(HubActivity.this, msg, Toast.LENGTH_SHORT).show();
+            }
+        });
+    }
+
+    private String displayName(Uri uri) {
+        try (Cursor c = getContentResolver().query(uri, new String[] { OpenableColumns.DISPLAY_NAME },
+                null, null, null)) {
+            if (c != null && c.moveToFirst()) return c.getString(0);
+        } catch (Exception e) {
+            Log.w(TAG, "sem nome para " + uri, e);
+        }
+        return null;
+    }
+
+    private static String stem(String name) {
+        if (name == null) return null;
+        int dot = name.lastIndexOf('.');
+        return dot > 0 ? name.substring(0, dot) : name;
+    }
+
+    /** Nome de arquivo sem separadores nem caracteres estranhos. */
+    private static String safeName(String name, String fallback) {
+        if (name == null) return fallback;
+        String s = name.replaceAll("[/\\\\:*?\"<>|\\u0000-\\u001f]", "_").trim();
+        if (s.isEmpty() || s.startsWith(".")) return fallback;
+        return s;
+    }
+
+    /** Pasta de importação, vazia (o código nativo a apaga depois de mover). */
+    private File importRoot() {
+        File root = new File(getExternalFilesDir(null), "import");
+        deleteTree(root);
+        root.mkdirs();
+        return root;
+    }
+
+    private static void deleteTree(File f) {
+        File[] kids = f.listFiles();
+        if (kids != null) for (File k : kids) deleteTree(k);
+        f.delete();
+    }
+
+    private static void copy(InputStream in, File out, long limit) throws IOException {
+        try (OutputStream os = new FileOutputStream(out)) {
+            byte[] buf = new byte[1 << 16];
+            long total = 0;
+            int n;
+            while ((n = in.read(buf)) > 0) {
+                total += n;
+                if (total > limit) throw new IOException("arquivo grande demais");
+                os.write(buf, 0, n);
+            }
+        }
+    }
+
+    /** Extrai o zip em dir, recusando caminhos que saiam dela. Pacotes MSU-1
+     * passam de 1 GiB: o limite é 4 GiB. */
+    private static void extractZip(InputStream in, File dir) throws IOException {
+        dir.mkdirs();
+        String root = dir.getCanonicalPath() + File.separator;
+        long total = 0;
+        try (ZipInputStream zip = new ZipInputStream(in)) {
+            ZipEntry e;
+            byte[] buf = new byte[1 << 16];
+            while ((e = zip.getNextEntry()) != null) {
+                File out = new File(dir, e.getName());
+                if (!out.getCanonicalPath().startsWith(root)) throw new IOException("caminho inválido no zip");
+                if (e.isDirectory()) {
+                    out.mkdirs();
+                    continue;
+                }
+                File parent = out.getParentFile();
+                if (parent != null) parent.mkdirs();
+                try (OutputStream os = new FileOutputStream(out)) {
+                    int n;
+                    while ((n = zip.read(buf)) > 0) {
+                        total += n;
+                        if (total > (4L << 30)) throw new IOException("zip grande demais");
+                        os.write(buf, 0, n);
+                    }
+                }
+            }
+        }
     }
 }

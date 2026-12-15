@@ -70,9 +70,13 @@ O arquivo fica na pasta de dados do usuário (`%APPDATA%\maverick-hub\maverick-h
 | `mmx1.widescreen.extra` | (pela janela) | pixels a mais de cada lado, até 96; sem janela, 64 |
 | `mmx1.widescreen.bars` | on, off | tarja preta na margem além dos limites da câmera da sala |
 | `mmx1.widescreen.hud` | edge, center | barras da HUD original nas bordas da tela larga (como na 4:3) ou onde o jogo põe |
-| `mmx1.msu1` | off, on | músicas MSU-1 |
-| `mmx1.msu1.dir` | `<dados do usuário>/msu1/mmx1` | pasta das faixas |
-| `mmx1.msu1.prefix` | mmx1 | arquivos `<prefixo>-<n>.pcm` |
+| `mmx1.difficulty` | very_easy, easy, normal, hard, nightmare | dificuldade (ver `docs/context/mmx1-dificuldade.md`) |
+| `mmx1.mods.music` | off, msu1, `<id do mod>` | pacote MSU-1 (Mods > Músicas; ver `docs/context/mods.md`) |
+| `mmx1.mods.patch` | off, `<id do mod>` | tradução ou hack .ips/.bps (Mods > Tradução), aplicada ao abrir o jogo |
+| `mmx1.mods.dir` | `<dados do usuário>/mods/mmx1` | pasta de mods (testes) |
+| `mmx1.msu1` | off, on | jeito antigo de ligar o MSU-1 (pasta msu1/mmx1); vale só sem `mmx1.mods.music` |
+| `mmx1.msu1.dir` | `<dados do usuário>/msu1/mmx1` | pasta das faixas do jeito antigo |
+| `mmx1.msu1.prefix` | (descoberto) | arquivos `<prefixo>-<n>.pcm` na pasta antiga |
 | `mmx1.msu1.volume` | 80 | volume das faixas |
 | `mmx1.msu1.track.XX` | XX em decimal | faixa da música $XX do jogo |
 | `input.kb.<BOTÃO>`, `input.pad.<BOTÃO>` | | teclas e botões (B Y SELECT START UP DOWN LEFT RIGHT A X L R) |
@@ -108,7 +112,9 @@ Variáveis de depuração do mmx1:
 - `MMX_RAM_POKE="quadro:endereço:valor,..."`: escreve bytes na WRAM depois do quadro (hexa).
 - `MMX_PPU_INFO=quadro`: mostra o modo e os registradores dos planos de fundo.
 - `MMX_AUDIO_CAPTURE=arquivo.wav`: no headless, grava o áudio mixado.
-- `MMX_HUB_TEST=arquivo.png` e `MMX_MENU_TEST=1`: capturas do hub e do menu para testes.
+- `MMX_HUB_TEST=arquivo.png` e `MMX_MENU_TEST=1`: capturas do hub e do menu para testes. `MMX_HUB_OPTIONS_TEST=N` abre as opções do jogo no hub com o cursor no item N; `MMX_HUB_NOTICE="texto"` põe um recado no rodapé delas.
+- `MMX_RAM_HOLD="endereço:valor,..."`: escreve os bytes na WRAM depois de cada quadro (vida infinita para testes de trajeto: `0BCF:10`).
+- `MMX_OBJ_TRACE=arquivo`: registra o nascimento e o fim dos objetos (posição em relação à câmera e id) e as mudanças de vida do X (`vidaX`) e dos inimigos (`vidaI`).
 
 Senhas: `python -I games/mmx1/scripts/password_pad.py 844121764423` gera o trajeto que digita a senha (as instruções estão no começo do script). 8441 2176 4423 leva à seleção de fases com os oito chefes vencidos.
 

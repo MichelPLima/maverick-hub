@@ -36,6 +36,8 @@ typedef struct MenuItem {
   int action;
   /* Item visível, mas que ainda não funciona (mostra o aviso). */
   const char *unavailable;
+  /* Explicação mostrada no rodapé quando o item está escolhido. */
+  const char *help;
 } MenuItem;
 
 typedef struct Menu {
@@ -43,6 +45,14 @@ typedef struct Menu {
   const MenuItem *items;
   int count;
   int cursor;
+  /* Recado no rodapé (resultado de uma ação); quem chamou limpa. */
+  const char *notice;
+  bool notice_error;
+  /* Rolagem: primeiro item à vista. Só muda quando o cursor sai da vista
+   * (pelas setas, com uma linha de folga); o toque não rola, para o segundo
+   * toque cair no mesmo item. Mantido pelo menu. */
+  int first;
+  bool touched;
 } Menu;
 
 typedef enum MenuEvent {
@@ -63,7 +73,7 @@ typedef struct MenuResult {
 void menu_reset(Menu *m);
 MenuResult menu_handle(Menu *m, InputAction a, const Options *o);
 /* Desenha o menu centralizado num framebuffer de fb_w x fb_h. */
-void menu_draw(const Menu *m, const Options *o, int fb_w, int fb_h);
+void menu_draw(Menu *m, const Options *o, int fb_w, int fb_h);
 /* Toque em (px, py), em pixels do framebuffer: o primeiro escolhe o item, o
  * segundo no mesmo item confirma ou muda o valor. */
 MenuResult menu_pointer(Menu *m, float px, float py, const Options *o, int fb_w, int fb_h);

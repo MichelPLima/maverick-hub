@@ -43,6 +43,12 @@ void snes_hook_set_a(SnesHookCpu *c, uint16_t v);  /* os 16 bits */
 void snes_hook_set_y(SnesHookCpu *c, uint16_t v);
 /* Desvia para BBAAAA. */
 void snes_hook_jump(SnesHookCpu *c, uint32_t addr);
+/* Lê um byte do barramento sem gastar ciclos (ROM e RAM; registradores de
+ * hardware podem ter efeito colateral). Endereço de 24 bits. */
+uint8_t snes_hook_read8(SnesHookCpu *c, uint32_t addr);
+uint8_t snes_hook_db(const SnesHookCpu *c);
+/* Flag de carry (para devolver o resultado de uma comparação trocada). */
+void snes_hook_set_carry(SnesHookCpu *c, bool on);
 
 #ifdef __cplusplus
 }

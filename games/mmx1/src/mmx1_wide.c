@@ -1,6 +1,7 @@
 /* Widescreen do X1: ver mmx1_wide.h e docs/context/mmx1-widescreen.md. */
 #include "mmx1_wide.h"
 
+#include <stddef.h>
 #include <stdint.h>
 
 #include "ppu_wide.h"
@@ -18,16 +19,18 @@
 #define RAM_CAM_MIN_X 0x1E56 /* limites da câmera do BG1 na sala (rotina em $80E0DE) */
 #define RAM_CAM_MAX_X 0x1E58
 #define RAM_CAM_DRAWN 0x00B4 /* câmera X que o NMI manda para o BG1 */
-#define RAM_MODE 0x00D1      /* 0 título e menus, 2 da seleção de fases em diante */
+#define RAM_MODE 0x00D1      /* 0 título e menus, 2 da seleção de fases em diante, 128 demonstração */
+#define LOCK_WINDOW 64       /* limites até 64 px um do outro: trava de cena */
 #define RAM_SUBMODE 0x00D2   /* com $D1 = 2: 0 seleção, 2 apresentação do chefe, 4 jogando */
 #define HOOK_STREAM_CHECK 0x80B5ED  /* BEQ depois de ver se a câmera cruzou uma coluna */
 #define STREAM_CONTINUE 0x80B5F2    /* segue para as linhas */
 #define ROW_ENTRY 0x80B668         /* carrega uma linha de 288 px a partir de x = $00 */
 #define HOOK_ROW_RETURN 0x80B66F   /* RTS dela */
-/* "Objeto na tela?": x - câmera + 32 < 320. */
-#define HOOK_ONSCREEN 0x80DDC0     /* CMP #$0140 */
-#define ONSCREEN_YES 0x80DDC5
-#define ONSCREEN_NO 0x80DDD1
+/* Surgimento dos inimigos, por colunas de 32 px. */
+#define HOOK_SPAWN_LEFT 0x80DC65   /* STA $00 (A = câmera) */
+#define HOOK_SPAWN_RIGHT 0x80DC7F  /* STA $00 (A = câmera + 256) */
+#define HOOK_SPAWN_ROW_X 0x80DCC1  /* STA $00 (A = câmera - 32): início da linha nova */
+#define HOOK_SPAWN_ROW_N 0x80DCC6  /* STA $06 (A = 10 colunas) */
 /* Peça de sprite: x + 16 < $10F (A = x + 16, x relativo à tela). */
 #define HOOK_SPRITE_X 0x80D7AB     /* CMP #$010F */
 #define SPRITE_X_YES 0x80D7B0
@@ -40,7 +43,7 @@ static bool s_extra_hooks;     /* ganchos da HUD registrados */
 static void hud_before_render(void *user);
 static void hud_after_render(void *user);
 static int s_tiles;      /* o mesmo, em múltiplos de 16 (metatile) */
-static int s_spawn;      /* o mesmo, em múltiplos de 32 (folga do "objeto na tela?") */
+static int s_spawn;      /* o mesmo, em múltiplos de 32 (coluna de inimigos e folga do "na tela?") */
 static int s_row_seg;    /* linha extra em andamento (0 = a original) */
 static uint16_t s_row_x; /* x da linha original */
 /* Depois de ligar ou alargar, a margem nova ainda não foi carregada: a
@@ -143,13 +146,45 @@ static bool on_row_return(SnesHookCpu *c, void *u) {
   return false;
 }
 
+/* "Objeto na tela?": as rotinas fazem x - câmera + K e comparam com 256 + 2K
+ * (CMP #W; BCS fora). O gancho fica no CMP: soma a folga do widescreen dos
+ * dois lados, desvia e deixa o carry como o CMP deixaria (algumas voltam com
+ * ele para quem chamou). */
+typedef struct OnscreenCheck {
+  uint32_t cmp;  /* endereço do CMP #W */
+  uint16_t width; /* W */
+  uint32_t in;   /* depois do BCS */
+  uint32_t out;  /* alvo do BCS */
+} OnscreenCheck;
+
+static const OnscreenCheck k_onscreen[] = {
+    {0x80DDC0, 0x0140, 0x80DDC5, 0x80DDD1}, /* $80DDB4, K = 32: a mais usada */
+    {0x82807A, 0x0180, 0x82807F, 0x82808C}, /* $82806E, K = 64 */
+    {0x82809B, 0x01C0, 0x8280A0, 0x8280AF}, /* $82808F, K = 96 */
+    {0x8280C0, 0x0140, 0x8280C5, 0x8280D4}, /* $8280B4, K = 32 */
+    {0x838954, 0x0200, 0x838959, 0x838966}, /* $838948, K = 128 */
+    {0x839646, 0x0140, 0x83964B, 0x839658}, /* $83963A, K = 32 */
+};
+
 static bool on_onscreen(SnesHookCpu *c, void *u) {
-  (void)u;
+  const OnscreenCheck *k = (const OnscreenCheck *)u;
   if (s_extra <= 0) return false;
   unsigned v = (unsigned)(snes_hook_a(c) + s_spawn) & 0xFFFF;
-  snes_hook_jump(c, v < 0x140u + 2u * (unsigned)s_spawn ? ONSCREEN_YES : ONSCREEN_NO);
+  bool out = v >= (unsigned)k->width + 2u * (unsigned)s_spawn;
+  snes_hook_set_carry(c, out);
+  snes_hook_jump(c, out ? k->out : k->in);
   return true;
 }
+
+static bool add_to_a(SnesHookCpu *c, int delta) {
+  if (s_extra > 0) snes_hook_set_a(c, (uint16_t)(snes_hook_a(c) + delta));
+  return false;
+}
+
+static bool on_spawn_left(SnesHookCpu *c, void *u) { (void)u; return add_to_a(c, -s_spawn); }
+static bool on_spawn_right(SnesHookCpu *c, void *u) { (void)u; return add_to_a(c, s_spawn); }
+static bool on_spawn_row_x(SnesHookCpu *c, void *u) { (void)u; return add_to_a(c, -s_spawn); }
+static bool on_spawn_row_n(SnesHookCpu *c, void *u) { (void)u; return add_to_a(c, 2 * s_spawn / 32); }
 
 static bool on_sprite_x(SnesHookCpu *c, void *u) {
   (void)u;
@@ -167,9 +202,14 @@ void mmx1_wide_init(void) {
   snes_hooks_add(HOOK_STREAM_CHECK, on_stream_check, NULL);
   snes_hooks_add(ROW_ENTRY, on_row_entry, NULL);
   snes_hooks_add(HOOK_ROW_RETURN, on_row_return, NULL);
-  /* O surgimento de inimigos fica na borda original: ver "Surgimento" em
-   * docs/context/mmx1-widescreen.md. */
-  snes_hooks_add(HOOK_ONSCREEN, on_onscreen, NULL);
+  /* Os inimigos surgem além da margem e as checagens de "na tela?" aceitam a
+   * margem: ver "Surgimento" em docs/context/mmx1-widescreen.md. */
+  snes_hooks_add(HOOK_SPAWN_LEFT, on_spawn_left, NULL);
+  snes_hooks_add(HOOK_SPAWN_RIGHT, on_spawn_right, NULL);
+  snes_hooks_add(HOOK_SPAWN_ROW_X, on_spawn_row_x, NULL);
+  snes_hooks_add(HOOK_SPAWN_ROW_N, on_spawn_row_n, NULL);
+  for (size_t i = 0; i < sizeof(k_onscreen) / sizeof(k_onscreen[0]); i++)
+    snes_hooks_add(k_onscreen[i].cmp, on_onscreen, (void *)&k_onscreen[i]);
 }
 
 void mmx1_wide_set_extra(int extra) {
@@ -270,7 +310,8 @@ void mmx1_wide_bars(int *left, int *right) {
    * do chefe) as telas são de 256 pixels: o resto do tilemap só repete ou tem
    * lixo. Margens pretas, como no original. */
   const uint8_t *ram = snes_frame_wram();
-  if (ram[RAM_MODE] != 2 || ram[RAM_SUBMODE] != 4) {
+  bool playing = (ram[RAM_MODE] == 2 && ram[RAM_SUBMODE] >= 4) || ram[RAM_MODE] == 128;
+  if (!playing) {
     *left = *right = e;
     return;
   }
@@ -289,10 +330,12 @@ void mmx1_wide_bars(int *left, int *right) {
   /* No jogo a câmera fica sempre entre os limites ($80E0DE). Fora deles
    * (transições, telas sem fase) os limites não valem para a tela. */
   if (cam < min || cam > max) return;
-  /* Câmera presa num ponto só (min = max): trava de cena, como a da abelha na
-   * introdução e as salas de chefe. O mapa continua dos lados; só o que fica
-   * antes do começo do mapa (x < 0) é preto. */
-  if (min == max) {
+  /* Câmera presa num ponto ou numa janela estreita: trava de cena, como a da
+   * abelha na introdução (os limites se fecham sobre a câmera, ficam iguais e,
+   * depois que ela morre, andam com a câmera numa janela de 4 px) e as salas
+   * de chefe. O mapa continua dos lados; só o que fica antes do começo do mapa
+   * (x < 0) é preto. */
+  if (max - min <= LOCK_WINDOW) {
     *left = cam - e < 0 ? (e - cam > e ? e : e - cam) : 0;
     return;
   }

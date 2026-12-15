@@ -35,6 +35,8 @@ static bool selectable(const MenuItem *it) { return it->kind != MENU_ITEM_HEADER
 
 void menu_reset(Menu *m) {
   m->cursor = 0;
+  m->first = 0;
+  m->touched = false;
   while (m->cursor < m->count && !selectable(&m->items[m->cursor])) m->cursor++;
 }
 
@@ -62,6 +64,7 @@ MenuResult menu_handle(Menu *m, InputAction a, const Options *o) {
       if (selectable(&m->items[c])) break;
     }
     m->cursor = c;
+    m->touched = false;
     break;
   }
   case INPUT_ACTION_LEFT:
@@ -90,7 +93,7 @@ MenuResult menu_handle(Menu *m, InputAction a, const Options *o) {
   return r;
 }
 
-static void layout(const Menu *m, int fb_w, int fb_h, MenuLayout *L) {
+static void layout(Menu *m, int fb_w, int fb_h, MenuLayout *L) {
   float s = ui_scale(fb_h), line, pad, w, title_h, foot_h;
   /* A escala só diminui se a largura não couber; a altura rola. */
   for (;;) {
@@ -98,11 +101,15 @@ static void layout(const Menu *m, int fb_w, int fb_h, MenuLayout *L) {
     pad = 12 * s;
     title_h = line * 2.0f;
     foot_h = line * 1.6f;
-    float label_w = video_text_width_styled(s, &theme_chrome, m->title), value_w = 0;
+    float label_w = video_text_width_styled(s, &theme_chrome, m->title), value_w = 0, help_w = 0;
     for (int i = 0; i < m->count; i++) {
       const MenuItem *it = &m->items[i];
       float lw = video_text_width_styled(s, &theme_white, it->label) + 12 * s;
       if (lw > label_w) label_w = lw;
+      if (it->help) {
+        float hw = video_text_width_styled(s, &theme_dim, it->help) + pad * 2;
+        if (hw > help_w) help_w = hw;
+      }
       if (it->kind == MENU_ITEM_CHOICE)
         for (int k = 0; it->labels[k]; k++) {
           float vw = video_text_width_styled(s, &theme_white, it->labels[k]);
@@ -110,6 +117,11 @@ static void layout(const Menu *m, int fb_w, int fb_h, MenuLayout *L) {
         }
     }
     w = label_w + value_w + pad * 2 + 48 * s;
+    if (w < help_w) w = help_w;
+    if (m->notice) {
+      float nw = video_text_width_styled(s, &theme_ok, m->notice) + pad * 2;
+      if (w < nw) w = nw;
+    }
     for (int k = 0; k < 3; k++) {
       const char *const hints[3] = {k_key_hint, k_pad_hint, k_touch_hint};
       float hint_w = theme_hint_width(s, hints[k]) + pad * 2;
@@ -127,10 +139,16 @@ static void layout(const Menu *m, int fb_w, int fb_h, MenuLayout *L) {
   float h = pad * 2 + title_h + foot_h + line * (float)rows;
   int first = 0;
   if (rows < m->count) {
-    first = m->cursor - rows / 2;
+    /* Folga de uma linha (o título da seção acima, o item seguinte), se
+     * couber e o cursor não veio de um toque. */
+    int keep = m->touched || rows < 3 ? 0 : 1;
+    first = m->first;
+    if (m->cursor - keep < first) first = m->cursor - keep;
+    if (m->cursor + keep > first + rows - 1) first = m->cursor + keep - rows + 1;
     if (first > m->count - rows) first = m->count - rows;
     if (first < 0) first = 0;
   }
+  m->first = first;
   L->s = s;
   L->line = line;
   L->pad = pad;
@@ -152,13 +170,14 @@ MenuResult menu_pointer(Menu *m, float px, float py, const Options *o, int fb_w,
   if (i < 0 || i >= m->count || !selectable(&m->items[i])) return r;
   if (i != m->cursor) {
     m->cursor = i;
+    m->touched = true;
     return r;
   }
   /* Item já escolhido: confirma a ação ou passa para o próximo valor. */
   return menu_handle(m, INPUT_ACTION_ACCEPT, o);
 }
 
-void menu_draw(const Menu *m, const Options *o, int fb_w, int fb_h) {
+void menu_draw(Menu *m, const Options *o, int fb_w, int fb_h) {
   MenuLayout L;
   layout(m, fb_w, fb_h, &L);
   float s = L.s, line = L.line, pad = L.pad, x = L.x, y = L.y, w = L.w, h = L.h;
@@ -169,7 +188,7 @@ void menu_draw(const Menu *m, const Options *o, int fb_w, int fb_h) {
   video_draw_text_styled(x + pad, y + pad + 2 * s, s, &theme_chrome, m->title);
   theme_bar(x + pad, y + pad + L.line * 1.35f, w - pad * 2, 3 * s, s);
 
-  const char *hint = NULL;
+  const char *hint = NULL, *help = NULL;
   uint32_t t = theme_ticks();
   for (int k = 0; k < L.rows; k++) {
     int i = L.first + k;
@@ -188,6 +207,7 @@ void menu_draw(const Menu *m, const Options *o, int fb_w, int fb_h) {
       /* Seta piscando antes do item. */
       if ((t / 250) % 2) video_draw_text_styled(x + pad, ty, s, &theme_gold, ">");
       hint = it->unavailable;
+      help = it->help;
     }
     const TextStyle *st = it->unavailable ? &theme_dim : &theme_white;
     video_draw_text_styled(x + pad + 12 * s, ty, s, st, it->label);
@@ -211,6 +231,8 @@ void menu_draw(const Menu *m, const Options *o, int fb_w, int fb_h) {
   float fy = list_end + 8 * s;
   theme_bar(x + pad, fy, w - pad * 2, 3 * s, s);
   float hy = floorf((fy + 3 * s + y + h - pad - 7 * s) * 0.5f);
-  if (hint) video_draw_text_styled(x + pad, hy, s, &theme_warn, hint);
+  if (m->notice) video_draw_text_styled(x + pad, hy, s, m->notice_error ? &theme_error : &theme_ok, m->notice);
+  else if (hint) video_draw_text_styled(x + pad, hy, s, &theme_warn, hint);
+  else if (help) video_draw_text_styled(x + pad, hy, s, &theme_dim, help);
   else theme_hint(x + pad, hy, s, hint_text());
 }

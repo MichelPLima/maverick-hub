@@ -185,6 +185,20 @@ void host_wait_frame(double hz) {
   }
 }
 
+bool host_open_folder(const char *path) {
+#ifdef __ANDROID__
+  (void)path;
+  return false;
+#else
+  char url[2100] = "file:///";
+  size_t n = strlen(url);
+  for (const char *c = path[0] == '/' ? path + 1 : path; *c && n < sizeof(url) - 1; c++)
+    url[n++] = *c == '\\' ? '/' : *c;
+  url[n] = 0;
+  return SDL_OpenURL(url) == 0;
+#endif
+}
+
 const char *host_pref_path(void) {
   if (H.pref[0]) return H.pref;
 #ifdef __ANDROID__

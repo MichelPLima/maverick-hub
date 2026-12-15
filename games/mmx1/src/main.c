@@ -74,6 +74,7 @@
  *   SNESRECOMP_SHOT_FRAMES, SNESRECOMP_EXIT_FRAME, SNESRECOMP_PAD_SCRIPT
  */
 
+#include <ctype.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -95,8 +96,12 @@ extern Snes *snesrecomp_get_snes(void);
 #include "input/touch.h"
 #include "audio/msu_pcm.h"
 #include "launcher/rom_verify.h"
+#include "mods/mods.h"
+#include "mods/patch.h"
+#include "util/fs.h"
 #include "mmx1_msu.h"
 #include "mmx1_wide.h"
+#include "mmx1_diff.h"
 #include "snes_hooks.h"
 #include "options/options.h"
 #include "pad_script.h"
@@ -501,7 +506,7 @@ static void parse_env_capture(void) {
 
 /* Menu de opções (Esc/F1). As melhorias que ainda não existem aparecem
  * desabilitadas, com aviso. */
-enum { ACTION_RESUME = 1, ACTION_QUIT };
+enum { ACTION_RESUME = 1, ACTION_QUIT, ACTION_INSTALL_MOD, ACTION_OPEN_MODS };
 static const char *const k_off_on[] = {"off", "on", NULL};
 static const char *const k_no_yes[] = {"Não", "Sim", NULL};
 static const char *const k_touch_values[] = {"auto", "on", "off", NULL};
@@ -511,6 +516,157 @@ static const char *const k_aspect_labels[] = {"Pixel quadrado", "TV (4:3)", "Est
 static const char *const k_volume_values[] = {"0", "10", "20", "30", "40", "50", "60", "70", "80", "90", "100", NULL};
 static const char *const k_volume_labels[] = {"0%", "10%", "20%", "30%", "40%", "50%", "60%", "70%", "80%", "90%", "100%", NULL};
 #define SOON "Em desenvolvimento: ainda não disponível."
+
+/* Mods (core/mods): pacotes MSU-1 e patches de tradução na pasta
+ * <dados do usuário>/mods/mmx1. As escolhas do menu são montadas na hora,
+ * pelo que estiver instalado. */
+#define MAX_MOD_CHOICES 48
+#define MOD_LABEL_MAX 28
+static ModList g_mods;
+static char g_mods_root[1100];
+static char g_legacy_msu[1100], g_legacy_prefix[128]; /* pasta msu1/mmx1, de antes dos mods */
+static bool g_legacy_has;
+static const char *g_music_values[MAX_MOD_CHOICES + 3], *g_music_labels[MAX_MOD_CHOICES + 3];
+static const char *g_patch_values[MAX_MOD_CHOICES + 2], *g_patch_labels[MAX_MOD_CHOICES + 2];
+static char g_mod_label_buf[2 * MAX_MOD_CHOICES][MOD_LABEL_MAX + 4];
+static char g_music_help[160], g_patch_help[160];
+static char g_patched_rom[1200]; /* ROM com o patch aplicado, pronta para carregar */
+
+static void mods_refresh(void) {
+  mods_scan(g_mods_root, &g_mods);
+  int nm = 0, np = 0, nb = 0;
+  g_music_values[nm] = "off";
+  g_music_labels[nm++] = "Original";
+  if (g_legacy_has) {
+    g_music_values[nm] = "msu1";
+    g_music_labels[nm++] = "Pasta msu1";
+  }
+  g_patch_values[np] = "off";
+  g_patch_labels[np++] = "Original";
+  for (int i = 0; i < g_mods.count && nb < 2 * MAX_MOD_CHOICES; i++) {
+    const Mod *m = &g_mods.items[i];
+    bool music = m->kind == MOD_MUSIC;
+    if (music ? nm > MAX_MOD_CHOICES : np > MAX_MOD_CHOICES) continue;
+    char *label = g_mod_label_buf[nb++];
+    if (strlen(m->name) > MOD_LABEL_MAX) snprintf(label, MOD_LABEL_MAX + 4, "%.*s...", MOD_LABEL_MAX - 3, m->name);
+    else snprintf(label, MOD_LABEL_MAX + 4, "%s", m->name);
+    if (music) {
+      g_music_values[nm] = m->id;
+      g_music_labels[nm++] = label;
+    } else {
+      g_patch_values[np] = m->id;
+      g_patch_labels[np++] = label;
+    }
+  }
+  g_music_values[nm] = g_music_labels[nm] = NULL;
+  g_patch_values[np] = g_patch_labels[np] = NULL;
+  int music_n = nm - 1, patch_n = np - 1;
+  if (music_n) snprintf(g_music_help, sizeof(g_music_help), "Pacote MSU-1 no lugar das músicas (%d instalado%s).",
+                        music_n, music_n > 1 ? "s" : "");
+  else snprintf(g_music_help, sizeof(g_music_help), "Nenhum pacote MSU-1. Instale pela engrenagem do jogo no hub.");
+  if (patch_n) snprintf(g_patch_help, sizeof(g_patch_help), "Patch .ips/.bps na ROM. Vale ao abrir o jogo.");
+  else snprintf(g_patch_help, sizeof(g_patch_help), "Nenhuma tradução. Instale pela engrenagem do jogo no hub.");
+}
+
+static void mods_setup(const Options *o) {
+  const char *pref = host_pref_path();
+  char def_root[1100];
+  snprintf(def_root, sizeof(def_root), "%smods%cmmx1", pref,
+#ifdef _WIN32
+           '\\'
+#else
+           '/'
+#endif
+  );
+  snprintf(g_mods_root, sizeof(g_mods_root), "%s", options_get(o, "mmx1.mods.dir", def_root));
+  char def_legacy[1100];
+  snprintf(def_legacy, sizeof(def_legacy), "%smsu1/mmx1", pref);
+  snprintf(g_legacy_msu, sizeof(g_legacy_msu), "%s", options_get(o, "mmx1.msu1.dir", def_legacy));
+  int tracks = 0;
+  char track_dir[1100];
+  g_legacy_has = mods_find_tracks(g_legacy_msu, track_dir, sizeof(track_dir), g_legacy_prefix,
+                                  sizeof(g_legacy_prefix), &tracks);
+  if (g_legacy_has) {
+    snprintf(g_legacy_msu, sizeof(g_legacy_msu), "%s", track_dir);
+    const char *prefix = options_get(o, "mmx1.msu1.prefix", NULL);
+    if (prefix) snprintf(g_legacy_prefix, sizeof(g_legacy_prefix), "%s", prefix);
+  }
+  mods_refresh();
+}
+
+/* Música: o pacote escolhido em Mods > Músicas. Sem escolha gravada, vale a
+ * opção antiga mmx1.msu1 (pasta msu1/mmx1). */
+static void apply_music_mod(const Options *o) {
+  const char *v = options_get(o, "mmx1.mods.music", NULL);
+  if (!v) v = options_get_bool(o, "mmx1.msu1", false) ? "msu1" : "off";
+  const Mod *m = mods_find(&g_mods, MOD_MUSIC, v);
+  if (m) {
+    msu_pcm_set_location(m->path, m->prefix);
+    mmx1_msu_set_enabled(true);
+  } else if (strcmp(v, "msu1") == 0 && g_legacy_has) {
+    msu_pcm_set_location(g_legacy_msu, g_legacy_prefix);
+    mmx1_msu_set_enabled(true);
+  } else {
+    mmx1_msu_set_enabled(false);
+  }
+}
+
+/* IPS feito para ROM com header de copiador? Só dá para saber pelo nome. */
+static size_t ips_header_skip(const char *name) {
+  char low[256];
+  size_t i = 0;
+  for (; name[i] && i < sizeof(low) - 1; i++) low[i] = (char)tolower((unsigned char)name[i]);
+  low[i] = 0;
+  if (!strstr(low, "header")) return 0;
+  if (strstr(low, "headerless") || strstr(low, "unheader") || strstr(low, "no header") ||
+      strstr(low, "no-header") || strstr(low, "sem header") || strstr(low, "sem-header"))
+    return 0;
+  return 512;
+}
+
+/* Tradução escolhida: aplica o patch na ROM (já conferida) e grava o
+ * resultado na pasta de dados, em g_patched_rom. 0 = sem patch, 1 = pronto,
+ * -1 = erro (mensagem em err). */
+static int prepare_patched_rom(const Options *o, const char *rom_path, char *err, size_t err_n) {
+  g_patched_rom[0] = 0;
+  const char *v = options_get(o, "mmx1.mods.patch", "off");
+  if (strcmp(v, "off") == 0) return 0;
+  const Mod *m = mods_find(&g_mods, MOD_PATCH, v);
+  if (!m) {
+    snprintf(err, err_n, "Tradução não encontrada: %s.", v);
+    return -1;
+  }
+  size_t rom_n = 0, patch_n = 0, out_n = 0;
+  uint8_t *rom = fs_read_all(rom_path, &rom_n, 16u << 20);
+  uint8_t *patch = fs_read_all(m->path, &patch_n, 64u << 20);
+  uint8_t *out = NULL;
+  PatchStatus st = PATCH_BAD_FORMAT;
+  if (rom && patch) {
+    /* A ROM conferida pode vir com header de copiador: o patch vale para a
+     * ROM sem ele. */
+    size_t hdr = rom_n % 1024 == 512 ? 512 : 0;
+    char base[256];
+    fs_basename(m->path, base, sizeof(base));
+    st = patch_apply(patch, patch_n, rom + hdr, rom_n - hdr, ips_header_skip(base), &out, &out_n);
+  }
+  free(rom);
+  free(patch);
+  if (st != PATCH_OK) {
+    snprintf(err, err_n, "%s: %s.", m->name, rom ? patch_status_text(st) : "não foi possível ler a ROM");
+    return -1;
+  }
+  snprintf(g_patched_rom, sizeof(g_patched_rom), "%smmx1-mod.sfc", host_pref_path());
+  bool ok = fs_write_all(g_patched_rom, out, out_n);
+  free(out);
+  if (!ok) {
+    snprintf(err, err_n, "Não foi possível gravar a ROM com o patch.");
+    g_patched_rom[0] = 0;
+    return -1;
+  }
+  fprintf(stderr, "mmx1: tradução %s aplicada (%s)\n", m->name, m->id);
+  return 1;
+}
+
 static const MenuItem k_menu_items[] = {
     {MENU_ITEM_HEADER, "Vídeo", NULL, NULL, NULL, 0, 0, NULL},
     {MENU_ITEM_CHOICE, "Filtro", "video.filter", video_filter_names, k_filter_labels, 0, 0, NULL},
@@ -521,10 +677,14 @@ static const MenuItem k_menu_items[] = {
 #ifndef __ANDROID__ /* no Android é sempre tela cheia */
     {MENU_ITEM_CHOICE, "Tela cheia", "video.fullscreen", k_off_on, k_no_yes, 0, 0, NULL},
 #endif
+    {MENU_ITEM_HEADER, "Jogo", NULL, NULL, NULL, 0, 0, NULL},
+    {MENU_ITEM_CHOICE, "Dificuldade", "mmx1.difficulty", mmx1_diff_values, mmx1_diff_labels, MMX1_DIFF_DEFAULT, 0, NULL},
     {MENU_ITEM_HEADER, "Melhorias", NULL, NULL, NULL, 0, 0, NULL},
     {MENU_ITEM_CHOICE, "Widescreen", "mmx1.widescreen", k_off_on, k_no_yes, 0, 0, NULL},
-    {MENU_ITEM_CHOICE, "Música MSU-1", "mmx1.msu1", k_off_on, k_no_yes, 0, 0, NULL},
     {MENU_ITEM_CHOICE, "120 fps", "video.interpolation", k_off_on, k_no_yes, 0, 0, NULL},
+    {MENU_ITEM_HEADER, "Mods", NULL, NULL, NULL, 0, 0, NULL},
+    {MENU_ITEM_CHOICE, "Músicas", "mmx1.mods.music", g_music_values, g_music_labels, 0, 0, NULL, g_music_help},
+    {MENU_ITEM_CHOICE, "Tradução", "mmx1.mods.patch", g_patch_values, g_patch_labels, 0, 0, NULL, g_patch_help},
     {MENU_ITEM_HEADER, "Áudio", NULL, NULL, NULL, 0, 0, NULL},
     {MENU_ITEM_CHOICE, "Volume", "audio.volume", k_volume_values, k_volume_labels, 10, 0, NULL},
     {MENU_ITEM_HEADER, "Controle", NULL, NULL, NULL, 0, 0, NULL},
@@ -552,7 +712,8 @@ static void apply_option(Frontend *fe, const char *key) {
   if (strcmp(key, "audio.volume") == 0) audio_set_volume(options_get_int(fe->eff, key, 100));
   if (strcmp(key, "input.touch") == 0) touch_init(fe->eff);
   if (strcmp(key, "video.perf_hud") == 0) perf_hud_set_enabled(options_get_bool(fe->eff, key, false));
-  if (strcmp(key, "mmx1.msu1") == 0) mmx1_msu_set_enabled(options_get_bool(fe->eff, key, false));
+  if (strcmp(key, "mmx1.mods.music") == 0) apply_music_mod(fe->eff);
+  if (strcmp(key, "mmx1.difficulty") == 0) mmx1_diff_set(options_get(fe->eff, key, "normal"));
   if (strcmp(key, "video.interpolation") == 0) {
     g_interp = options_get_bool(fe->eff, key, false);
     snes_frame_set_interp(g_interp);
@@ -643,6 +804,53 @@ static void ppu_info(long frame) {
 
 /* MMX_RAM_POKE="quadro:endereço:valor,...": escreve um byte na WRAM depois
  * do quadro (endereço em hexa, 0-1FFFF; valor em hexa). Depuração. */
+/* MMX_RAM_HOLD="endereço:valor,...": escreve o byte depois de todo quadro
+ * (testes: vida cheia para o trajeto ir mais longe). Depuração. */
+static void hold_ram(void) {
+  const char *spec = getenv("MMX_RAM_HOLD");
+  while (spec && *spec) {
+    unsigned addr, value;
+    if (sscanf(spec, "%x:%x", &addr, &value) != 2) break;
+    if (addr < 0x20000) snes_frame_wram()[addr] = (uint8_t)value;
+    spec = strchr(spec, ',');
+    if (spec) spec++;
+  }
+}
+
+/* MMX_OBJ_TRACE=arquivo: registra cada objeto das filas de inimigos ($0E68,
+ * 15 x $40) e de itens ($1628, 16 x $30) que surge ou some, com o x na tela
+ * (x - $1E4D), e as mudanças de vida do X ($0BCF) e dos inimigos (+$27).
+ * Depuração do widescreen e da dificuldade. */
+static void trace_objects(long frame) {
+  static FILE *f;
+  static uint8_t was[32];
+  const char *path = getenv("MMX_OBJ_TRACE");
+  if (!f) f = fopen(path, "w");
+  if (!f) return;
+  const uint8_t *r = snes_frame_wram();
+  int cam = r[0x1E4D] | (r[0x1E4E] << 8);
+  static int last_hp = -1;
+  static uint8_t last_ehp[15];
+  int hp = r[0x0BCF] & 0x7F;
+  if (hp != last_hp) fprintf(f, "%ld vidaX %d %d\n", frame, last_hp, hp);
+  last_hp = hp;
+  for (int i = 0; i < 15; i++) {
+    uint8_t e = r[0x0E68 + i * 0x40 + 0x27] & 0x7F;
+    if (r[0x0E68 + i * 0x40] && e != last_ehp[i]) fprintf(f, "%ld vidaI %d %d %d %d\n", frame, i, r[0x0E68 + i * 0x40 + 0x0A], last_ehp[i], e);
+    last_ehp[i] = e;
+  }
+  for (int i = 0; i < 31; i++) {
+    unsigned base = i < 15 ? 0x0E68u + (unsigned)i * 0x40u : 0x1628u + (unsigned)(i - 15) * 0x30u;
+    uint8_t on = r[base] != 0;
+    if (on != was[i]) {
+      int x = r[base + 5] | (r[base + 6] << 8);
+      fprintf(f, "%ld %s %d %d %d\n", frame, on ? "nasce" : "some", i, x - cam, r[base + 0x0A]);
+      was[i] = on;
+    }
+  }
+  fflush(f);
+}
+
 static void poke_ram(long frame) {
   const char *spec = getenv("MMX_RAM_POKE");
   while (spec && *spec) {
@@ -752,20 +960,76 @@ static Hub g_hub;
 /* Opções do jogo abertas pela engrenagem do hub, antes de jogar: as mesmas
  * do menu do jogo, trocando "Continuar" e "Sair do jogo" por "Voltar". */
 #define MENU_ITEM_COUNT (int)(sizeof(k_menu_items) / sizeof(k_menu_items[0]))
-static MenuItem k_hub_menu_items[MENU_ITEM_COUNT];
+static MenuItem k_hub_menu_items[MENU_ITEM_COUNT + 4];
 static int hub_menu_items(void) {
   int n = 0;
-  for (int i = 0; i < MENU_ITEM_COUNT; i++)
-    if (k_menu_items[i].kind != MENU_ITEM_ACTION) k_hub_menu_items[n++] = k_menu_items[i];
+  for (int i = 0; i < MENU_ITEM_COUNT; i++) {
+    if (k_menu_items[i].kind == MENU_ITEM_ACTION) continue;
+    k_hub_menu_items[n++] = k_menu_items[i];
+    /* Instalar fica logo depois das escolhas de mods. */
+    if (k_menu_items[i].key && strcmp(k_menu_items[i].key, "mmx1.mods.patch") == 0) {
+      MenuItem install = {MENU_ITEM_ACTION, "Instalar mod", NULL, NULL, NULL, 0, ACTION_INSTALL_MOD, NULL,
+#ifdef __ANDROID__
+                          "Escolha um .zip (pacote MSU-1 ou tradução), .ips ou .bps."
+#else
+                          "Arraste a pasta do mod, o .ips ou o .bps para a janela."
+#endif
+      };
+      k_hub_menu_items[n++] = install;
+#ifndef __ANDROID__
+      MenuItem open = {MENU_ITEM_ACTION, "Abrir pasta de mods", NULL, NULL, NULL, 0, ACTION_OPEN_MODS, NULL,
+                       "Cada pasta ali dentro é um mod; .ips e .bps soltos também."};
+      k_hub_menu_items[n++] = open;
+#endif
+    }
+  }
   MenuItem back = {MENU_ITEM_ACTION, "Voltar", NULL, NULL, NULL, 0, ACTION_RESUME, NULL};
   k_hub_menu_items[n++] = back;
   return n;
 }
 
+/* Mod trazido pelo app (Android: o zip já extraído em <dados>/import) ou
+ * arrastado para a janela. Instala, relê a lista e já deixa o mod escolhido.
+ * O resultado vai para msg. */
+static char g_mod_msg[256];
+static bool install_mod(Frontend *fe, const char *path) {
+  char import_dir[1100];
+  snprintf(import_dir, sizeof(import_dir), "%simport", host_pref_path());
+  bool move = strncmp(path, import_dir, strlen(import_dir)) == 0;
+  char name[256];
+  ModInstall r = mods_install(g_mods_root, path, move, name, sizeof(name));
+  if (move) fs_remove_tree(import_dir);
+  if (r != MOD_INSTALL_OK) {
+    snprintf(g_mod_msg, sizeof(g_mod_msg), r == MOD_INSTALL_NOT_MOD ? "Nada de MSU-1 (.pcm) ou patch (.ips/.bps) ali."
+                                                                    : "Não foi possível copiar o mod.");
+    return false;
+  }
+  mods_refresh();
+  char what[160] = "";
+  for (int i = 0; i < g_mods.count; i++) {
+    const Mod *m = &g_mods.items[i];
+    size_t len = strlen(name);
+    bool mine = strcmp(m->id, name) == 0 || (strncmp(m->id, name, len) == 0 && m->id[len] == '/');
+    if (!mine) continue;
+    char part[64];
+    if (m->kind == MOD_MUSIC) {
+      set_option(fe, "mmx1.mods.music", m->id);
+      snprintf(part, sizeof(part), "%d faixa%s", m->tracks, m->tracks == 1 ? "" : "s");
+    } else {
+      set_option(fe, "mmx1.mods.patch", m->id);
+      snprintf(part, sizeof(part), "patch");
+    }
+    size_t w = strlen(what);
+    snprintf(what + w, sizeof(what) - w, "%s%s", w ? ", " : "", part);
+  }
+  snprintf(g_mod_msg, sizeof(g_mod_msg), "Mod instalado: %s (%s).", name, what);
+  return true;
+}
+
 /* Opção mudada no hub: o que o jogo ainda não começou (música, 120 fps) é
  * lido das opções quando ele começa. */
 static void apply_option_hub(Frontend *fe, const char *key) {
-  if (strcmp(key, "mmx1.msu1") == 0 || strcmp(key, "video.interpolation") == 0) return;
+  if (strcmp(key, "mmx1.mods.music") == 0 || strcmp(key, "video.interpolation") == 0) return;
   apply_option(fe, key);
 }
 
@@ -780,9 +1044,12 @@ static bool run_hub(Frontend *fe, const char *x1_rom_toml) {
   menu.count = hub_menu_items();
   bool menu_open = false;
   bool hub_test = getenv("MMX_HUB_TEST") != NULL; /* testes: captura e sai */
-  if (getenv("MMX_HUB_OPTIONS_TEST")) { /* testes: abre as opções do primeiro jogo */
+  if (getenv("MMX_HUB_OPTIONS_TEST")) { /* testes: abre as opções do primeiro jogo (valor: item do cursor) */
     menu.title = "Mega Man X - Opções";
     menu_reset(&menu);
+    int at = atoi(getenv("MMX_HUB_OPTIONS_TEST"));
+    if (at > 0 && at < menu.count) menu.cursor = at;
+    if (getenv("MMX_HUB_NOTICE")) menu.notice = getenv("MMX_HUB_NOTICE");
     menu_open = true;
   }
   for (;;) {
@@ -794,6 +1061,7 @@ static bool run_hub(Frontend *fe, const char *x1_rom_toml) {
       if (actions[i] == INPUT_ACTION_QUIT) return false;
       if (menu_open && actions[i] != INPUT_ACTION_FULLSCREEN && actions[i] != INPUT_ACTION_DROP_FILE) {
         MenuResult r = {MENU_EVENT_NONE, NULL, NULL, 0};
+        menu.notice = NULL;
         if (actions[i] == INPUT_ACTION_POINTER) {
           float px, py;
           int pw, ph;
@@ -811,6 +1079,14 @@ static bool run_hub(Frontend *fe, const char *x1_rom_toml) {
           apply_option_hub(fe, r.changed_key);
         } else if (r.event == MENU_EVENT_BACK || (r.event == MENU_EVENT_ACTION && r.action == ACTION_RESUME)) {
           menu_open = false;
+        } else if (r.event == MENU_EVENT_ACTION && r.action == ACTION_INSTALL_MOD) {
+          menu.notice_error = false;
+          menu.notice = host_request_file() ? "Escolha o arquivo do mod."
+                                            : "Arraste a pasta do mod, o .ips ou o .bps para a janela.";
+        } else if (r.event == MENU_EVENT_ACTION && r.action == ACTION_OPEN_MODS) {
+          fs_mkdirs(g_mods_root);
+          menu.notice_error = !host_open_folder(g_mods_root);
+          menu.notice = menu.notice_error ? "Não foi possível abrir a pasta." : NULL;
         }
         continue;
       }
@@ -819,14 +1095,33 @@ static bool run_hub(Frontend *fe, const char *x1_rom_toml) {
         set_option(fe, "video.fullscreen", host_is_fullscreen() ? "on" : "off");
         continue;
       }
+      if (actions[i] == INPUT_ACTION_DROP_FILE && mods_is_candidate(host_dropped_file())) {
+        bool ok = install_mod(fe, host_dropped_file());
+        if (menu_open) {
+          menu.notice = g_mod_msg;
+          menu.notice_error = !ok;
+        } else {
+          snprintf(g_hub.status, sizeof(g_hub.status), "%s", g_mod_msg);
+          g_hub.status_error = !ok;
+        }
+        continue;
+      }
       if (actions[i] == INPUT_ACTION_DROP_FILE) ev = hub_drop_file(&g_hub, host_dropped_file());
       else ev = hub_handle(&g_hub, actions[i], fe->eff);
       if (ev == HUB_EVENT_QUIT) return false;
-      if (ev == HUB_EVENT_LAUNCH) return true;
+      if (ev == HUB_EVENT_LAUNCH) {
+        /* Tradução com problema: fica no hub com o recado. */
+        char err[256];
+        if (prepare_patched_rom(fe->eff, g_hub.rom_path, err, sizeof(err)) >= 0) return true;
+        snprintf(g_hub.status, sizeof(g_hub.status), "%s", err);
+        g_hub.status_error = true;
+        continue;
+      }
       if (ev == HUB_EVENT_OPTIONS) {
         static char title[96];
         snprintf(title, sizeof(title), "%s - Opções", g_hub.games[g_hub.selected].title);
         menu.title = title;
+        menu.notice = NULL;
         menu_reset(&menu);
         menu_open = true;
       }
@@ -1039,7 +1334,10 @@ int main(int argc, char **argv) {
   hub_input_init(fe.eff);
   touch_init(fe.eff);
 
+  mods_setup(fe.eff);
+
   /* Sem ROM na linha de comando: a tela inicial do hub escolhe o jogo e a ROM. */
+  bool from_hub = !rom_path;
   if (!rom_path) {
     if (!run_hub(&fe, rom_toml_text(config_path))) {
       shutdown_frontend(&fe, headless);
@@ -1049,12 +1347,25 @@ int main(int argc, char **argv) {
   }
 
   if (!verify_rom(rom_toml_text(config_path), rom_path)) return 1;
+  if (!from_hub) { /* pelo hub, o patch já foi aplicado antes de sair dele */
+    char err[256];
+    if (prepare_patched_rom(fe.eff, rom_path, err, sizeof(err)) < 0) {
+      fprintf(stderr, "mmx1: %s\n", err);
+      return 1;
+    }
+  }
+  if (g_patched_rom[0]) {
+    /* O código recompilado é da ROM original: com patch, tudo interpretado. */
+    if (g_recomp_mode != RECOMP_OFF) fprintf(stderr, "mmx1: com tradução, a recompilação fica desligada\n");
+    g_recomp_mode = RECOMP_OFF;
+    g_fibers = false;
+  }
 
   if (!snesrecomp_init("Mega Man X", 3)) {
     fprintf(stderr, "mmx1: falha ao iniciar o snesrecomp\n");
     return 1;
   }
-  if (!snesrecomp_load_rom(rom_path)) {
+  if (!snesrecomp_load_rom(g_patched_rom[0] ? g_patched_rom : rom_path)) {
     fprintf(stderr, "mmx1: falha ao carregar a ROM\n");
     snesrecomp_shutdown();
     return 1;
@@ -1083,9 +1394,12 @@ int main(int argc, char **argv) {
   char msu_dir[1200];
   snprintf(msu_dir, sizeof(msu_dir), "%smsu1/mmx1", host_pref_path());
   mmx1_msu_init(fe.eff, msu_dir);
+  apply_music_mod(fe.eff);
   perf_hud_set_enabled(options_get_bool(fe.eff, "video.perf_hud", false));
   perf_hud_set_display_hz(host_display_hz());
   mmx1_wide_init();
+  mmx1_diff_init();
+  mmx1_diff_set(options_get(fe.eff, "mmx1.difficulty", "normal"));
   g_widescreen = options_get_bool(fe.eff, "mmx1.widescreen", false);
   g_interp = options_get_bool(fe.eff, "video.interpolation", false);
   snes_frame_set_interp(g_interp || g_interp_shot_n > 0);
@@ -1118,6 +1432,8 @@ int main(int argc, char **argv) {
   bool voice_trace = getenv("MMX_VOICE_TRACE") != NULL;
   bool sound_inject = getenv("MMX_SOUND_INJECT") != NULL;
   bool ram_poke = getenv("MMX_RAM_POKE") != NULL;
+  bool ram_hold = getenv("MMX_RAM_HOLD") != NULL;
+  bool obj_trace = getenv("MMX_OBJ_TRACE") != NULL;
   long frame = g_start_frame;
   long frames_run = 0; /* desde o início do processo (variáveis do snesrecomp) */
   snes_pad_script_set_frame((int)frame);
@@ -1229,6 +1545,8 @@ int main(int argc, char **argv) {
     if (voice_trace) trace_voices(frame);
     if (sound_inject) inject_sound(frame);
     if (ram_poke) poke_ram(frame);
+    if (ram_hold) hold_ram();
+    if (obj_trace) trace_objects(frame);
     ppu_info(frame);
     dump_ram(frame);
     for (int i = 0; i < g_save_state_n; i++)

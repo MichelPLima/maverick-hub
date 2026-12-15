@@ -45,6 +45,10 @@ bool host_request_file(void);
  * Qualquer outro caminho volta como veio. */
 const char *host_adopt_file(const char *path, const char *name);
 
+/* Abre a pasta no gerenciador de arquivos do sistema (desktop). false onde
+ * não dá (Android: a pasta do app só abre pelo USB). */
+bool host_open_folder(const char *path);
+
 /* Tamanho do framebuffer em pixels (HiDPI incluído). */
 void host_drawable_size(int *w, int *h);
 void host_present(void);

@@ -29,6 +29,9 @@ endif()
 
 add_library(mmx_core STATIC
   core/util/sha256.c
+  core/util/fs.c
+  core/mods/patch.c
+  core/mods/mods.c
   core/launcher/rom_verify.c
   core/fiber/fiber.c
   core/options/options.c
@@ -107,7 +110,7 @@ if(MMX_BUILD_GAMES)
   target_compile_options(mmx_snes PRIVATE ${MMX_WARNINGS})
 
   set(MMX1_SOURCES games/mmx1/src/main.c games/mmx1/src/mmx1_msu.c
-    games/mmx1/src/mmx1_wide.c)
+    games/mmx1/src/mmx1_wide.c games/mmx1/src/mmx1_diff.c)
   if(ANDROID)
     # O SDLActivity carrega libmain.so e chama SDL_main.
     add_library(mmx1 SHARED ${MMX1_SOURCES})
@@ -173,6 +176,11 @@ if(MMX_BUILD_TESTS)
   target_link_libraries(test_rom_verify PRIVATE mmx_core)
   target_compile_options(test_rom_verify PRIVATE ${MMX_WARNINGS})
   add_test(NAME rom_verify COMMAND test_rom_verify "${MMX_TEST_TMP}")
+
+  add_executable(test_mods tests/core/test_mods.c)
+  target_link_libraries(test_mods PRIVATE mmx_core)
+  target_compile_options(test_mods PRIVATE ${MMX_WARNINGS})
+  add_test(NAME mods COMMAND test_mods "${MMX_TEST_TMP}")
 
   # Conferência da ROM real do X1, só se ela estiver na máquina.
   set(MMX1_ROM "${MMX_ROM_DIR}/Mega Man X (USA) (Rev 1).sfc")

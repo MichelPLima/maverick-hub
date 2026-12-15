@@ -2,7 +2,7 @@
 
 Fase: trabalho da V1 (definição em docs/context/projeto.md, plano em docs/context/v1-plano.md). No desktop já existem as melhorias da V1: hub, filtros, MSU-1, widescreen e 120 fps, todas atrás de opção desligada. A HUD nova saiu em 15/12/2026, a pedido do usuário. O Android compila e roda no emulador (docs/android.md). Falta testar num aparelho arm64, a cobertura das fases dos chefes e o acabamento (lista em "Próximo passo").
 
-Nada do trabalho de 15/12/2026 foi commitado: está tudo na árvore de trabalho da branch fase1-rom-verify, esperando o usuário pedir o commit.
+O trabalho da V1 até o segundo retorno do Odin está commitado (e3c8afd e os do README) e no GitHub (github.com/MichelPLima/maverick-hub, privado, branch fase1-rom-verify). O terceiro retorno (inimigos no widescreen, tarja da abelha, dificuldade e mods) está só na árvore de trabalho, esperando o usuário pedir o commit.
 
 ## Feito
 
@@ -73,11 +73,20 @@ Nada do trabalho de 15/12/2026 foi commitado: está tudo na árvore de trabalho 
     - Engrenagem de opções em cada jogo disponível do hub (Tab, Y no controle ou toque nela, `INPUT_ACTION_OPTIONS`): abre o menu de opções antes de jogar, com "Voltar" no lugar de "Continuar" e "Sair do jogo". Música MSU-1 e 120 fps mudados ali valem quando o jogo começa.
     - Widescreen quebrava a fase de introdução (relato do Odin: sem inimigos, abelha invisível, tela voltando a 4:3): os ganchos que deslocavam o surgimento de inimigos foram retirados (docs/context/mmx1-widescreen.md, "Surgimento de inimigos"). Fora do jogo ($00D1/$00D2) as margens ficam pretas (a tela de computador do começo aparecia duplicada); com a câmera presa num ponto só (abelha, salas de chefe) não há tarja.
     - MSU-1: as faixas não vêm no app (direitos); o usuário põe `mmx1-<n>.pcm` em `<dados>/msu1/mmx1/` (no Android, `/sdcard/Android/data/org.maverickhub.app/files/msu1/mmx1/`), com n = número da música do jogo em decimal.
+  - **Terceiro retorno (15/12/2026)**:
+    - Widescreen, inimigos sumindo e aparecendo: os ganchos de surgimento voltaram (colunas S pixels para fora, S = margem arredondada para 32) junto com ganchos nas seis checagens de "objeto na tela?" ($80DDB4, $82806E, $82808F, $8280B4, $838948, $83963A). Medido com `MMX_OBJ_TRACE`: nenhum nascimento nem fim na margem visível até a abelha; nas oito fases sobram três nascimentos na margem, de objetos criados por outros objetos (docs/context/mmx1-widescreen.md).
+    - Widescreen, tela 4:3 com tarjas depois da abelha: a trava da câmera não é min = max, e sim uma janela de 4 a 30 px; a regra agora é max - min <= 64. O modo de demonstração ($00D1 = 128) conta como jogo.
+    - **Dificuldade** (games/mmx1/src/mmx1_diff.c, `mmx1.difficulty`, menu Jogo): Muito fácil (X 1/3, inimigos 3x), Fácil (1/2, 2x), Normal, Difícil (2x, 1/2), Pesadelo Maverick (morre no primeiro dano, inimigos 1/2). Ganchos no dano do X ($849D50, $849F59) e dos inimigos ($849E73). Conferido no intro.pad; chefes não testados (docs/context/mmx1-dificuldade.md).
+    - **Mods** (core/mods, docs/context/mods.md): pasta `<dados>/mods/mmx1`, cada item um mod. Música = pasta de faixas MSU-1 (prefixo descoberto, também numa subpasta); tradução = .ips ou .bps, aplicado na ROM conferida ao abrir o jogo (BPS confere o CRC da origem; com patch a recompilação desliga). Menu Mods: Músicas, Tradução, Instalar mod (Android: seletor; .zip extraído pela HubActivity) e Abrir pasta de mods (desktop). A opção "Música MSU-1" saiu do menu; `mmx1.msu1` e a pasta msu1/mmx1 continuam valendo. core/util/fs (arquivos com UTF-8 no Windows), `host_open_folder`, `help` e `notice` no menu. Teste test_mods no ctest.
+    - Depuração: `MMX_RAM_HOLD`, `MMX_OBJ_TRACE`, `MMX_HUB_OPTIONS_TEST=N`, `MMX_HUB_NOTICE`.
+    - Menu: a lista só rola quando o cursor sai da vista (antes centralizava a cada mudança, e no toque o item saía de baixo do dedo e o segundo toque caía em outro). Visto no Odin.
   - **Trajetos das fases** (games/mmx1/scripts/stage_pads.py): os oito `stageN.pad`, do boot, com a senha sem chefes, o cursor da seleção até a fase ($1E65 = número da fase; B ou Y escolhem, A e START não) e blocos de corrida com pulo, tiro e dash.
   - **Widescreen, tarja**: a margem além dos limites da câmera da sala ($1E56/$1E58) fica preta (`mmx1.widescreen.bars`, ligada por padrão com o widescreen). Detalhes em docs/context/mmx1-widescreen.md.
   - **Depuração** no mmx1: `--perf` (tempo médio por quadro), `--shot`, `--window-shot`, `--interp-shot`, MMX_SOUND_TRACE, MMX_VOICE_TRACE, MMX_SOUND_INJECT, MMX_RAM_DUMP, MMX_RAM_POKE, MMX_PPU_INFO, MMX_HUB_TEST e MMX_MENU_TEST (ver docs/build.md).
 
 ## Resultado atual
+
+- 15/12/2026, terceiro retorno: o gen foi refeito com as rotinas dos ganchos novos fora (415 rotinas). Com `--recomp on --fibers on --compare 5`: intro 0 divergências (9000 quadros, depois dos mods também), menus 0 (do estado 1700), fases 1, 3 e 6 0. ctest 5/5.
 
 - 15/12/2026, cobertura das fases dos chefes: trajetos `stage1.pad` a `stage8.pad` (senha, seleção de fases e o começo de cada fase), profiles somados aos três de antes: 493 rotinas na lista (41 MULTI-MX fora), o autogen gera 417 (25 cedem a vez; antes 345). Com as 417 e `--recomp on --fibers on --compare 5`, sem bisseção (nenhuma reprovou):
   - intro 0 divergências (16 de lag), menus 0 (4), atração 0 (367);
@@ -126,9 +135,10 @@ Resultado anterior (14/12/2026):
 - As 31 rotinas MULTI-MX não são geradas. Como o gancho com fibers só intercepta quando o M/X de entrada bate, daria para gerar cada uma para a largura mais comum.
 - 53 rotinas da lista não são geradas pelo autogen (largura dupla, construções recusadas); ver a saída do build_gen.
 - A fase de introdução não é jogada até o fim: o X morre perto do quadro 5800 e volta ao começo. Os trajetos das fases cobrem só o começo de cada uma (cerca de 4.000 quadros correndo para a direita); nenhum chega ao chefe.
-- Widescreen: inimigos surgem na borda original, dentro da margem (aparecem a até E pixels da beira). A trava da abelha não foi vista com widescreen (o intro.pad não chega lá com ele ligado), nem uma sala de chefe; checagens de "na tela" específicas de alguns objetos ainda usam 256; não foi testado em todas as fases. Com ele ligado o jogo muda (objetos ficam vivos na margem) e os trajetos gravados deixam de valer.
+- Widescreen: três nascimentos de objetos (criados por outros objetos) ainda acontecem na margem. Sala de chefe não vista com widescreen. Com ele ligado o jogo muda (objetos ficam vivos na margem) e os trajetos gravados deixam de valer.
 - 120 fps: não foi visto numa tela de 120 Hz (a tela de teste é de 59 Hz). Os sprites são casados pela entrada do OAM; um objeto que troca de entrada entre dois quadros acompanha só a rolagem.
 - HUD nas bordas com widescreen: a barra do chefe não foi vista numa luta de verdade.
+- Mods: testados com patches e faixas sintéticos; falta um pacote MSU-1 completo e uma tradução publicada. A instalação de um .zip pelo seletor foi conferida no Odin (extraiu, moveu e já escolheu o pacote). Zip só no Android.
 - MSU-1: só a música $11 (fase de introdução) foi testada, com faixa sintética. Falta a tabela de músicas de todas as fases e conferir a numeração com um pacote MSU-1 real do X1 (a convenção comum dos pacotes é a mesma, música do SPC em decimal, mas não foi conferida para o X1).
 - Android: no Odin 2 Portal o jogo roda (fibers AArch64, 120 fps medido pelo painel). Som e controle embutido funcionam pelo relato do usuário. Os 120 fps corrigidos ainda não foram vistos pelo usuário; o widescreen mostrou um defeito pequeno de tiles na margem da mina (quadro 4900 do stage3.pad). Os botões de toque cobrem um pouco da imagem do jogo (L, R, MENU, Select e Start são translúcidos). Sem "Voltar ao hub", "Sair do jogo" fecha o app.
 - Desempenho: a emulação (LakeSnes) leva de 8 a 10 ms por quadro nesta máquina. Com 120 fps há mais um desenho da PPU por quadro; num celular mais fraco pode não sobrar tempo. Não medido em aparelho.
@@ -141,7 +151,7 @@ As cinco decisões técnicas de 14/12/2026 estão na seção "Decisões técnica
 
 ## Próximo passo
 
-1. Usuário conferir no Odin: 120 fps sem tremedeira, widescreen pelo menu com a HUD nas bordas, engrenagem de opções no hub e o botão Voltar.
+1. Usuário conferir no Odin: inimigos no widescreen, a abelha, a dificuldade e os mods (instalar um pacote MSU-1 em .zip e uma tradução .ips/.bps pela engrenagem do hub).
 2. Cobertura mais funda: trajetos que cheguem aos chefes (save states no meio das fases e tentativas com capturas), a Sigma (estado em scratch/states/sigma1_4650.sav, senha com os oito vencidos). Serve também para testar a tarja do widescreen numa sala de chefe, a barra do chefe nas bordas e a tabela do MSU-1.
 3. Acabamento da V1: "Voltar ao hub" no menu do jogo. (O rom.toml já vai embutido no executável.)
 

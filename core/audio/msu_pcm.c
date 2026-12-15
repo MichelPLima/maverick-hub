@@ -1,6 +1,8 @@
 /* Faixas PCM do MSU-1: ver msu_pcm.h. */
 #include "msu_pcm.h"
 
+#include "util/fs.h"
+
 #include <stdio.h>
 #include <string.h>
 
@@ -40,7 +42,7 @@ bool msu_pcm_track_exists(int track) {
   if (!M.dir[0]) return false;
   char path[1200];
   track_path(track, path, sizeof(path));
-  FILE *f = fopen(path, "rb");
+  FILE *f = fs_fopen(path, "rb");
   if (!f) return false;
   char magic[4];
   bool ok = fread(magic, 1, 4, f) == 4 && memcmp(magic, "MSU1", 4) == 0;
@@ -58,7 +60,7 @@ bool msu_pcm_play(int track) {
   msu_pcm_stop();
   char path[1200];
   track_path(track, path, sizeof(path));
-  FILE *f = fopen(path, "rb");
+  FILE *f = fs_fopen(path, "rb");
   if (!f) return false;
   uint8_t h[HEADER];
   if (fread(h, 1, HEADER, f) != HEADER || memcmp(h, "MSU1", 4) != 0) {

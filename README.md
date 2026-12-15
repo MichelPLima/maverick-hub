@@ -8,7 +8,8 @@ Por cima do jogo vem um remaster opcional. Toda melhoria começa desligada, e o 
 
 - widescreen real (o cenário e os objetos são preparados além dos 256 pixels da tela original);
 - 120 fps por interpolação, em telas de 120 Hz;
-- música MSU-1 com faixas fornecidas pelo usuário;
+- mods instalados pelo próprio app: músicas MSU-1 e traduções (.ips/.bps) fornecidas pelo usuário;
+- cinco níveis de dificuldade, de "Muito fácil" a "Pesadelo Maverick";
 - filtros (nítido, scanlines, CRT);
 - hub com seleção de jogo e opções de cada jogo antes de jogar;
 - controles de toque e de gamepad.
@@ -27,7 +28,8 @@ On top of the game comes an optional remaster. Every enhancement starts off, and
 
 - true widescreen (scenery and objects are prepared beyond the original 256-pixel screen);
 - 120 fps through interpolation, on 120 Hz displays;
-- MSU-1 music from tracks supplied by the user;
+- mods installed from the app itself: MSU-1 music and translations (.ips/.bps) supplied by the user;
+- five difficulty levels, from "Very easy" to "Maverick Nightmare";
 - filters (sharp, scanlines, CRT);
 - a hub to pick the game and set each game's options before playing;
 - touch and gamepad controls.

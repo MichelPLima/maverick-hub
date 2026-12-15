@@ -6,6 +6,7 @@
 
 /* LakeSnes (vem com o snesrecomp). */
 #include "cpu.h"
+#include "snes.h"
 
 extern bool (*g_cpuRecompHook)(Cpu *);
 
@@ -70,6 +71,11 @@ void snes_hook_set_y(SnesHookCpu *c, uint16_t v) {
   Cpu *cpu = (Cpu *)c;
   cpu->y = cpu->xf ? (uint16_t)(v & 0xFF) : v;
 }
+
+uint8_t snes_hook_read8(SnesHookCpu *c, uint32_t addr) { return snes_read((Snes *)((Cpu *)c)->mem, addr & 0xFFFFFF); }
+uint8_t snes_hook_db(const SnesHookCpu *c) { return ((const Cpu *)c)->db; }
+
+void snes_hook_set_carry(SnesHookCpu *c, bool on) { ((Cpu *)c)->c = on; }
 
 void snes_hook_jump(SnesHookCpu *c, uint32_t addr) {
   Cpu *cpu = (Cpu *)c;

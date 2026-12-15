@@ -84,7 +84,10 @@ O módulo mmx1_msu usa ganchos de PC (backends/snes/snes_hooks):
 
 A rotina `$8087B0` está em `[recomp.exclude]`, para que os ganchos continuem passando pela CPU.
 
-As faixas não vêm com o app (são gravações com direitos). O usuário põe os
+As faixas não vêm com o app (são gravações com direitos). Desde o terceiro
+retorno do Odin elas entram como mod (docs/context/mods.md): um pacote na
+pasta `mods/mmx1`, escolhido em Mods > Músicas. O jeito antigo continua
+valendo: o usuário põe os
 arquivos PCM do MSU-1 (cabeçalho `MSU1`, 44,1 kHz estéreo de 16 bits, como nos
 pacotes da comunidade) em `<dados do usuário>/msu1/mmx1/`, com o nome
 `mmx1-<n>.pcm` (`mmx1.msu1.dir` e `mmx1.msu1.prefix` mudam pasta e prefixo):
