@@ -46,7 +46,7 @@ mmx-hub/
     android.md               build e testes no Android
     context/                 visão do projeto, plano da V1, estudos da ROM do X1
     ai/                      regras e estado atual para a IA que trabalha no repositório
-  third_party/               snesrecomp (MIT, traz o LakeSnes), ares-cx4 (ISC), licenças
+  third_party/               snesrecomp (MIT, submódulo, traz o LakeSnes) e licenças
   tests/                     testes do core (CTest)
   tools/
     recompiler/              profile -> autogen do snesrecomp -> games/*/gen (Python)
