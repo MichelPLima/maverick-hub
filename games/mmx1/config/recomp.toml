@@ -31,3 +31,13 @@ exit = ["8080F8"]
 # sentinela do fallback do snesrecomp; o fallback do projeto
 # (backends/snes/snes_call) não empilha sentinela.
 [recomp.exclude]
+# Ganchos das melhorias (backends/snes/snes_hooks): o PC precisa passar pela
+# CPU emulada, então a rotina que contém o gancho não pode virar código gerado.
+"8087B0" = "ganchos do MSU-1 em $8087C5 e $8087D1 (games/mmx1/src/mmx1_msu.c)"
+"80B5D0" = "widescreen: preenche as margens ao ligar, gancho em $80B5ED (mmx1_wide.c)"
+"80B5DE" = "widescreen: o mesmo para o BG2 (corpo comum com $80B5D0)"
+"80B620" = "widescreen: gancho da coluna nova do tilemap em $80B625/$80B636 (games/mmx1/src/mmx1_wide.c)"
+"80B660" = "widescreen: colunas extras do tilemap, gancho em $80B667 (mmx1_wide.c)"
+"80B668" = "widescreen: linhas extras do tilemap, ganchos em $80B668 e $80B66F (mmx1_wide.c)"
+"80D76A" = "widescreen: sprites nas bordas, gancho em $80D7AB (mmx1_wide.c)"
+"80DC36" = "widescreen: surgimento dos inimigos além da tela, ganchos em $80DC65-$80DCC6 (mmx1_wide.c)"

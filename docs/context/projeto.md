@@ -1,8 +1,8 @@
-# MMX Recomp Hub — contexto do projeto
+# Maverick Hub — contexto do projeto
 
 ## O que é
 
-Um app Android que reúne recompilações estáticas de Mega Man X1 a X6. Recompilação estática significa traduzir o código de máquina do jogo original para C antes da execução e compilar como programa nativo, mantendo o hardware de vídeo e som simulado por um runtime. Não é emulação (não interpreta a ROM em tempo real) e não é decomp manual (não reescreve o jogo à mão em C legível).
+O Maverick Hub é um app Android que reúne recompilações estáticas de Mega Man X1 a X6. Recompilação estática significa traduzir o código de máquina do jogo original para C antes da execução e compilar como programa nativo, mantendo o hardware de vídeo e som simulado por um runtime. Não é emulação (não interpreta a ROM em tempo real) e não é decomp manual (não reescreve o jogo à mão em C legível).
 
 Cada jogo ganha melhorias opcionais. O visual e o comportamento originais continuam sempre disponíveis.
 
@@ -66,7 +66,7 @@ Widescreen real 16:9 e 16:10.
 Modo 120 fps por interpolação.
 MSU-1 com faixas remasterizadas fornecidas pelo usuário.
 Filtros: pixel perfect, CRT, scanlines.
-HUD redesenhado em alta resolução: barra de vida com animação suave, energia da arma e sub-tanks sempre visíveis, HP numérico opcional.
+HUD redesenhado em alta resolução: tentado e retirado em 15/12/2026 (sem o rosto do X, as versões ficaram genéricas; ver docs/context/mmx1-hud.md).
 Roda de armas e uso de sub-tank por atalho, sem pausar.
 Save em arquivo no lugar das senhas do X1–X3, mais save states.
 Rastreador de upgrades por fase.
@@ -74,12 +74,18 @@ Remoção do limite de sprites por linha (fim do flicker).
 Remoção opcional do slowdown do X2 e do X3.
 Controles touch personalizáveis.
 
+## Definição da V1 (15/12/2026)
+
+A V1 é o X1 completo dentro do hub, no Android, com estas melhorias prontas: widescreen, 120 fps, MSU-1 e filtros (a HUD redesenhada saiu em 15/12/2026, por decisão do usuário). Todas continuam opcionais e começam desligadas, como manda a regra das melhorias. Sem elas, o projeto seria só mais um recomp. As fases 1 a 4 abaixo formam a V1. A ordem de trabalho pode intercalar as fases: as melhorias não dependem de cobertura completa de código nativo, porque a execução é híbrida.
+
+Fica fora da V1: save em arquivo no lugar das senhas, roda de armas por atalho, rastreador de upgrades, remoção do flicker e controles touch personalizáveis (um layout touch fixo basta). Esses itens entram depois.
+
 ## Fases
 
 1. X1 no desktop, sem melhorias, dando boot até a tela de título.
 2. X1 jogável do início ao fim no desktop, conferido contra um emulador de referência.
 3. X1 no Android.
-4. Melhorias do X1: widescreen, save, HUD, MSU-1, filtros, 120 fps.
+4. Melhorias do X1: widescreen, MSU-1, filtros, 120 fps e o hub. Com isso fecha a V1. O save em arquivo fica para depois.
 5. Cx4 e X2.
 6. X3.
 7. Backend PS1 e X4, X5, X6.

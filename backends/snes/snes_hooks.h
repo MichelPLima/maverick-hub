@@ -1,0 +1,51 @@
+/*
+ * Ganchos de PC para as melhorias: quando a CPU do LakeSnes vai executar a
+ * instrução de um endereço registrado, o callback roda antes. Ele pode só
+ * observar (registradores, RAM) ou desviar a execução (mudar A, X, Y e o PC).
+ *
+ * Os ganchos só valem para código que roda na CPU emulada: o original no modo
+ * timed e o interpretado pelo fallback (backends/snes/snes_call). Código
+ * recompilado não passa pela CPU, então a rotina que contém um gancho precisa
+ * ficar em [recomp.exclude] no recomp.toml do jogo, com o motivo.
+ *
+ * O comparador por quadro (frame_compare) roda a referência sem ganchos.
+ * Uma melhoria que desvia a execução muda o estado do jogo: por isso toda
+ * melhoria fica atrás de uma opção desligada por padrão.
+ */
+#ifndef MMX_BACKENDS_SNES_HOOKS_H
+#define MMX_BACKENDS_SNES_HOOKS_H
+
+#include <stdbool.h>
+#include <stdint.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+typedef struct SnesHookCpu SnesHookCpu; /* a Cpu do LakeSnes */
+
+/* Devolve true se mudou o PC (a instrução no endereço do gancho não roda; a
+ * CPU continua do PC novo). false: a instrução roda normalmente. */
+typedef bool (*SnesHookFn)(SnesHookCpu *cpu, void *user);
+
+/* Registra um gancho em BBAAAA (até 64). Instale depois de ligar a
+ * recompilação e as fibers, para ficar por fora dos ganchos delas. */
+bool snes_hooks_add(uint32_t addr, SnesHookFn fn, void *user);
+void snes_hooks_install(void);
+
+/* Registradores. A e índices sempre em 16 bits; o chamador sabe a largura
+ * pelo código original. */
+uint16_t snes_hook_a(const SnesHookCpu *c);
+uint16_t snes_hook_x(const SnesHookCpu *c);
+uint16_t snes_hook_y(const SnesHookCpu *c);
+void snes_hook_set_a8(SnesHookCpu *c, uint8_t v); /* só o byte baixo */
+void snes_hook_set_a(SnesHookCpu *c, uint16_t v);  /* os 16 bits */
+void snes_hook_set_y(SnesHookCpu *c, uint16_t v);
+/* Desvia para BBAAAA. */
+void snes_hook_jump(SnesHookCpu *c, uint32_t addr);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif

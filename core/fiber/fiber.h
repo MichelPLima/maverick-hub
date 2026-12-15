@@ -8,8 +8,8 @@
  * Backends:
  *   Windows (x64 e arm64): fibers do Win32 (CreateFiberEx/SwitchToFiber).
  *   POSIX com ucontext (Linux e macOS de desktop): makecontext/swapcontext.
- *   Android: ainda não há (o bionic não tem ucontext). Ver
- *   docs/context/mmx1-escalonador.md, seção dos fibers.
+ *   Android (arm64 e x86_64): troca de contexto própria em assembly (o bionic
+ *   não tem ucontext). Compilada com o NDK, ainda não executada num aparelho.
  *
  * Uso típico:
  *   cofiber_thread_init();                       // uma vez, no thread

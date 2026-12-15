@@ -1,6 +1,6 @@
-# MMX Recomp Hub
+# Maverick Hub
 
-Hub Android de recompilações estáticas da série Mega Man X (X1 a X6), com remaster opcional: widescreen real, 60/120 fps, MSU-1, filtros, HUD redesenhado e save no lugar de senha.
+Maverick Hub é um hub Android de recompilações estáticas da série Mega Man X (X1 a X6), com remaster opcional: widescreen real, 60/120 fps, MSU-1, filtros, HUD redesenhado e save no lugar de senha.
 
 O jogo não é distribuído. O usuário fornece a própria ROM (X1–X3, SNES) ou a imagem de disco (X4–X6, PS1), e o código é gerado localmente a partir dela.
 

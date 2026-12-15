@@ -1,0 +1,94 @@
+# Build no Android
+
+O app Android é o mesmo hub do desktop (core/ e games/mmx1/), compilado como biblioteca nativa (`libmain.so`) dentro de um projeto Gradle em platform/android. O SDL2 é compilado da fonte (licença zlib) pelo mesmo CMakeLists.txt da raiz.
+
+**O APK leva o código gerado da ROM** (games/mmx1/gen, quando existe). Ele serve para uso pessoal, no aparelho de quem tem a ROM, e não pode ser distribuído. Sem games/mmx1/gen, o APK roda só no interpretador.
+
+## Pré-requisitos
+
+- Android SDK com `platforms;android-36`, `build-tools;36.x`, `ndk;28.2.13676358` e `cmake;3.31.6` (o caminho vem do `ANDROID_HOME`, ou de `sdk.dir` em platform/android/local.properties, que fica fora do git).
+- JDK 17. O Gradle 8.7 não roda com o JDK 25: aponte o `JAVA_HOME` para o 17 só no comando do build.
+- Gradle 8.7 (o projeto não traz o wrapper). O plugin do Android (AGP 8.5.2) é baixado no primeiro build.
+- Fonte do SDL2 2.32.10 extraída em deps/src/SDL2-2.32.10 (o zip "SDL2-2.32.10.zip" do release no GitHub). Outro lugar: `-Pmmx.sdl2Dir=...` no Gradle.
+
+## Compilar
+
+No Git Bash, a partir de platform/android:
+
+```
+export JAVA_HOME="/c/Program Files/Eclipse Adoptium/jdk-17.0.21.10002-hotspot"
+/c/Android/gradle-8.7/bin/gradle assembleRelease
+```
+
+O APK sai em platform/android/app/build/outputs/apk/release/app-release.apk. O release é otimizado e assinado com a chave de debug do SDK, para instalar direto. O `assembleDebug` compila o C sem otimização: a emulação leva mais que o dobro do tempo.
+
+ABIs: arm64-v8a (celulares) e x86_64 (emulador). O `minSdk` é 26 (Android 8).
+
+Instalar e abrir:
+
+```
+adb install -r app/build/outputs/apk/release/app-release.apk
+adb shell am start -n org.maverickhub.app/.HubActivity
+```
+
+O identificador do app é `org.maverickhub.app`. Até a v0.1 do Android ele era `org.mmxhub.app`; o app antigo, se instalado, é outro app e pode ser desinstalado.
+
+## Como funciona
+
+- **Tela**: sempre deitada e em tela cheia. GLES 3.0; os shaders usam `precision highp`.
+- **Escolha da ROM**: tocar no X1 sem ROM abre o seletor de arquivos do sistema (`HubActivity.pickFile`, chamado do C por JNI em `host_request_file`). O arquivo é copiado para a pasta interna do app como `escolhido.tmp` e entregue ao hub como um arquivo arrastado. Se o SHA-256 confere, a cópia passa a se chamar `rom-mmx1.bin` (`host_adopt_file`) e o caminho fica nas opções. Um arquivo errado não apaga a ROM boa escolhida antes.
+- **Pasta de dados**: a pasta externa do app, `Android/data/org.maverickhub.app/files/` (abre pelo USB). Lá ficam o maverick-hub.cfg, as capturas e o MSU-1 (`msu1/mmx1/`).
+- **Opções**: gravadas a cada mudança, porque o sistema costuma encerrar o app sem passar pelo fim do main.
+- **Fundo**: ao sair do app, o menu do jogo abre (o jogo já fica parado enquanto o app está no fundo).
+- **Log**: stdout e stderr vão para o logcat com a marca `maverick-hub` (`adb logcat -s maverick-hub`).
+- **Fibers**: backend em assembly próprio para AArch64 e x86_64 em core/fiber (o bionic não tem ucontext).
+
+## Controles de toque (core/input/touch)
+
+- Direcional à esquerda (8 direções; o dedo que começa nele continua nele até soltar).
+- A, B, X e Y à direita, na posição do controle do SNES. Um toque entre dois botões aperta os dois.
+- L e R nos cantos de cima, Select e Start embaixo no meio, MENU em cima no meio.
+- Na tela inicial não há controle: toque num jogo para escolher e toque de novo para jogar.
+- No menu: toque num item para escolher e de novo para mudar o valor ou confirmar. O direcional e A/B também navegam.
+- Opção `input.touch`: `auto` (padrão: aparece no Android, some quando um controle ou teclado é usado e volta no próximo toque), `on` ou `off`. No menu: Controle > Controle na tela.
+- O botão "voltar" do Android abre o menu.
+
+## Testes sem aparelho
+
+Num emulador do SDK (imagem `system-images;android-34;google_apis;x86_64`, aceleração WHPX):
+
+```
+emulator -avd <nome> -no-window -no-audio -gpu swiftshader_indirect
+```
+
+A atividade aceita argumentos de linha de comando num extra do intent, para testes:
+
+```
+adb shell am start -n org.maverickhub.app/.HubActivity --es args "'--recomp on --fibers on --perf /data/user/0/org.maverickhub.app/files/rom-mmx1.bin'"
+```
+
+`--perf` escreve no log, a cada 600 quadros, o tempo médio da emulação e do quadro inteiro.
+
+## Resultados (15/12/2026, emulador x86_64)
+
+- Hub, seletor de arquivos, conferência da ROM, opções gravadas e retomada do app funcionando.
+- Jogo com `--recomp on --fibers on`: as 345 rotinas em uso, backend de fiber asm-x86_64, sem erro até a fase de introdução.
+- Release: emulação em cerca de 7,6 ms por quadro. No desktop (MSVC, mesma máquina) são cerca de 9,5 ms. O quadro inteiro no emulador fica em cerca de 18 ms porque o GL do emulador é por software (SwiftShader a 2400x1080); num aparelho de verdade, a GPU desenha.
+- Widescreen e menu por toque conferidos na tela do emulador (2400x1080).
+- Não testado: arm64 num aparelho de verdade (compila, e o backend de fiber AArch64 foi conferido só na desmontagem), som, controle Bluetooth, 120 fps numa tela de 120 Hz.
+
+## Resultados (15/12/2026, AYN Odin 2 Portal)
+
+- Aparelho: Android 13, arm64-v8a, Adreno 740, tela de 1920x1080 a 120 Hz. O host detecta "tela a 120 Hz, vsync ligado, ritmo por relógio".
+- APK release instalado como Maverick Hub (`org.maverickhub.app`). O hub novo aparece na tela inteira (4 px por unidade) e a navegação pela grade responde ao direcional.
+- Ainda não testado: o jogo em si (a ROM precisa ser escolhida no aparelho), fibers AArch64 rodando, som e 120 fps.
+
+### Segunda rodada (15/12/2026)
+
+- O jogo rodou no Odin com as 417 rotinas e o backend de fiber asm-arm64 (`task_fibers: ligado (backend asm-arm64...)`). Emulação em 5 a 6 ms por quadro.
+- Ritmo: numa tela de 120 Hz com vsync, o host esperava pelo relógio por cima do vsync e o quadro médio ficava em 17,6 ms (56,8 quadros/s); com o 120 fps, 18 a 22 ms (44,8 quadros/s, 89,6 imagens/s). Agora, numa tela múltipla de 60 Hz, cada quadro vai k vezes e a troca de buffers dá o ritmo (`host_vsync_multiple`): 16,9 ms com ou sem 120 fps e widescreen (a tela entrega cerca de 118,6 trocas por segundo; o controle de taxa do som vai até 2% para acompanhar).
+- 120 fps: o painel de desempenho mostra 59,3 quadros do jogo e cerca de 119 imagens por segundo. O quadro anterior é mostrado logo depois de emular o seguinte e o do meio vem depois (meio quadro de atraso), para não juntar emulação e quadro do meio no mesmo intervalo.
+- Botão Voltar: no Odin ele vem do controle embutido como KEYCODE_BACK e o SDL o tratava como o SELECT do controle (Select do SNES). A HubActivity o intercepta (`dispatchKeyEvent`) e manda como a tecla Voltar do sistema, que abre e fecha o menu. Testado com `adb shell input gamepad keyevent KEYCODE_BACK`.
+- Widescreen ligado pelo menu no meio do jogo funciona no Odin (testado com `--option-at` e com o menu por adb). Com a proporção "Esticar" a largura extra era 0 e ligar o widescreen não mudava nada; agora vale a conta do pixel quadrado.
+
+O ícone do app sai de `tools/art/app_icon.py` (desenho próprio com a fonte pesada do core), que grava os `res/mipmap-*/ic_launcher.png`.

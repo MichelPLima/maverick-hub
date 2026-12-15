@@ -1,5 +1,7 @@
 # Build no desktop (Windows)
 
+O build do Android está em docs/android.md.
+
 ## Pré-requisitos
 
 - Ferramentas de Build do Visual Studio 2022, com o compilador C/C++ (MSVC)
@@ -44,7 +46,39 @@ O teste `rom_mmx1` só é registrado se a ROM do X1 estiver em `roms/`.
 build\windows-msvc\Release\mmx1.exe "roms\Mega Man X (USA) (Rev 1).sfc"
 ```
 
-Antes de iniciar, o executável confere a ROM contra `games/mmx1/config/rom.toml`.
+Antes de iniciar, o executável confere a ROM contra `games/mmx1/config/rom.toml`. Sem o caminho da ROM (e sem `--headless`), abre o hub: a ROM pode ser arrastada para a janela e fica guardada nas opções.
+
+A janela, o vídeo, o áudio e a entrada são do core do hub (core/host, core/video, core/audio, core/input); o snesrecomp roda sempre headless por baixo. No hub, Tab (Y no controle, ou a engrenagem de cada jogo no toque) abre as opções do jogo antes de jogar. No jogo: Esc ou F1 abre o menu de opções (pausa), F2 troca o filtro, F3 a proporção, F11 tela cheia, F12 grava uma captura na pasta de dados do usuário.
+
+### Opções (maverick-hub.cfg)
+
+O arquivo fica na pasta de dados do usuário (`%APPDATA%\maverick-hub\maverick-hub.cfg` no Windows; na primeira vez, o `%APPDATA%\mmx-hub\mmx-hub.cfg` do nome antigo é copiado para lá) e é gravado pelo menu a cada mudança. `--options arquivo` usa outro arquivo; `--set chave=valor` muda uma opção só nesta execução (pode repetir, não grava). Toda melhoria vem desligada.
+
+| Chave | Valores (padrão primeiro) | O que faz |
+|---|---|---|
+| `video.filter` | nearest, sharp, scanlines, crt | filtro da imagem |
+| `video.aspect` | square, tv, stretch | pixel quadrado, TV 4:3 ou esticar |
+| `video.integer_scale` | off, on | escala inteira |
+| `video.crt_curvature` | off, on | curvatura no filtro CRT |
+| `video.fullscreen` | off, on | tela cheia |
+| `video.vsync` | on, off | vsync |
+| `video.window_width`, `video.window_height` | 1024 x 896 | tamanho inicial da janela (16:9 com widescreen) |
+| `video.interpolation` | off, on | 120 fps (só em tela de 100 Hz ou mais, ou sem vsync) |
+| `audio.volume` | 100 (0-100) | volume geral |
+| `audio.latency_ms` | 64 | latência do áudio |
+| `mmx1.widescreen` | off, on | widescreen |
+| `mmx1.widescreen.extra` | (pela janela) | pixels a mais de cada lado, até 96; sem janela, 64 |
+| `mmx1.widescreen.bars` | on, off | tarja preta na margem além dos limites da câmera da sala |
+| `mmx1.widescreen.hud` | edge, center | barras da HUD original nas bordas da tela larga (como na 4:3) ou onde o jogo põe |
+| `mmx1.msu1` | off, on | músicas MSU-1 |
+| `mmx1.msu1.dir` | `<dados do usuário>/msu1/mmx1` | pasta das faixas |
+| `mmx1.msu1.prefix` | mmx1 | arquivos `<prefixo>-<n>.pcm` |
+| `mmx1.msu1.volume` | 80 | volume das faixas |
+| `mmx1.msu1.track.XX` | XX em decimal | faixa da música $XX do jogo |
+| `input.kb.<BOTÃO>`, `input.pad.<BOTÃO>` | | teclas e botões (B Y SELECT START UP DOWN LEFT RIGHT A X L R) |
+| `input.touch` | auto, on, off | controle na tela (auto: aparece no Android ou depois de um toque; some com controle ou teclado) |
+| `video.perf_hud` | on, off | painel de desempenho: quadros do jogo por segundo, imagens diferentes por segundo (120 com o 120 fps funcionando), tempo da emulação, taxa da tela |
+| `rom.mmx1` | | caminho da ROM escolhida no hub |
 
 Opções:
 
@@ -58,6 +92,25 @@ Opções:
 - `--exit-frame N`: sai ao fim do quadro N, contado do boot, mesmo com `--load-state`.
 - `--save-state N:arquivo`: salva o estado da máquina (save state do LakeSnes) ao fim do quadro N. Pode repetir. Não vale com `--fibers on`, porque as tarefas suspensas em fibers não entram no save state. Faça os estados com `--recomp off`.
 - `--load-state N:arquivo`: começa do estado salvo no quadro N. A contagem do `--pad`, do `--save-state` e do `--exit-frame` continua do N, então o mesmo pad serve com e sem o estado.
+- `--shot N:arquivo.png`: grava a imagem do jogo no quadro N (com widescreen, a imagem larga).
+- `--window-shot N:arquivo.png`: grava a janela inteira no quadro N, com filtro, HUD e menu.
+- `--interp-shot N:arquivo.png`: grava o quadro intermediário do 120 fps entre N-1 e N (funciona headless).
+- `--perf`: a cada 600 quadros, escreve o tempo médio da emulação, do quadro do meio (120 fps), da espera na troca de buffers e do quadro inteiro.
+- `--option-at "quadro:chave=valor[,...]"` (ou `MMX_OPTION_AT`): muda uma opção no quadro dado, pelo mesmo caminho do menu (testes de ligar e desligar no meio do jogo; funciona no Android pelos argumentos do `am start`).
+- `--options arquivo` e `--set chave=valor`: ver "Opções".
+
+Variáveis de depuração do mmx1:
+
+- `MMX_SOUND_TRACE=1`: lista os comandos da fila de som e as trocas de música ($7EFFFD).
+- `MMX_VOICE_TRACE=1`: amostra, ganho e volume de cada voz do DSP por quadro.
+- `MMX_SOUND_INJECT="quadro:cmd:param,..."`: põe comandos na fila de som.
+- `MMX_RAM_DUMP="N:pasta"`: grava WRAM (128 KiB), OAM (512) e a tabela alta do OAM (32) a cada N quadros.
+- `MMX_RAM_POKE="quadro:endereço:valor,..."`: escreve bytes na WRAM depois do quadro (hexa).
+- `MMX_PPU_INFO=quadro`: mostra o modo e os registradores dos planos de fundo.
+- `MMX_AUDIO_CAPTURE=arquivo.wav`: no headless, grava o áudio mixado.
+- `MMX_HUB_TEST=arquivo.png` e `MMX_MENU_TEST=1`: capturas do hub e do menu para testes.
+
+Senhas: `python -I games/mmx1/scripts/password_pad.py 844121764423` gera o trajeto que digita a senha (as instruções estão no começo do script). 8441 2176 4423 leva à seleção de fases com os oito chefes vencidos.
 
 ### Trajetos (games/mmx1/scripts/pads)
 
@@ -66,6 +119,7 @@ Opções:
 | `intro.pad` | 9000 | boot, título, GAME START e fase de introdução; o X morre perto do quadro 5800 e volta ao começo da fase |
 | `menus.pad` | 4600 | OPTION MODE (teclas, som, BGM, S.E.), volta ao título, PASS WORD com uma senha inválida |
 | `attract.pad` | 18500 | sem entrada: abertura, título e as duas demos do modo de atração (fase interna e mina do Armored Armadillo, com a tela de armas) |
+| `stage1.pad` a `stage8.pad` | 7540 | senha sem chefes vencidos, seleção de fases (pronta no 3114) e o começo de cada fase de chefe, andando para a direita com pulo, tiro e dash; o número é o valor de $1E65 (1 Launch Octopus, 8 Chill Penguin). Gerados por `games/mmx1/scripts/stage_pads.py` |
 
 Os quadros valem para a ROM base do rom.toml. Para conferir um trajeto novo, use `SNESRECOMP_SHOT_FRAMES` e veja os PNGs. Com save states perto do ponto que interessa, cada tentativa leva segundos.
 
@@ -89,7 +143,8 @@ EXE=build/windows-msvc/Release/mmx1.exe; ROM="roms/Mega Man X (USA) (Rev 1).sfc"
 $EXE --headless "$ROM" --pad $P/intro.pad --exit-frame 9000 --profile 8192 2> scratch/prof/intro.log
 $EXE --headless "$ROM" --pad $P/menus.pad --exit-frame 4600 --profile 8192 2> scratch/prof/menus.log
 $EXE --headless "$ROM" --pad $P/attract.pad --exit-frame 18500 --profile 8192 2> scratch/prof/attract.log
-cat scratch/prof/intro.log scratch/prof/menus.log scratch/prof/attract.log > scratch/prof/all.log
+for s in 1 2 3 4 5 6 7 8; do $EXE --headless "$ROM" --pad $P/stage$s.pad --exit-frame 7540 --profile 8192 2> scratch/prof/stage$s.log; done
+cat scratch/prof/intro.log scratch/prof/menus.log scratch/prof/attract.log scratch/prof/stage*.log > scratch/prof/all.log
 
 # 2. Geração de tudo o que o autogen aceita, inclusive o que cede a vez
 python -I tools/recompiler/build_gen.py "$ROM" scratch/prof/all.log games/mmx1/gen --prefix mmx1 --config games/mmx1/config/recomp.toml --fibers
@@ -98,11 +153,13 @@ cmake --preset windows-msvc && cmake --build --preset windows-release
 # 3. Save states no começo dos trechos que interessam (ROM pura), para pular o boot
 $EXE --headless "$ROM" --pad $P/menus.pad --save-state 1700:scratch/states/menus_1700.sav --exit-frame 1700
 $EXE --headless "$ROM" --pad $P/attract.pad --save-state 8900:scratch/states/attract_8900.sav --exit-frame 8900
+$EXE --headless "$ROM" --pad $P/stage1.pad --save-state 3114:scratch/states/stagesel_3114.sav --exit-frame 3114
 
 # 4. Bisseção em grupo com o comparador por quadro, um trajeto por vez (paralela)
 python -I tools/recompiler/bisect_compare.py $EXE "$ROM" games/mmx1/gen scratch/b_intro --fibers --pad $P/intro.pad --frames 9000
 python -I tools/recompiler/bisect_compare.py $EXE "$ROM" games/mmx1/gen scratch/b_menus --fibers --pad $P/menus.pad --frames 4600 --load-state 1700:scratch/states/menus_1700.sav
 python -I tools/recompiler/bisect_compare.py $EXE "$ROM" games/mmx1/gen scratch/b_attract --fibers --pad $P/attract.pad --frames 18500 --load-state 8900:scratch/states/attract_8900.sav
+# (fases: --pad $P/stageN.pad --frames 7540 --load-state 3114:scratch/states/stagesel_3114.sav; o mesmo estado serve para as oito)
 
 # 5. Uso: só as aprovadas em todos os trajetos (interseção das listas approved.txt)
 build/windows-msvc/Release/mmx1.exe "roms/Mega Man X (USA) (Rev 1).sfc" --recomp on --fibers on --recomp-only scratch/bisect/approved.txt

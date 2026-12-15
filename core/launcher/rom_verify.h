@@ -47,6 +47,10 @@ typedef struct RomVerifyResult {
  */
 bool rom_spec_load(const char *path, RomSpec *spec, char *err, size_t err_size);
 
+/* O mesmo, a partir do texto do rom.toml (ex.: embutido no executável).
+ * name só aparece nas mensagens de erro. */
+bool rom_spec_parse(const char *text, const char *name, RomSpec *spec, char *err, size_t err_size);
+
 /* Confere um buffer já carregado (caminho usado no Android). */
 RomVerifyStatus rom_verify_buffer(const uint8_t *data, size_t len, const RomSpec *spec,
                                   RomVerifyResult *result);

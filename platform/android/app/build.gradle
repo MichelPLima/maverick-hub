@@ -1,0 +1,57 @@
+plugins {
+    id 'com.android.application'
+}
+
+// Fonte do SDL2 (zlib): a mesma que o CMake compila. Ver docs/android.md.
+def sdlDir = project.findProperty('mmx.sdl2Dir') ?: "${rootDir}/../../deps/src/SDL2-2.32.10"
+
+android {
+    namespace 'org.maverickhub.app'
+    compileSdk 36
+    ndkVersion '28.2.13676358'
+
+    defaultConfig {
+        applicationId 'org.maverickhub.app'
+        minSdk 26
+        targetSdk 36
+        versionCode 1
+        versionName '0.1'
+        externalNativeBuild {
+            cmake {
+                arguments '-DANDROID_STL=c++_static',
+                          "-DMMX_SDL2_SOURCE_DIR=${sdlDir}"
+                targets 'mmx1'
+            }
+        }
+        ndk {
+            abiFilters 'arm64-v8a', 'x86_64'
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            // Build pessoal: assinado com a chave de debug do SDK, para instalar
+            // direto no aparelho. O APK leva o código gerado da ROM do usuário
+            // e não é para distribuir (ver docs/android.md).
+            signingConfig signingConfigs.debug
+        }
+    }
+
+    externalNativeBuild {
+        cmake {
+            path '../../../CMakeLists.txt'
+            version '3.31.6'
+        }
+    }
+
+    sourceSets {
+        main {
+            java.srcDirs += ["${sdlDir}/android-project/app/src/main/java"]
+        }
+    }
+
+    lint {
+        abortOnError false
+    }
+}

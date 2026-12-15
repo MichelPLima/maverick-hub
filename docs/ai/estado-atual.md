@@ -1,6 +1,8 @@
 # Estado atual
 
-Fase: 1 (X1 no desktop até a tela de título). A meta de boot até o título foi atingida, e o código recompilado já roda no gameplay da fase de introdução, conferido quadro a quadro contra a ROM. O que ainda falta na fase 1 está em "Próximo passo".
+Fase: trabalho da V1 (definição em docs/context/projeto.md, plano em docs/context/v1-plano.md). No desktop já existem as melhorias da V1: hub, filtros, MSU-1, widescreen e 120 fps, todas atrás de opção desligada. A HUD nova saiu em 15/12/2026, a pedido do usuário. O Android compila e roda no emulador (docs/android.md). Falta testar num aparelho arm64, a cobertura das fases dos chefes e o acabamento (lista em "Próximo passo").
+
+Nada do trabalho de 15/12/2026 foi commitado: está tudo na árvore de trabalho da branch fase1-rom-verify, esperando o usuário pedir o commit.
 
 ## Feito
 
@@ -38,7 +40,60 @@ Fase: 1 (X1 no desktop até a tela de título). A meta de boot até o título fo
   - **Comparador**: o frame_mask recebe a WRAM do início do quadro. Máscara do descompressor pela frente de escrita no banco $7F (a faixa fixa $7F0000–$7F7FFF dava falso positivo além de $7F8000); temporização do fim do laço do escalonador ($0B9D e $A0), do NMI na virada do quadro ($0B9E ±1) e do fim do descompressor ($F4). Detalhes em docs/context/mmx1-escalonador.md.
   - **docs/upstream/snesrecomp-propostas.md**: propostas 8 (NMI dentro do interpretador e $4212) e 9 (retorno sentinela). Nenhuma aberta.
 
+- Feito em 15/12/2026 (V1, ainda sem commit):
+  - **Apresentação própria**: o snesrecomp roda sempre headless; janela SDL2 + OpenGL 3.3 core (GLES 3.0 no Android) em core/host, com carregador de GL próprio (core/video/gl). backends/snes/snes_frame roda o quadro, extrai a imagem RGBA e as amostras do DSP sem reamostrar.
+  - **Filtros** (core/video): original, nítido (sharp bilinear), scanlines e CRT (curvatura, máscara, vinheta); proporção pixel quadrado, TV 4:3 ou esticada; escala inteira. Shaders próprios.
+  - **Áudio** (core/audio): dispositivo próprio a 48 kHz, reamostragem Hermite das amostras do DSP (32.040 Hz), controle de taxa de ±0,5% e mixer para o MSU-1. MMX_AUDIO_CAPTURE grava WAV no modo headless.
+  - **Opções** (core/options): arquivo chave=valor (maverick-hub.cfg na pasta de dados do usuário), `--options` e `--set chave=valor`.
+  - **Entrada** (core/input): teclado e controle, teclas de atalho (Esc/F1 menu, F2 filtro, F3 proporção, F11 tela cheia, F12 captura).
+  - **Menu e hub** (core/ui): fonte bitmap própria com acentos, menu de opções que pausa o jogo, hub com X1 a X6 (só o X1 jogável), escolha da ROM por arrastar e soltar, conferida pelo rom.toml.
+  - **MSU-1** (games/mmx1/src/mmx1_msu.c, core/audio/msu_pcm): estudo do driver de som em docs/context/mmx1-som.md. As faixas PCM do usuário substituem a música do SPC mantendo os efeitos; fade e parada seguem os comandos do jogo.
+  - **HUD nova**: feita e retirada no mesmo dia, a pedido do usuário (sem o rosto do X ficou genérica). Os endereços e a técnica de mexer no OAM da PPU entre o NMI e a primeira linha estão em docs/context/mmx1-hud.md.
+  - **Widescreen**: fork do ppu.c do LakeSnes em backends/snes/lakesnes (MIT, desenha E pixels a mais de cada lado numa imagem à parte, com a de 256 intacta) e ganchos do X1 em games/mmx1/src/mmx1_wide.c (tilemap, surgimento de inimigos, "objeto na tela?" e corte de sprites). Detalhes em docs/context/mmx1-widescreen.md.
+  - **120 fps**: o fork do PPU grava os registradores de cada linha e o OAM de cada quadro, e redesenha numa cópia da PPU o quadro intermediário com rolagem e sprites interpolados. Só entra em telas de 100 Hz ou mais, ou com vsync desligado.
+  - **Senhas**: games/mmx1/scripts/password_pad.py gera o trajeto que digita uma senha. 8441 2176 4423 leva à seleção de fases com os 8 chefes vencidos; 3475 5668 2581, sem nenhum.
+  - **Ganchos de PC** (backends/snes/snes_hooks): encadeados no gancho do modo timed. A rotina que contém um gancho fica em `[recomp.exclude]`; hoje são $8087B0 (MSU-1), $80B5D0, $80B5DE, $80B620, $80B660, $80B668, $80D76A e $80DC36 (widescreen).
+  - **Android** (platform/android, docs/android.md): projeto Gradle (AGP 8.5.2, NDK r28, SDK 36, minSdk 26) que compila o CMakeLists.txt da raiz com o SDL2 da fonte. HubActivity (pacote `org.maverickhub.app`) abre o seletor de arquivos do sistema (`host_request_file` por JNI) e entrega o arquivo como SDL_DROPFILE; a cópia só ganha nome definitivo depois de conferida (`host_adopt_file`). Tela deitada e cheia, GLES 3.0, stdout/stderr no logcat (`host_log_to_system`), pasta de dados na pasta externa do app, opções gravadas a cada mudança, menu aberto ao ir para o fundo (INPUT_ACTION_PAUSE). Backend de fiber em asm próprio para AArch64 e x86_64. Nesta máquina foram instalados o emulador do SDK e a imagem `system-images;android-34;google_apis;x86_64`, com o AVD `mmxhub_test` (WHPX funciona).
+  - **Controles de toque** (core/input/touch): direcional, A B X Y, L R, Select, Start e MENU desenhados pelo core; toque rápido não se perde (fica apertado até o quadro ler). Na tela inicial, toque num jogo escolhe e o segundo toque joga; no menu, toque num item escolhe e o segundo muda o valor. Opção `input.touch` (auto, on, off), também no menu.
+  - **Nome**: o projeto passou a se chamar **Maverick Hub** (sem o nome da Capcom). Pacote Android `org.maverickhub.app` (atividade HubActivity), pasta de dados `maverick-hub`, opções em `maverick-hub.cfg` (no desktop, o `mmx-hub.cfg` antigo é copiado na primeira vez), log `maverick-hub`. Identificadores internos e a pasta do repositório continuam `mmx`.
+  - **Identidade visual** (core/ui/theme, core/video/font_heavy): fonte pesada própria (maiúsculas e algarismos de 8 linhas, traço duplo, largura proporcional) para títulos e selos; texto com degradê em faixas ("cromado"), contorno e sombra (`video_draw_text_styled`); painéis de metal com rebites, visor verde, cantos piscando, fundo com grade, riscos de velocidade e linhas de varredura. Tudo desenhado com retângulos e as fontes do projeto, nenhuma arte do jogo.
+  - **Hub novo**: tela pensada em 480x270 unidades escalada para a tela toda (no Odin, 4 px por unidade). Título MAVERICK HUB, grade 3x2 com os selos X1 a X6 e a situação de cada jogo (JOGAR, SEM ROM, EM BREVE), visor com os dados do escolhido e as mensagens, rodapé de dicas que segue o último aparelho usado (teclado, controle ou toque: `hub_input_pad_used`). Setas andam na grade; tocar no visor confirma.
+  - **Menu novo**: mesmo tema; a escala não diminui mais por altura, a lista rola em volta do cursor, com setas de rolagem.
+  - **Ícone do app**: tools/art/app_icon.py desenha "MH" com a fonte pesada e grava os mipmaps do Android.
+  - **Retorno do teste no Odin (15/12/2026)**: jogo redondo no original; 120 fps tremia, widescreen "não fazia nada", HUD nova genérica, menu sem botão Voltar. Feito:
+    - 120 fps: os sprites do quadro do meio eram casados pela entrada do OAM, e o jogo muda a ordem das entradas a cada quadro (peças do X trocadas no quadro do meio). Agora o par é o mesmo desenho (tile, paleta, prioridade, espelho, tamanho) mais perto em qualquer entrada; sem par, o sprite anda como o vizinho com par mais perto, ou fica parado.
+    - Ritmo por vsync em telas múltiplas de 60 Hz (`host_vsync_multiple`) e ordem das trocas no 120 fps: ver docs/android.md. Controle de taxa do som até 2%.
+    - Painel de desempenho (`video.perf_hud`, core/ui/perf_hud), no menu como "Mostrar desempenho".
+    - `video_image_create`/`video_draw_image` no core/video (imagens NEAREST); o shader das camadas agora multiplica a textura inteira.
+    - Botão Voltar do Odin abre o menu (HubActivity.dispatchKeyEvent).
+    - Widescreen com "Esticar" passou a valer; `--option-at` para testar opções no meio do jogo.
+  - **Segundo retorno (15/12/2026)**:
+    - HUD alternativa retirada (código, opção `mmx1.hud`, retrato e tools/art/hud_face.py).
+    - HUD original nas bordas com widescreen (`mmx1.widescreen.hud`, padrão `edge`): as barras vão para x - extra (vida, arma) e x + extra (chefe) no OAM da PPU e voltam no fim do quadro. A tarja agora é pintada na imagem (`snes_frame_mask_wide`, também nas de 120 fps) e não cobre os pixels dessas barras (`ppu_wide_set_keep` no fork do PPU). Estado do jogo igual com `edge` e `center` (docs/context/mmx1-hud.md).
+    - Engrenagem de opções em cada jogo disponível do hub (Tab, Y no controle ou toque nela, `INPUT_ACTION_OPTIONS`): abre o menu de opções antes de jogar, com "Voltar" no lugar de "Continuar" e "Sair do jogo". Música MSU-1 e 120 fps mudados ali valem quando o jogo começa.
+    - Widescreen quebrava a fase de introdução (relato do Odin: sem inimigos, abelha invisível, tela voltando a 4:3): os ganchos que deslocavam o surgimento de inimigos foram retirados (docs/context/mmx1-widescreen.md, "Surgimento de inimigos"). Fora do jogo ($00D1/$00D2) as margens ficam pretas (a tela de computador do começo aparecia duplicada); com a câmera presa num ponto só (abelha, salas de chefe) não há tarja.
+    - MSU-1: as faixas não vêm no app (direitos); o usuário põe `mmx1-<n>.pcm` em `<dados>/msu1/mmx1/` (no Android, `/sdcard/Android/data/org.maverickhub.app/files/msu1/mmx1/`), com n = número da música do jogo em decimal.
+  - **Trajetos das fases** (games/mmx1/scripts/stage_pads.py): os oito `stageN.pad`, do boot, com a senha sem chefes, o cursor da seleção até a fase ($1E65 = número da fase; B ou Y escolhem, A e START não) e blocos de corrida com pulo, tiro e dash.
+  - **Widescreen, tarja**: a margem além dos limites da câmera da sala ($1E56/$1E58) fica preta (`mmx1.widescreen.bars`, ligada por padrão com o widescreen). Detalhes em docs/context/mmx1-widescreen.md.
+  - **Depuração** no mmx1: `--perf` (tempo médio por quadro), `--shot`, `--window-shot`, `--interp-shot`, MMX_SOUND_TRACE, MMX_VOICE_TRACE, MMX_SOUND_INJECT, MMX_RAM_DUMP, MMX_RAM_POKE, MMX_PPU_INFO, MMX_HUB_TEST e MMX_MENU_TEST (ver docs/build.md).
+
 ## Resultado atual
+
+- 15/12/2026, cobertura das fases dos chefes: trajetos `stage1.pad` a `stage8.pad` (senha, seleção de fases e o começo de cada fase), profiles somados aos três de antes: 493 rotinas na lista (41 MULTI-MX fora), o autogen gera 417 (25 cedem a vez; antes 345). Com as 417 e `--recomp on --fibers on --compare 5`, sem bisseção (nenhuma reprovou):
+  - intro 0 divergências (16 de lag), menus 0 (4), atração 0 (367);
+  - fases 1 a 8, do estado da seleção (3114) ao 7540: 0 divergências em todas (lag 152, 38, 18, 62, 24, 39, 6 e 20);
+  - nenhum aborto do interpretador, nenhuma fiber descartada. O gen anterior (345) ficou em scratch/v1/gen_backup_345.
+
+- Antes (15/12/2026), depois das exclusões do widescreen: o gen tinha 345 rotinas (351 menos as que contêm ganchos). Com `--recomp on --fibers on --compare 5`, widescreen e HUD desligados:
+  - intro, do boot ao 9000: 0 divergências, 16 de lag;
+  - menus, do 1700 ao 4600: 0 divergências, 4 de lag;
+  - atração, do 8900 ao 18500: 0 divergências, 367 de lag;
+  - nenhum aborto do interpretador.
+- Com a HUD ligada, a intro também dá 0 divergências (inclusive no OAM).
+- Depois do trabalho do Android (toque, host, menu), os três trajetos deram de novo 0 divergências, com lag de 16, 4 e 367 e nenhum aborto.
+- Android, emulador x86_64 (Android 14, WHPX, GL por software): com `--recomp on --fibers on`, as 345 rotinas em uso e o backend asm-x86_64, sem erro até a fase de introdução. Release: emulação em cerca de 7,6 ms por quadro (desktop MSVC na mesma máquina: cerca de 9,5 ms). O quadro inteiro no emulador fica em cerca de 18 ms por causa do GL por software.
+
+Resultado anterior (14/12/2026):
 
 - Profiles dos três trajetos: 437 rotinas distintas. A lista acumulada tem 406 (31 MULTI-MX fora, 8 delas antes geradas). O autogen gera 351, das quais 24 cedem a vez; só os pontos de troca ficam excluídos.
 - Bisseção com `--recomp on --fibers on` nos três trajetos: as 351 aprovadas em todos, nenhuma rejeitada. Execuções finais com as 351 e o mesmo executável:
@@ -64,13 +119,19 @@ Fase: 1 (X1 no desktop até a tela de título). A meta de boot até o título fo
 ## Quebrado ou em aberto
 
 - Nove rotinas deixaram de ser geradas com `--call-width propagate`, porque o autogen só admite uma largura por endereço: $8193B2, $819435, $8199D3, $81F6AB, $839B56, $83C316, $83FD7B, $8491BE e $87A07F. Antes elas eram geradas erradas sem aviso. Rodam no original.
-- core/fiber: o backend ucontext (Linux e macOS) nunca foi compilado. O Android ainda não tem backend (candidatos: libco, ISC, ou asm próprio).
+- core/fiber: o backend ucontext (Linux e macOS) nunca foi compilado. O backend AArch64 do Android compila e a desmontagem foi conferida, mas nunca rodou (não há aparelho arm64 aqui; o x86_64 rodou no emulador).
 - Com fibers, o SMK_RECOMP_MAXDEPTH (limite de profundidade da tabela de despacho) fica desligado.
 - O gancho padrão do snesrecomp (modo on sem fibers) ainda tem o bug do banco no retorno e o limite de 128 interceptações. Com `--fibers on` o gancho é o nosso, sem esses problemas. As chamadas feitas pelo código gerado já passam pelo snes_call nos dois modos. Propostas 2 e 5.
 - O pad_intro.sh (variável SNESRECOMP_PAD_SCRIPT) continua cortado em 256 passos pelo snesrecomp; use games/mmx1/scripts/pads/intro.pad com `--pad`.
 - As 31 rotinas MULTI-MX não são geradas. Como o gancho com fibers só intercepta quando o M/X de entrada bate, daria para gerar cada uma para a largura mais comum.
 - 53 rotinas da lista não são geradas pelo autogen (largura dupla, construções recusadas); ver a saída do build_gen.
-- A fase de introdução não é jogada até o fim: o X morre perto do quadro 5800 e volta ao começo. Sem senha válida conhecida, a seleção de fases e as fases dos chefes só aparecem nas demos.
+- A fase de introdução não é jogada até o fim: o X morre perto do quadro 5800 e volta ao começo. Os trajetos das fases cobrem só o começo de cada uma (cerca de 4.000 quadros correndo para a direita); nenhum chega ao chefe.
+- Widescreen: inimigos surgem na borda original, dentro da margem (aparecem a até E pixels da beira). A trava da abelha não foi vista com widescreen (o intro.pad não chega lá com ele ligado), nem uma sala de chefe; checagens de "na tela" específicas de alguns objetos ainda usam 256; não foi testado em todas as fases. Com ele ligado o jogo muda (objetos ficam vivos na margem) e os trajetos gravados deixam de valer.
+- 120 fps: não foi visto numa tela de 120 Hz (a tela de teste é de 59 Hz). Os sprites são casados pela entrada do OAM; um objeto que troca de entrada entre dois quadros acompanha só a rolagem.
+- HUD nas bordas com widescreen: a barra do chefe não foi vista numa luta de verdade.
+- MSU-1: só a música $11 (fase de introdução) foi testada, com faixa sintética. Falta a tabela de músicas de todas as fases e conferir a numeração com um pacote MSU-1 real do X1 (a convenção comum dos pacotes é a mesma, música do SPC em decimal, mas não foi conferida para o X1).
+- Android: no Odin 2 Portal o jogo roda (fibers AArch64, 120 fps medido pelo painel). Som e controle embutido funcionam pelo relato do usuário. Os 120 fps corrigidos ainda não foram vistos pelo usuário; o widescreen mostrou um defeito pequeno de tiles na margem da mina (quadro 4900 do stage3.pad). Os botões de toque cobrem um pouco da imagem do jogo (L, R, MENU, Select e Start são translúcidos). Sem "Voltar ao hub", "Sair do jogo" fecha o app.
+- Desempenho: a emulação (LakeSnes) leva de 8 a 10 ms por quadro nesta máquina. Com 120 fps há mais um desenho da PPU por quadro; num celular mais fraco pode não sobrar tempo. Não medido em aparelho.
 - 42 alvos de chamada não podem ser analisados pelo `--call-width` (pilha manipulada, salto indireto) e são supostos preservando o M/X.
 - O --record precisa do ffmpeg no PATH, o que não foi verificado.
 
@@ -80,6 +141,12 @@ As cinco decisões técnicas de 14/12/2026 estão na seção "Decisões técnica
 
 ## Próximo passo
 
+1. Usuário conferir no Odin: 120 fps sem tremedeira, widescreen pelo menu com a HUD nas bordas, engrenagem de opções no hub e o botão Voltar.
+2. Cobertura mais funda: trajetos que cheguem aos chefes (save states no meio das fases e tentativas com capturas), a Sigma (estado em scratch/states/sigma1_4650.sav, senha com os oito vencidos). Serve também para testar a tarja do widescreen numa sala de chefe, a barra do chefe nas bordas e a tabela do MSU-1.
+3. Acabamento da V1: "Voltar ao hub" no menu do jogo. (O rom.toml já vai embutido no executável.)
+
+Próximos passos anteriores (fase 1), ainda válidos:
+
 1. Mais cobertura de jogo de verdade:
    - roteirizar a fase de introdução até o fim, para chegar à seleção de fases, com save states a cada trecho e screenshots (cada tentativa leva segundos);
    - ou descobrir uma senha válida (a rotina de conferência roda no END da tela de senha; o menus.pad já passa por ela) para pular direto para fases com chefes vencidos;
@@ -87,8 +154,7 @@ As cinco decisões técnicas de 14/12/2026 estão na seção "Decisões técnica
 2. Gerar as MULTI-MX para a largura mais comum, contando com a checagem de M/X de entrada do gancho.
 3. Gerar as nove rotinas de largura dupla (ensinar o autogen_ext a duplicar o trecho a partir do ponto em que as larguras se encontram).
 4. Propostas ao snesrecomp: abrir issues ou PRs só com confirmação do usuário. As mais importantes agora são a 9 (retorno sentinela), a 5 (banco no retorno) e a 7 (M/X depois de chamadas).
-5. Backend de fiber para Android, quando o Android entrar.
 
 ## Pendências de decisão
 
-- Definir o nome final do projeto.
+- Nenhuma no momento. (O nome foi decidido em 15/12/2026: Maverick Hub.)

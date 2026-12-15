@@ -78,22 +78,45 @@ static bool is_hex_sha256(const char *s) {
   return true;
 }
 
-bool rom_spec_load(const char *path, RomSpec *spec, char *err, size_t err_size) {
-  memset(spec, 0, sizeof(*spec));
-  spec->revision = -1;
+/* Próxima linha do texto em line (sem a quebra). false no fim. */
+static bool next_line(const char **text, char *line, size_t size) {
+  const char *p = *text;
+  if (!*p) return false;
+  size_t n = 0;
+  while (*p && *p != '\n') {
+    if (n + 1 < size) line[n++] = *p;
+    p++;
+  }
+  if (*p == '\n') p++;
+  line[n] = '\0';
+  *text = p;
+  return true;
+}
 
+bool rom_spec_load(const char *path, RomSpec *spec, char *err, size_t err_size) {
   FILE *f = fopen(path, "rb");
   if (!f) {
+    memset(spec, 0, sizeof(*spec));
     snprintf(err, err_size, "não foi possível abrir %s: %s", path, strerror(errno));
     return false;
   }
+  char text[8192];
+  size_t n = fread(text, 1, sizeof(text) - 1, f);
+  fclose(f);
+  text[n] = '\0';
+  return rom_spec_parse(text, path, spec, err, err_size);
+}
+
+bool rom_spec_parse(const char *text, const char *path, RomSpec *spec, char *err, size_t err_size) {
+  memset(spec, 0, sizeof(*spec));
+  spec->revision = -1;
 
   char line[512];
   int line_no = 0;
   bool in_rom = false, have_size = false;
   bool ok = true;
 
-  while (ok && fgets(line, sizeof(line), f)) {
+  while (ok && next_line(&text, line, sizeof(line))) {
     line_no++;
     strip_comment(line);
     char *s = trim(line);
@@ -142,7 +165,6 @@ bool rom_spec_load(const char *path, RomSpec *spec, char *err, size_t err_size) 
 
     if (!ok) snprintf(err, err_size, "%s:%d: valor inválido para '%s'", path, line_no, key);
   }
-  fclose(f);
   if (!ok) return false;
 
   if (spec->sha256[0] == '\0') {

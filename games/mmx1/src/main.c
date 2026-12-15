@@ -52,6 +52,23 @@
  *              salva o estado da máquina ao fim do quadro N (pode repetir).
  *              Não vale com --fibers on: as tarefas suspensas em fibers não
  *              entram no save state.
+ *   --shot N:arquivo.png
+ *              grava a imagem do quadro N (mesma contagem do --pad).
+ *   --window-shot N:arquivo.png
+ *              grava a janela inteira no quadro N, com filtro e camadas.
+ *   --interp-shot N:arquivo.png
+ *              grava o quadro intermediário do 120 fps entre N-1 e N.
+ *   --perf     a cada 600 quadros, escreve no log o tempo médio da emulação
+ *              (snes_frame_run) e do quadro inteiro.
+ *   --options arquivo
+ *              arquivo de opções do hub (padrão: maverick-hub.cfg na pasta de
+ *              dados do usuário). Ver core/options e docs/build.md.
+ *   --set chave=valor
+ *              muda uma opção só nesta execução (pode repetir).
+ *
+ * A janela, o vídeo (filtros), o áudio e a entrada são do core do hub
+ * (core/host, core/video, core/audio, core/input); o snesrecomp roda sempre
+ * em modo headless por baixo, só como hardware simulado.
  *
  * Variáveis de ambiente úteis do snesrecomp (ver docs/runtime.md dele):
  *   SNESRECOMP_SHOT_FRAMES, SNESRECOMP_EXIT_FRAME, SNESRECOMP_PAD_SCRIPT
@@ -64,15 +81,35 @@
 #include <SDL.h> /* SDL2main renomeia main para SDL_main */
 #include <snesrecomp/snesrecomp.h>
 
-#include "launcher/rom_verify.h"
+/* LakeSnes, para os rastros de som (MMX_VOICE_TRACE). */
+#include "apu.h"
+#include "dsp.h"
+#include "ppu.h"
+#include "snes.h"
+extern Snes *snesrecomp_get_snes(void);
+
+#include "audio/audio.h"
 #include "frame_compare.h"
+#include "host/host.h"
+#include "input/input.h"
+#include "input/touch.h"
+#include "audio/msu_pcm.h"
+#include "launcher/rom_verify.h"
+#include "mmx1_msu.h"
+#include "mmx1_wide.h"
+#include "snes_hooks.h"
+#include "options/options.h"
 #include "pad_script.h"
 #include "snes_call.h"
+#include "snes_frame.h"
 #include "task_fibers.h"
+#include "ui/hub.h"
+#include "ui/menu.h"
+#include "ui/perf_hud.h"
+#include "video/video.h"
 
-#ifndef MMX1_DEFAULT_ROM_TOML
-#define MMX1_DEFAULT_ROM_TOML "games/mmx1/config/rom.toml"
-#endif
+/* Texto do games/mmx1/config/rom.toml, embutido pelo CMake (k_mmx1_rom_toml). */
+#include "mmx1_rom_toml.h"
 
 #ifdef MMX1_HAS_GEN
 /* Gerados por tools/recompiler/build_gen.py em games/mmx1/gen/mmx1_gen.c. */
@@ -103,6 +140,7 @@ static int g_profile_top = 0;
 static RecompMode g_recomp_mode = RECOMP_OFF;
 static int g_range_begin = 0, g_range_end = -1; /* -1 = até o fim */
 static bool g_fibers = false;
+static bool g_perf = false; /* --perf */
 static unsigned *g_only = NULL; /* --recomp-only: endereços, ordenados */
 static int g_only_n = 0;
 static bool g_only_set = false; /* --recomp-only dado (lista vazia = nenhuma rotina) */
@@ -113,8 +151,50 @@ static struct {
   const char *path;
 } g_save_states[MAX_SAVE_STATES];
 static int g_save_state_n = 0;
+static struct {
+  long frame;
+  const char *path;
+} g_shots[MAX_SAVE_STATES];
+static int g_shot_n = 0;
+static struct {
+  long frame;
+  const char *path;
+} g_window_shots[MAX_SAVE_STATES];
+static int g_window_shot_n = 0;
+static struct {
+  long frame;
+  const char *path;
+} g_interp_shots[MAX_SAVE_STATES];
+static int g_interp_shot_n = 0;
 static const char *g_load_state = NULL;
 static long g_start_frame = 0; /* quadro do --load-state */
+static bool g_widescreen;      /* mmx1.widescreen */
+static bool g_interp;          /* video.interpolation (120 fps) */
+static Uint64 g_perf_interp, g_perf_swap; /* --perf: quadro do meio e espera na troca de buffers */
+static bool g_held_valid; /* 120 fps: há um quadro anterior guardado */
+static const char *g_option_at; /* --option-at (ou MMX_OPTION_AT): testes */
+
+/* 120 fps só faz sentido numa tela de 100 Hz ou mais (ou sem vsync). */
+static bool interp_display_ok(void) { return host_display_hz() >= 100 || !host_vsync(); }
+static int g_wide_fixed = -1;  /* mmx1.widescreen.extra: pixels de cada lado; -1 = pela janela */
+
+/* Pixels a mais de cada lado para preencher a janela (ou o fixo da opção). */
+static int wide_extra(bool headless) {
+  if (!g_widescreen) return 0;
+  if (g_wide_fixed >= 0) return g_wide_fixed;
+  if (headless) return 64;
+  int fw, fh;
+  host_drawable_size(&fw, &fh);
+  const VideoSettings *vs = video_settings();
+  /* Com "Esticar" a conta é a do pixel quadrado: o widescreen preenche a tela
+   * com imagem de verdade em vez de esticar a de 256 (antes dava 0 e ligar o
+   * widescreen não mudava nada). */
+  if (fh <= 0) return 0;
+  float par = vs->aspect == VIDEO_ASPECT_TV ? 8.0f / 7.0f : 1.0f;
+  float avail = (float)fw / ((float)fh / 224.0f) / par; /* largura da janela em pixels do jogo */
+  int extra = (int)((avail - 256.0f) * 0.5f);
+  return extra < 0 ? 0 : extra;
+}
 static long g_exit_frame = -1;
 static unsigned long g_irq_timing_frames, g_slot6_timing_frames, g_nmi_flag_frames,
     g_nmi_count_frames; /* ver mmx1_compare_mask */
@@ -345,13 +425,30 @@ static void print_usage(void) {
           "          [--recomp-only arquivo]\n"
           "          [--fibers off|on] [--compare N] [--pad arquivo]\n"
           "          [--load-state [N:]arquivo] [--save-state N:arquivo]\n"
-          "          [--exit-frame N]\n");
+          "          [--exit-frame N] [--shot N:arquivo.png] [--window-shot N:arquivo.png]\n"
+          "          [--interp-shot N:arquivo.png] [--perf]\n"
+          "          [--options arquivo] [--set chave=valor]\n");
 }
 
-static bool verify_rom(const char *config_path, const char *rom_path) {
+/* rom.toml: o do --config, ou o embutido. */
+static char g_rom_toml_buf[8192];
+static const char *rom_toml_text(const char *config_path) {
+  if (!config_path) return k_mmx1_rom_toml;
+  FILE *f = fopen(config_path, "rb");
+  if (!f) {
+    fprintf(stderr, "mmx1: não foi possível abrir %s\n", config_path);
+    return NULL;
+  }
+  size_t n = fread(g_rom_toml_buf, 1, sizeof(g_rom_toml_buf) - 1, f);
+  fclose(f);
+  g_rom_toml_buf[n] = '\0';
+  return g_rom_toml_buf;
+}
+
+static bool verify_rom(const char *toml, const char *rom_path) {
   RomSpec spec;
   char err[512];
-  if (!rom_spec_load(config_path, &spec, err, sizeof(err))) {
+  if (!toml || !rom_spec_parse(toml, "rom.toml", &spec, err, sizeof(err))) {
     fprintf(stderr, "mmx1: %s\n", err);
     return false;
   }
@@ -374,13 +471,449 @@ static bool verify_rom(const char *config_path, const char *rom_path) {
   return false;
 }
 
+/* Opções de vídeo e áudio a partir do arquivo de opções. */
+static void apply_video_options(const Options *o) {
+  VideoSettings vs;
+  memset(&vs, 0, sizeof(vs));
+  vs.filter = (VideoFilter)options_get_choice(o, "video.filter", video_filter_names, VIDEO_FILTER_NEAREST);
+  vs.aspect = (VideoAspect)options_get_choice(o, "video.aspect", video_aspect_names, VIDEO_ASPECT_SQUARE);
+  vs.integer_scale = options_get_bool(o, "video.integer_scale", false);
+  vs.curvature = options_get_bool(o, "video.crt_curvature", false);
+  video_set_settings(&vs);
+}
+
+/* SNESRECOMP_SHOT_FRAMES (contado do início do processo, como no snesrecomp). */
+static long g_env_shots[32];
+static int g_env_shot_n;
+static long g_env_exit = -1;
+static void parse_env_capture(void) {
+  const char *f = getenv("SNESRECOMP_SHOT_FRAMES");
+  while (f && *f && g_env_shot_n < 32) {
+    char *end;
+    long v = strtol(f, &end, 10);
+    if (end == f) break;
+    g_env_shots[g_env_shot_n++] = v;
+    f = *end == ',' ? end + 1 : end;
+  }
+  const char *e = getenv("SNESRECOMP_EXIT_FRAME");
+  if (e) g_env_exit = strtol(e, NULL, 10);
+}
+
+/* Menu de opções (Esc/F1). As melhorias que ainda não existem aparecem
+ * desabilitadas, com aviso. */
+enum { ACTION_RESUME = 1, ACTION_QUIT };
+static const char *const k_off_on[] = {"off", "on", NULL};
+static const char *const k_no_yes[] = {"Não", "Sim", NULL};
+static const char *const k_touch_values[] = {"auto", "on", "off", NULL};
+static const char *const k_touch_labels[] = {"Automático", "Sempre", "Nunca", NULL};
+static const char *const k_filter_labels[] = {"Original", "Nítido", "Scanlines", "CRT", NULL};
+static const char *const k_aspect_labels[] = {"Pixel quadrado", "TV (4:3)", "Esticar", NULL};
+static const char *const k_volume_values[] = {"0", "10", "20", "30", "40", "50", "60", "70", "80", "90", "100", NULL};
+static const char *const k_volume_labels[] = {"0%", "10%", "20%", "30%", "40%", "50%", "60%", "70%", "80%", "90%", "100%", NULL};
+#define SOON "Em desenvolvimento: ainda não disponível."
+static const MenuItem k_menu_items[] = {
+    {MENU_ITEM_HEADER, "Vídeo", NULL, NULL, NULL, 0, 0, NULL},
+    {MENU_ITEM_CHOICE, "Filtro", "video.filter", video_filter_names, k_filter_labels, 0, 0, NULL},
+    {MENU_ITEM_CHOICE, "Proporção", "video.aspect", video_aspect_names, k_aspect_labels, 0, 0, NULL},
+    {MENU_ITEM_CHOICE, "Escala inteira", "video.integer_scale", k_off_on, k_no_yes, 0, 0, NULL},
+    {MENU_ITEM_CHOICE, "Curvatura (CRT)", "video.crt_curvature", k_off_on, k_no_yes, 0, 0, NULL},
+    {MENU_ITEM_CHOICE, "Mostrar desempenho", "video.perf_hud", k_off_on, k_no_yes, 0, 0, NULL},
+#ifndef __ANDROID__ /* no Android é sempre tela cheia */
+    {MENU_ITEM_CHOICE, "Tela cheia", "video.fullscreen", k_off_on, k_no_yes, 0, 0, NULL},
+#endif
+    {MENU_ITEM_HEADER, "Melhorias", NULL, NULL, NULL, 0, 0, NULL},
+    {MENU_ITEM_CHOICE, "Widescreen", "mmx1.widescreen", k_off_on, k_no_yes, 0, 0, NULL},
+    {MENU_ITEM_CHOICE, "Música MSU-1", "mmx1.msu1", k_off_on, k_no_yes, 0, 0, NULL},
+    {MENU_ITEM_CHOICE, "120 fps", "video.interpolation", k_off_on, k_no_yes, 0, 0, NULL},
+    {MENU_ITEM_HEADER, "Áudio", NULL, NULL, NULL, 0, 0, NULL},
+    {MENU_ITEM_CHOICE, "Volume", "audio.volume", k_volume_values, k_volume_labels, 10, 0, NULL},
+    {MENU_ITEM_HEADER, "Controle", NULL, NULL, NULL, 0, 0, NULL},
+    {MENU_ITEM_CHOICE, "Controle na tela", "input.touch", k_touch_values, k_touch_labels, 0, 0, NULL},
+    {MENU_ITEM_HEADER, "", NULL, NULL, NULL, 0, 0, NULL},
+    {MENU_ITEM_ACTION, "Continuar", NULL, NULL, NULL, 0, ACTION_RESUME, NULL},
+    {MENU_ITEM_ACTION, "Sair do jogo", NULL, NULL, NULL, 0, ACTION_QUIT, NULL},
+};
+
+/* Estado da apresentação (só com janela). */
+typedef struct Frontend {
+  Options *file;     /* o que vai para o arquivo */
+  Options *eff;      /* arquivo + --set: o que vale nesta execução */
+  const char *path;  /* arquivo de opções */
+  bool dirty;
+  int shot_counter;
+  bool menu_open;
+  Menu menu;
+} Frontend;
+
+/* Aplica uma opção mudada no menu. */
+static void apply_option(Frontend *fe, const char *key) {
+  if (strncmp(key, "video.", 6) == 0) apply_video_options(fe->eff);
+  if (strcmp(key, "video.fullscreen") == 0) host_set_fullscreen(options_get_bool(fe->eff, key, false));
+  if (strcmp(key, "audio.volume") == 0) audio_set_volume(options_get_int(fe->eff, key, 100));
+  if (strcmp(key, "input.touch") == 0) touch_init(fe->eff);
+  if (strcmp(key, "video.perf_hud") == 0) perf_hud_set_enabled(options_get_bool(fe->eff, key, false));
+  if (strcmp(key, "mmx1.msu1") == 0) mmx1_msu_set_enabled(options_get_bool(fe->eff, key, false));
+  if (strcmp(key, "video.interpolation") == 0) {
+    g_interp = options_get_bool(fe->eff, key, false);
+    snes_frame_set_interp(g_interp);
+  }
+  if (strcmp(key, "mmx1.widescreen") == 0) {
+    g_widescreen = options_get_bool(fe->eff, key, false);
+    /* Ligado numa janela estreita: alarga a janela para 16:9. */
+    if (g_widescreen && wide_extra(false) < 32) {
+      int fw, fh;
+      host_drawable_size(&fw, &fh);
+      host_set_window_size(fh * 16 / 9, fh);
+    }
+  }
+}
+
+static void set_option(Frontend *fe, const char *key, const char *value) {
+  options_set(fe->file, key, value);
+  options_set(fe->eff, key, value);
+  /* Grava na hora: no Android o app costuma ser encerrado pelo sistema, sem
+   * passar pelo fim do main. */
+  fe->dirty = !fe->path || !options_save(fe->file, fe->path);
+}
+
+static void cycle_choice(Frontend *fe, const char *key, const char *const *names, int count, int def) {
+  int cur = options_get_choice(fe->eff, key, names, def);
+  set_option(fe, key, names[(cur + 1) % count]);
+  apply_video_options(fe->eff);
+  fprintf(stderr, "mmx1: %s = %s\n", key, options_get(fe->eff, key, ""));
+}
+
+static void take_screenshot(Frontend *fe) {
+  char path[1200];
+  snprintf(path, sizeof(path), "%smmx1_%04d.png", host_pref_path(), fe->shot_counter++);
+  snes_frame_write_png(path);
+}
+
+/* MMX_SOUND_TRACE: lista os comandos que o jogo põe na fila de som
+ * ($0B72,x comando, $0B73,x parâmetro, escrita em $0BA3; ver mmx1-som.md). */
+static void trace_sound_queue(long frame) {
+  static int last = -1, last_song = -1;
+  const uint8_t *ram = snes_frame_wram();
+  if (ram[0xFFFD] != last_song) {
+    fprintf(stderr, "som: quadro %ld musica=$%02X\n", frame, ram[0xFFFD]);
+    last_song = ram[0xFFFD];
+  }
+  int wr = ram[0x0BA3] & 0x1E;
+  if (last < 0) last = wr;
+  while (last != wr) {
+    fprintf(stderr, "som: quadro %ld cmd=$%02X param=$%02X\n", frame, ram[0x0B72 + last], ram[0x0B73 + last]);
+    last = (last + 2) & 0x1E;
+  }
+}
+
+/* MMX_SOUND_INJECT="quadro:cmd:param,...": põe comandos na fila de som
+ * (experimentos com o driver do SPC). */
+static void inject_sound(long frame) {
+  const char *spec = getenv("MMX_SOUND_INJECT");
+  while (spec && *spec) {
+    long f;
+    unsigned cmd, param;
+    if (sscanf(spec, "%ld:%x:%x", &f, &cmd, &param) != 3) break;
+    if (f == frame) {
+      uint8_t *ram = snes_frame_wram();
+      int x = ram[0x0BA3] & 0x1E;
+      ram[0x0B72 + x] = (uint8_t)cmd;
+      ram[0x0B73 + x] = (uint8_t)param;
+      ram[0x0BA3] = (uint8_t)((x + 2) & 0x1E);
+      fprintf(stderr, "som: quadro %ld injetado cmd=$%02X param=$%02X\n", frame, cmd, param);
+    }
+    spec = strchr(spec, ',');
+    if (spec) spec++;
+  }
+}
+
+/* MMX_PPU_INFO=quadro: mostra os registradores dos planos de fundo. */
+static void ppu_info(long frame) {
+  const char *e = getenv("MMX_PPU_INFO");
+  if (!e || strtol(e, NULL, 10) != frame) return;
+  Ppu *ppu = snesrecomp_get_snes()->ppu;
+  fprintf(stderr, "ppu: modo %d\n", ppu->mode);
+  for (int i = 0; i < 4; i++) {
+    BgLayer *l = &ppu->bgLayer[i];
+    fprintf(stderr, "ppu: BG%d mapa $%04X %s%s tiles $%04X scroll %d,%d main %d sub %d\n", i + 1, l->tilemapAdr,
+            l->tilemapWider ? "64" : "32", l->tilemapHigher ? "x64" : "x32", l->tileAdr, l->hScroll, l->vScroll,
+            ppu->layer[i].mainScreenEnabled, ppu->layer[i].subScreenEnabled);
+  }
+}
+
+/* MMX_RAM_POKE="quadro:endereço:valor,...": escreve um byte na WRAM depois
+ * do quadro (endereço em hexa, 0-1FFFF; valor em hexa). Depuração. */
+static void poke_ram(long frame) {
+  const char *spec = getenv("MMX_RAM_POKE");
+  while (spec && *spec) {
+    long f;
+    unsigned addr, value;
+    if (sscanf(spec, "%ld:%x:%x", &f, &addr, &value) != 3) break;
+    if (f == frame && addr < 0x20000) {
+      snes_frame_wram()[addr] = (uint8_t)value;
+      fprintf(stderr, "ram: quadro %ld $%05X = $%02X\n", frame, addr, value);
+    }
+    spec = strchr(spec, ',');
+    if (spec) spec++;
+  }
+}
+
+/* MMX_RAM_DUMP="N:pasta": grava WRAM (128 KiB) e OAM (544 bytes) a cada N
+ * quadros em pasta/ram_QUADRO.bin (estudo da RAM do jogo). */
+static void dump_ram(long frame) {
+  static int every = -1;
+  static char dir[512];
+  if (every < 0) {
+    every = 0;
+    const char *e = getenv("MMX_RAM_DUMP");
+    if (e && sscanf(e, "%d:%511s", &every, dir) != 2) every = 0;
+  }
+  if (every <= 0 || frame % every) return;
+  Snes *snes = snesrecomp_get_snes();
+  char path[600];
+  snprintf(path, sizeof(path), "%s/ram_%06ld.bin", dir, frame);
+  FILE *f = fopen(path, "wb");
+  if (!f) return;
+  fwrite(snes->ram, 1, 0x20000, f);
+  fwrite(snes->ppu->oam, 2, 0x100, f);
+  fwrite(snes->ppu->highOam, 1, 0x20, f);
+  fclose(f);
+}
+
+/* MMX_VOICE_TRACE: amostra (SRCN) e envelope de cada voz do DSP por quadro. */
+static void trace_voices(long frame) {
+  Snes *snes = snesrecomp_get_snes();
+  fprintf(stderr, "voz: %ld", frame);
+  for (int i = 0; i < 8; i++) {
+    DspChannel *c = &snes->apu->dsp->channel[i];
+    fprintf(stderr, " %02X:%03X:%+04d", c->srcn, c->gain >> 2, c->volumeL);
+  }
+  fprintf(stderr, "\n");
+}
+
+/* Captura da janela inteira, com filtro e camadas (testes sem olhar a tela). */
+static void write_window_shot(const char *path, int fw, int fh) {
+  uint8_t *buf = (uint8_t *)malloc((size_t)fw * fh * 4);
+  if (buf && video_read_screen(buf, fw, fh)) snes_write_png(path, buf, fw, fh);
+  free(buf);
+}
+
+static void shutdown_frontend(Frontend *fe, bool headless) {
+  if (fe->dirty && fe->path && !options_save(fe->file, fe->path))
+    fprintf(stderr, "mmx1: não foi possível gravar as opções em %s\n", fe->path);
+  audio_shutdown();
+  if (!headless) video_shutdown();
+  hub_input_shutdown();
+  host_shutdown();
+  options_free(fe->file);
+  options_free(fe->eff);
+  fe->file = fe->eff = NULL;
+}
+
+/* O projeto se chamava MMX Recomp Hub e guardava as opções em
+ * <dados>/mmx-hub/mmx-hub.cfg. Sem arquivo novo, copia o antigo uma vez (no
+ * desktop; no Android o pacote mudou e a pasta antiga é de outro app). */
+static void migrate_old_options(const char *pref, const char *path) {
+  FILE *f = fopen(path, "rb");
+  if (f) {
+    fclose(f);
+    return;
+  }
+  size_t n = strlen(pref);
+  const char *tail = "maverick-hub";
+  size_t tn = strlen(tail);
+  if (n < tn + 1 || strncmp(pref + n - tn - 1, tail, tn) != 0) return;
+  char old[1200];
+  snprintf(old, sizeof(old), "%.*smmx-hub%cmmx-hub.cfg", (int)(n - tn - 1), pref, pref[n - 1]);
+  FILE *in = fopen(old, "rb");
+  if (!in) return;
+  FILE *out = fopen(path, "wb");
+  if (out) {
+    char buf[4096];
+    size_t r;
+    while ((r = fread(buf, 1, sizeof(buf), in)) > 0) fwrite(buf, 1, r, out);
+    fclose(out);
+    printf("opções copiadas de %s\n", old);
+  }
+  fclose(in);
+}
+
+/* Jogos do hub. Só o X1 tem módulo por enquanto. */
+static HubGame k_hub_games[] = {
+    {"mmx1", "Mega Man X", "SNES", 1993, NULL},
+    {"mmx2", "Mega Man X2", "SNES", 1994, NULL},
+    {"mmx3", "Mega Man X3", "SNES", 1995, NULL},
+    {"mmx4", "Mega Man X4", "PS1", 1997, NULL},
+    {"mmx5", "Mega Man X5", "PS1", 2000, NULL},
+    {"mmx6", "Mega Man X6", "PS1", 2001, NULL},
+};
+static Hub g_hub;
+
+/* Opções do jogo abertas pela engrenagem do hub, antes de jogar: as mesmas
+ * do menu do jogo, trocando "Continuar" e "Sair do jogo" por "Voltar". */
+#define MENU_ITEM_COUNT (int)(sizeof(k_menu_items) / sizeof(k_menu_items[0]))
+static MenuItem k_hub_menu_items[MENU_ITEM_COUNT];
+static int hub_menu_items(void) {
+  int n = 0;
+  for (int i = 0; i < MENU_ITEM_COUNT; i++)
+    if (k_menu_items[i].kind != MENU_ITEM_ACTION) k_hub_menu_items[n++] = k_menu_items[i];
+  MenuItem back = {MENU_ITEM_ACTION, "Voltar", NULL, NULL, NULL, 0, ACTION_RESUME, NULL};
+  k_hub_menu_items[n++] = back;
+  return n;
+}
+
+/* Opção mudada no hub: o que o jogo ainda não começou (música, 120 fps) é
+ * lido das opções quando ele começa. */
+static void apply_option_hub(Frontend *fe, const char *key) {
+  if (strcmp(key, "mmx1.msu1") == 0 || strcmp(key, "video.interpolation") == 0) return;
+  apply_option(fe, key);
+}
+
+/* Tela inicial. Devolve true com a ROM escolhida em g_hub.rom_path, ou false
+ * se o usuário saiu. */
+static bool run_hub(Frontend *fe, const char *x1_rom_toml) {
+  k_hub_games[0].rom_toml = x1_rom_toml;
+  hub_init(&g_hub, k_hub_games, (int)(sizeof(k_hub_games) / sizeof(k_hub_games[0])));
+  Menu menu;
+  memset(&menu, 0, sizeof(menu));
+  menu.items = k_hub_menu_items;
+  menu.count = hub_menu_items();
+  bool menu_open = false;
+  bool hub_test = getenv("MMX_HUB_TEST") != NULL; /* testes: captura e sai */
+  if (getenv("MMX_HUB_OPTIONS_TEST")) { /* testes: abre as opções do primeiro jogo */
+    menu.title = "Mega Man X - Opções";
+    menu_reset(&menu);
+    menu_open = true;
+  }
+  for (;;) {
+    touch_set_context(menu_open ? TOUCH_CONTEXT_MENU : TOUCH_CONTEXT_HUB);
+    InputAction actions[32];
+    int n = host_poll(actions, 32);
+    for (int i = 0; i < n; i++) {
+      HubEvent ev = HUB_EVENT_NONE;
+      if (actions[i] == INPUT_ACTION_QUIT) return false;
+      if (menu_open && actions[i] != INPUT_ACTION_FULLSCREEN && actions[i] != INPUT_ACTION_DROP_FILE) {
+        MenuResult r = {MENU_EVENT_NONE, NULL, NULL, 0};
+        if (actions[i] == INPUT_ACTION_POINTER) {
+          float px, py;
+          int pw, ph;
+          touch_pointer(&px, &py);
+          host_drawable_size(&pw, &ph);
+          r = menu_pointer(&menu, px, py, fe->eff, pw, ph);
+        } else if (actions[i] == INPUT_ACTION_MENU || actions[i] == INPUT_ACTION_OPTIONS ||
+                   actions[i] == INPUT_ACTION_PAUSE) {
+          r.event = actions[i] == INPUT_ACTION_PAUSE ? MENU_EVENT_NONE : MENU_EVENT_BACK;
+        } else {
+          r = menu_handle(&menu, actions[i], fe->eff);
+        }
+        if (r.event == MENU_EVENT_CHANGED) {
+          set_option(fe, r.changed_key, r.changed_value);
+          apply_option_hub(fe, r.changed_key);
+        } else if (r.event == MENU_EVENT_BACK || (r.event == MENU_EVENT_ACTION && r.action == ACTION_RESUME)) {
+          menu_open = false;
+        }
+        continue;
+      }
+      if (actions[i] == INPUT_ACTION_FULLSCREEN) {
+        host_set_fullscreen(!host_is_fullscreen());
+        set_option(fe, "video.fullscreen", host_is_fullscreen() ? "on" : "off");
+        continue;
+      }
+      if (actions[i] == INPUT_ACTION_DROP_FILE) ev = hub_drop_file(&g_hub, host_dropped_file());
+      else ev = hub_handle(&g_hub, actions[i], fe->eff);
+      if (ev == HUB_EVENT_QUIT) return false;
+      if (ev == HUB_EVENT_LAUNCH) return true;
+      if (ev == HUB_EVENT_OPTIONS) {
+        static char title[96];
+        snprintf(title, sizeof(title), "%s - Opções", g_hub.games[g_hub.selected].title);
+        menu.title = title;
+        menu_reset(&menu);
+        menu_open = true;
+      }
+      if (ev == HUB_EVENT_ROM_SET) {
+        /* Android: a cópia do seletor ganha nome definitivo. */
+        char adopted_name[64];
+        snprintf(adopted_name, sizeof(adopted_name), "rom-%s.bin", g_hub.games[g_hub.selected].id);
+        const char *kept = host_adopt_file(g_hub.rom_path, adopted_name);
+        if (kept != g_hub.rom_path) snprintf(g_hub.rom_path, sizeof(g_hub.rom_path), "%s", kept);
+        char key[64];
+        snprintf(key, sizeof(key), "rom.%s", g_hub.games[g_hub.selected].id);
+        set_option(fe, key, g_hub.rom_path);
+      }
+    }
+    int fw, fh;
+    host_drawable_size(&fw, &fh);
+    video_begin(fw, fh);
+    hub_draw(&g_hub, fe->eff, fw, fh);
+    if (menu_open) {
+      menu_draw(&menu, fe->eff, fw, fh);
+      touch_draw(fw, fh);
+    }
+    video_end();
+    if (hub_test) {
+      write_window_shot(getenv("MMX_HUB_TEST"), fw, fh);
+      return false;
+    }
+    host_present();
+    host_wait_frame(60.0);
+  }
+}
+
 int main(int argc, char **argv) {
+  host_log_to_system();
+  bool record = false;
+  for (int i = 1; i < argc; i++)
+    if (strcmp(argv[i], "--record") == 0) record = true;
   argc = snesrecomp_parse_args(argc, argv); /* consome --headless e --record */
+  bool headless = platform_is_headless();
+  /* O snesrecomp não abre janela nem áudio: quem apresenta é o core do hub. */
+  if (!headless) platform_set_headless(NULL);
 
   const char *rom_path = NULL;
-  const char *config_path = MMX1_DEFAULT_ROM_TOML;
+  const char *config_path = NULL; /* NULL: o rom.toml embutido */
+  const char *options_path = NULL;
+  const char *sets[64];
+  int set_n = 0;
   for (int i = 1; i < argc; i++) {
-    if (strcmp(argv[i], "--config") == 0 && i + 1 < argc) {
+    if (strcmp(argv[i], "--options") == 0 && i + 1 < argc) {
+      options_path = argv[++i];
+    } else if (strcmp(argv[i], "--set") == 0 && i + 1 < argc) {
+      if (set_n == 64 || !strchr(argv[i + 1], '=')) {
+        print_usage();
+        return 2;
+      }
+      sets[set_n++] = argv[++i];
+    } else if (strcmp(argv[i], "--shot") == 0 && i + 1 < argc) {
+      const char *v = argv[++i];
+      const char *colon = strchr(v, ':');
+      if (!colon || colon == v || g_shot_n == MAX_SAVE_STATES) {
+        print_usage();
+        return 2;
+      }
+      g_shots[g_shot_n].frame = strtol(v, NULL, 10);
+      g_shots[g_shot_n].path = colon + 1;
+      g_shot_n++;
+    } else if (strcmp(argv[i], "--window-shot") == 0 && i + 1 < argc) {
+      const char *v = argv[++i];
+      const char *colon = strchr(v, ':');
+      if (!colon || colon == v || g_window_shot_n == MAX_SAVE_STATES) {
+        print_usage();
+        return 2;
+      }
+      g_window_shots[g_window_shot_n].frame = strtol(v, NULL, 10);
+      g_window_shots[g_window_shot_n].path = colon + 1;
+      g_window_shot_n++;
+    } else if (strcmp(argv[i], "--interp-shot") == 0 && i + 1 < argc) {
+      const char *v = argv[++i];
+      const char *colon = strchr(v, ':');
+      if (!colon || colon == v || g_interp_shot_n == MAX_SAVE_STATES) {
+        print_usage();
+        return 2;
+      }
+      g_interp_shots[g_interp_shot_n].frame = strtol(v, NULL, 10);
+      g_interp_shots[g_interp_shot_n].path = colon + 1;
+      g_interp_shot_n++;
+    } else if (strcmp(argv[i], "--config") == 0 && i + 1 < argc) {
       config_path = argv[++i];
     } else if (strcmp(argv[i], "--profile") == 0 && i + 1 < argc) {
       g_profile_top = atoi(argv[++i]);
@@ -394,6 +927,10 @@ int main(int argc, char **argv) {
         print_usage();
         return 2;
       }
+    } else if (strcmp(argv[i], "--perf") == 0) {
+      g_perf = true;
+    } else if (strcmp(argv[i], "--option-at") == 0 && i + 1 < argc) {
+      g_option_at = argv[++i];
     } else if (strcmp(argv[i], "--fibers") == 0 && i + 1 < argc) {
       const char *v = argv[++i];
       if (strcmp(v, "on") == 0) g_fibers = true;
@@ -437,7 +974,7 @@ int main(int argc, char **argv) {
       return 2;
     }
   }
-  if (!rom_path) {
+  if (!rom_path && headless) {
     print_usage();
     return 2;
   }
@@ -450,7 +987,68 @@ int main(int argc, char **argv) {
     return 2;
   }
 
-  if (!verify_rom(config_path, rom_path)) return 1;
+  /* Opções: o arquivo (com janela, o padrão fica na pasta de dados do
+   * usuário; em headless só se --options for dado, para que os testes não
+   * dependam da máquina), depois os --set, que não são gravados. */
+  Frontend fe;
+  memset(&fe, 0, sizeof(fe));
+  fe.menu.title = "Mega Man X - Opções";
+  fe.menu.items = k_menu_items;
+  fe.menu.count = (int)(sizeof(k_menu_items) / sizeof(k_menu_items[0]));
+  /* Testes: desenha o menu por cima sem pausar, para o --window-shot. */
+  bool menu_test = getenv("MMX_MENU_TEST") != NULL;
+  menu_reset(&fe.menu);
+  fe.file = options_create();
+  fe.eff = options_create();
+  if (!fe.file || !fe.eff) return 1;
+  char default_options[1200];
+  if (!options_path && !headless) {
+    const char *pref = host_pref_path();
+    if (pref[0]) {
+      snprintf(default_options, sizeof(default_options), "%smaverick-hub.cfg", pref);
+      migrate_old_options(pref, default_options);
+      options_path = default_options;
+    }
+  }
+  fe.path = options_path;
+  if (options_path) {
+    options_load(fe.file, options_path);
+    options_load(fe.eff, options_path);
+  }
+  for (int i = 0; i < set_n; i++) options_parse_assignment(fe.eff, sets[i]);
+
+  HostConfig hc;
+  memset(&hc, 0, sizeof(hc));
+  hc.title = "Maverick Hub";
+  hc.headless = headless;
+  hc.fullscreen = options_get_bool(fe.eff, "video.fullscreen", false);
+  hc.vsync = options_get_bool(fe.eff, "video.vsync", true);
+  /* Com widescreen, a janela abre em 16:9 na mesma altura. */
+  bool wide_default = options_get_bool(fe.eff, "mmx1.widescreen", false);
+  hc.window_w = options_get_int(fe.eff, "video.window_width", wide_default ? 224 * 4 * 16 / 9 : 256 * 4);
+  hc.window_h = options_get_int(fe.eff, "video.window_height", 224 * 4);
+  if (!host_init(&hc) || (!headless && !video_init(host_is_gles()))) return 1;
+  if (!headless) {
+    apply_video_options(fe.eff);
+    audio_init(48000, options_get_int(fe.eff, "audio.latency_ms", 64));
+  } else if (getenv("MMX_AUDIO_CAPTURE")) { /* testes: a saída de áudio num WAV */
+    audio_init_capture(getenv("MMX_AUDIO_CAPTURE"), 48000);
+  }
+  audio_set_volume(options_get_int(fe.eff, "audio.volume", 100));
+  audio_set_mixer(msu_pcm_mix, NULL);
+  hub_input_init(fe.eff);
+  touch_init(fe.eff);
+
+  /* Sem ROM na linha de comando: a tela inicial do hub escolhe o jogo e a ROM. */
+  if (!rom_path) {
+    if (!run_hub(&fe, rom_toml_text(config_path))) {
+      shutdown_frontend(&fe, headless);
+      return 0;
+    }
+    rom_path = g_hub.rom_path;
+  }
+
+  if (!verify_rom(rom_toml_text(config_path), rom_path)) return 1;
 
   if (!snesrecomp_init("Mega Man X", 3)) {
     fprintf(stderr, "mmx1: falha ao iniciar o snesrecomp\n");
@@ -479,7 +1077,25 @@ int main(int argc, char **argv) {
     snesrecomp_shutdown();
     return 1;
   }
-  atexit(report_at_exit); /* SNESRECOMP_EXIT_FRAME sai via exit() */
+  atexit(report_at_exit);
+
+  /* Melhorias com ganchos de PC: depois da recompilação e das fibers. */
+  char msu_dir[1200];
+  snprintf(msu_dir, sizeof(msu_dir), "%smsu1/mmx1", host_pref_path());
+  mmx1_msu_init(fe.eff, msu_dir);
+  perf_hud_set_enabled(options_get_bool(fe.eff, "video.perf_hud", false));
+  perf_hud_set_display_hz(host_display_hz());
+  mmx1_wide_init();
+  g_widescreen = options_get_bool(fe.eff, "mmx1.widescreen", false);
+  g_interp = options_get_bool(fe.eff, "video.interpolation", false);
+  snes_frame_set_interp(g_interp || g_interp_shot_n > 0);
+  g_wide_fixed = options_get_int(fe.eff, "mmx1.widescreen.extra", -1);
+  mmx1_wide_set_bars(options_get_bool(fe.eff, "mmx1.widescreen.bars", true));
+  {
+    const char *hud = options_get(fe.eff, "mmx1.widescreen.hud", "edge");
+    mmx1_wide_set_hud_edge(strcmp(hud, "center") != 0);
+  }
+  snes_hooks_install();
 
   if (g_compare) {
     SnesCompareConfig cmp;
@@ -496,22 +1112,256 @@ int main(int argc, char **argv) {
     }
   }
 
+  parse_env_capture();
+  bool legacy_pad = getenv("SNESRECOMP_PAD_SCRIPT") != NULL;
+  bool sound_trace = getenv("MMX_SOUND_TRACE") != NULL;
+  bool voice_trace = getenv("MMX_VOICE_TRACE") != NULL;
+  bool sound_inject = getenv("MMX_SOUND_INJECT") != NULL;
+  bool ram_poke = getenv("MMX_RAM_POKE") != NULL;
   long frame = g_start_frame;
+  long frames_run = 0; /* desde o início do processo (variáveis do snesrecomp) */
   snes_pad_script_set_frame((int)frame);
-  while (snesrecomp_realframe_begin()) {
+  int status = 0;
+  bool running = true;
+  while (running) {
+    touch_set_context(fe.menu_open ? TOUCH_CONTEXT_MENU : TOUCH_CONTEXT_GAME);
+    InputAction actions[32];
+    int n = host_poll(actions, 32);
+    for (int i = 0; i < n; i++) {
+      if (fe.menu_open && actions[i] != INPUT_ACTION_QUIT && actions[i] != INPUT_ACTION_FULLSCREEN &&
+          actions[i] != INPUT_ACTION_SCREENSHOT) {
+        MenuResult r;
+        if (actions[i] == INPUT_ACTION_POINTER) {
+          float px, py;
+          int pw, ph;
+          touch_pointer(&px, &py);
+          host_drawable_size(&pw, &ph);
+          r = menu_pointer(&fe.menu, px, py, fe.eff, pw, ph);
+        } else {
+          r = menu_handle(&fe.menu, actions[i], fe.eff);
+        }
+        if (r.event == MENU_EVENT_CHANGED) {
+          set_option(&fe, r.changed_key, r.changed_value);
+          apply_option(&fe, r.changed_key);
+        } else if (r.event == MENU_EVENT_BACK || (r.event == MENU_EVENT_ACTION && r.action == ACTION_RESUME)) {
+          fe.menu_open = false;
+        } else if (r.event == MENU_EVENT_ACTION && r.action == ACTION_QUIT) {
+          running = false;
+        }
+        continue;
+      }
+      switch (actions[i]) {
+      case INPUT_ACTION_MENU:
+      case INPUT_ACTION_PAUSE:
+        if (!headless) {
+          fe.menu_open = true;
+          menu_reset(&fe.menu);
+        }
+        break;
+      case INPUT_ACTION_QUIT: running = false; break;
+      case INPUT_ACTION_FULLSCREEN:
+        host_set_fullscreen(!host_is_fullscreen());
+        set_option(&fe, "video.fullscreen", host_is_fullscreen() ? "on" : "off");
+        break;
+      case INPUT_ACTION_SCREENSHOT: take_screenshot(&fe); break;
+      case INPUT_ACTION_NEXT_FILTER:
+        cycle_choice(&fe, "video.filter", video_filter_names, VIDEO_FILTER_COUNT, VIDEO_FILTER_NEAREST);
+        break;
+      case INPUT_ACTION_NEXT_ASPECT:
+        cycle_choice(&fe, "video.aspect", video_aspect_names, VIDEO_ASPECT_COUNT, VIDEO_ASPECT_SQUARE);
+        break;
+      default: break;
+      }
+    }
+    if (!running) break;
+    if (fe.menu_open) { /* jogo parado: só redesenha o último quadro com o menu */
+      int fw, fh;
+      host_drawable_size(&fw, &fh);
+      video_begin(fw, fh);
+      menu_draw(&fe.menu, fe.eff, fw, fh);
+      touch_draw(fw, fh);
+      video_end();
+      host_present();
+      host_wait_frame(SNES_FRAME_RATE);
+      continue;
+    }
+
+    /* Testes: --option-at "quadro:chave=valor[,...]" (ou MMX_OPTION_AT) muda
+     * uma opção como o menu muda, no quadro dado. */
+    {
+      const char *at = g_option_at ? g_option_at : getenv("MMX_OPTION_AT");
+      while (at && *at) {
+        long f = strtol(at, NULL, 10);
+        const char *colon = strchr(at, ':'), *end = strchr(at, ',');
+        if (!colon) break;
+        size_t kvn = end ? (size_t)(end - colon - 1) : strlen(colon + 1);
+        char kv[128];
+        snprintf(kv, sizeof(kv), "%.*s", (int)kvn, colon + 1);
+        char *eq = strchr(kv, '=');
+        if (f == frame && eq) {
+          *eq = 0;
+          set_option(&fe, kv, eq + 1);
+          apply_option(&fe, kv);
+          fprintf(stderr, "teste: quadro %ld: %s = %s\n", frame, kv, eq + 1);
+        }
+        at = end ? end + 1 : NULL;
+      }
+    }
+    snes_frame_set_buttons(headless ? 0 : hub_input_snes_buttons());
+    if (legacy_pad) recomp_input_update(); /* SNESRECOMP_PAD_SCRIPT do snesrecomp */
     snes_pad_script_apply();
     if (g_compare) snes_compare_before_frame();
-    snesrecomp_realframe_end();
+    mmx1_wide_set_extra(wide_extra(headless));
+    Uint64 perf_t0 = SDL_GetPerformanceCounter();
+    snes_frame_run();
+    Uint64 perf_t1 = SDL_GetPerformanceCounter();
+    {
+      /* Widescreen: tarja preta na margem além dos limites da sala, sem cobrir a HUD. */
+      int bl, br;
+      mmx1_wide_bars(&bl, &br);
+      snes_frame_mask_wide(bl, br);
+    }
     if (g_compare && !snes_compare_after_frame()) break;
     frame++;
+    frames_run++;
+    mmx1_msu_after_frame();
+    if (sound_trace) trace_sound_queue(frame);
+    if (voice_trace) trace_voices(frame);
+    if (sound_inject) inject_sound(frame);
+    if (ram_poke) poke_ram(frame);
+    ppu_info(frame);
+    dump_ram(frame);
     for (int i = 0; i < g_save_state_n; i++)
       if (g_save_states[i].frame == frame && !snesrecomp_save_state(g_save_states[i].path)) {
-        snesrecomp_shutdown();
-        return 1;
+        status = 1;
+        running = false;
       }
-    if (frame == g_exit_frame) break;
+    for (int i = 0; i < g_shot_n; i++)
+      if (g_shots[i].frame == frame) snes_frame_write_png(g_shots[i].path);
+    for (int i = 0; i < g_env_shot_n; i++)
+      if (g_env_shots[i] == frames_run) {
+        char path[64];
+        snprintf(path, sizeof(path), "screenshot_%04d.png", i);
+        snes_frame_write_png(path);
+      }
+    if (record) snes_frame_present_to_platform();
+
+    {
+      int aframes;
+      const int16_t *samples = snes_frame_audio(&aframes);
+      audio_push(samples, aframes, SNES_DSP_RATE);
+    }
+    for (int i = 0; i < g_interp_shot_n; i++)
+      if (g_interp_shots[i].frame == frame) {
+        int w, h;
+        const uint32_t *img = snes_frame_interp(0.5f, &w, &h);
+        if (img) snes_write_png(g_interp_shots[i].path, img, w, h);
+      }
+    if (!headless) {
+      /* Ritmo: numa tela múltipla de 60 Hz com vsync (k atualizações por
+       * quadro), cada quadro vai k vezes e a troca de buffers dá o ritmo; nas
+       * outras, o relógio.
+       *
+       * 120 fps: a sequência na tela é ..., quadro F-1, meio entre F-1 e F,
+       * quadro F, ... Mostrar o quadro F-1 (guardado) logo depois de emular F
+       * e só então desenhar o do meio deixa um trabalho só entre duas trocas
+       * (emular ou desenhar o do meio); fazer os dois em seguida passava de
+       * uma atualização de 120 Hz no celular. Custa meio quadro de atraso. */
+      int k = host_vsync_multiple(SNES_FRAME_RATE);
+      bool twice = g_interp && (k >= 2 || (k == 0 && interp_display_ok()));
+      int presents = k >= 1 ? k : (twice ? 2 : 1);
+      static uint32_t *held; /* quadro anterior, para o 120 fps */
+      static int held_w, held_h, held_cap;
+      if (!twice) g_held_valid = false;
+      for (int pi = 0; pi < presents; pi++) {
+        bool second_half = pi >= presents / 2;
+        bool first_of_image = pi == 0 || (twice && pi == presents / 2);
+        if (first_of_image) {
+          int w = 0, h = 0;
+          const uint32_t *img = NULL;
+          if (!twice) {
+            img = snes_frame_image(&w, &h);
+          } else if (!second_half) {
+            /* Primeira metade: o quadro anterior (ou este, no primeiro). */
+            if (g_held_valid) {
+              img = held;
+              w = held_w;
+              h = held_h;
+            } else {
+              img = snes_frame_image(&w, &h);
+            }
+          } else {
+            Uint64 it0 = SDL_GetPerformanceCounter();
+            img = g_held_valid ? snes_frame_interp(0.5f, &w, &h) : NULL;
+            g_perf_interp += SDL_GetPerformanceCounter() - it0;
+            if (!img) img = snes_frame_image(&w, &h); /* sem par: já o quadro novo */
+          }
+          video_upload_game(img, w, h, w);
+        }
+        int fw, fh;
+        host_drawable_size(&fw, &fh);
+        video_begin(fw, fh);
+        if (menu_test) menu_draw(&fe.menu, fe.eff, fw, fh);
+        touch_draw(fw, fh);
+        perf_hud_draw(fw, fh);
+        video_end();
+        if (pi == presents - 1)
+          for (int i = 0; i < g_window_shot_n; i++)
+            if (g_window_shots[i].frame == frame) write_window_shot(g_window_shots[i].path, fw, fh);
+        Uint64 pt0 = SDL_GetPerformanceCounter();
+        host_present();
+        g_perf_swap += SDL_GetPerformanceCounter() - pt0;
+        perf_hud_present(first_of_image);
+        host_wait_frame(SNES_FRAME_RATE * presents);
+      }
+      if (twice) {
+        /* Guarda este quadro para a primeira metade do próximo. */
+        int w, h;
+        const uint32_t *img = snes_frame_image(&w, &h);
+        if (w * h > held_cap) {
+          uint32_t *nb = (uint32_t *)realloc(held, (size_t)w * h * sizeof(uint32_t));
+          if (nb) {
+            held = nb;
+            held_cap = w * h;
+          }
+        }
+        if (held && w * h <= held_cap) {
+          memcpy(held, img, (size_t)w * h * sizeof(uint32_t));
+          held_w = w;
+          held_h = h;
+          g_held_valid = true;
+        }
+      }
+    }
+    perf_hud_frame((double)(perf_t1 - perf_t0) * 1000.0 / (double)SDL_GetPerformanceFrequency());
+    if (g_perf) {
+      static Uint64 emu_sum, frame_sum, last;
+      static int count;
+      Uint64 now = SDL_GetPerformanceCounter();
+      emu_sum += perf_t1 - perf_t0;
+      if (last) frame_sum += now - last;
+      last = now;
+      if (++count == 600) {
+        double f = 1000.0 / (double)SDL_GetPerformanceFrequency();
+        fprintf(stderr,
+                "perf: quadro %ld: emulação %.2f ms, quadro do meio %.2f ms, espera na troca %.2f ms, quadro %.2f "
+                "ms (média de 600)\n",
+                frame, (double)emu_sum * f / 600.0, (double)g_perf_interp * f / 600.0,
+                (double)g_perf_swap * f / 600.0, (double)frame_sum * f / 599.0);
+        emu_sum = frame_sum = 0;
+        g_perf_interp = g_perf_swap = 0;
+        last = 0;
+        count = 0;
+      }
+    }
+    if (frame == g_exit_frame || frames_run == g_env_exit) break;
   }
 
+  if (fe.dirty && fe.path && !options_save(fe.file, fe.path))
+    fprintf(stderr, "mmx1: não foi possível gravar as opções em %s\n", fe.path);
+  audio_shutdown();
+  if (!headless) video_shutdown();
+  shutdown_frontend(&fe, headless);
   snesrecomp_shutdown();
-  return 0;
+  return status;
 }

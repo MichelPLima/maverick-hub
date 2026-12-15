@@ -1,0 +1,302 @@
+/* Widescreen do X1: ver mmx1_wide.h e docs/context/mmx1-widescreen.md. */
+#include "mmx1_wide.h"
+
+#include <stdint.h>
+
+#include "ppu_wide.h"
+#include "snes_frame.h"
+#include "snes_hooks.h"
+
+/* Carga do tilemap (BG1 e BG2 usam as mesmas rotinas). */
+#define HOOK_COLUMN_LEFT 0x80B625  /* STA $00: coluna nova na borda esquerda (A = câmera) */
+#define HOOK_COLUMN_RIGHT 0x80B636 /* STA $00: coluna nova na borda direita (A = câmera + 256) */
+#define COLUMN_ENTRY 0x80B660      /* carrega uma coluna de 16 px em x = $00 */
+#define HOOK_COLUMN_RETURN 0x80B667 /* RTS dela */
+#define RAM_LAYER 0x1FA1            /* endereço do tilemap: $5000 BG1, $5800 BG2 */
+#define RAM_CAM_X 0x1FA3            /* câmera da camada em carga */
+#define RAM_CAM_Y 0x1FA5
+#define RAM_CAM_MIN_X 0x1E56 /* limites da câmera do BG1 na sala (rotina em $80E0DE) */
+#define RAM_CAM_MAX_X 0x1E58
+#define RAM_CAM_DRAWN 0x00B4 /* câmera X que o NMI manda para o BG1 */
+#define RAM_MODE 0x00D1      /* 0 título e menus, 2 da seleção de fases em diante */
+#define RAM_SUBMODE 0x00D2   /* com $D1 = 2: 0 seleção, 2 apresentação do chefe, 4 jogando */
+#define HOOK_STREAM_CHECK 0x80B5ED  /* BEQ depois de ver se a câmera cruzou uma coluna */
+#define STREAM_CONTINUE 0x80B5F2    /* segue para as linhas */
+#define ROW_ENTRY 0x80B668         /* carrega uma linha de 288 px a partir de x = $00 */
+#define HOOK_ROW_RETURN 0x80B66F   /* RTS dela */
+/* "Objeto na tela?": x - câmera + 32 < 320. */
+#define HOOK_ONSCREEN 0x80DDC0     /* CMP #$0140 */
+#define ONSCREEN_YES 0x80DDC5
+#define ONSCREEN_NO 0x80DDD1
+/* Peça de sprite: x + 16 < $10F (A = x + 16, x relativo à tela). */
+#define HOOK_SPRITE_X 0x80D7AB     /* CMP #$010F */
+#define SPRITE_X_YES 0x80D7B0
+#define SEC_RTS 0x808B15           /* SEC; RTS: devolve "fora da tela" */
+
+static int s_extra;      /* pixels a mais de cada lado */
+static bool s_bars = true; /* mmx1.widescreen.bars */
+static bool s_hud_edge = true; /* mmx1.widescreen.hud: barras nas bordas da tela larga */
+static bool s_extra_hooks;     /* ganchos da HUD registrados */
+static void hud_before_render(void *user);
+static void hud_after_render(void *user);
+static int s_tiles;      /* o mesmo, em múltiplos de 16 (metatile) */
+static int s_spawn;      /* o mesmo, em múltiplos de 32 (folga do "objeto na tela?") */
+static int s_row_seg;    /* linha extra em andamento (0 = a original) */
+static uint16_t s_row_x; /* x da linha original */
+/* Depois de ligar ou alargar, a margem nova ainda não foi carregada: a
+ * primeira coluna nova de cada lado carrega a margem inteira. */
+static bool s_fill[2][2]; /* [BG1/BG2][esquerda/direita] */
+static uint16_t s_col_queue[16];
+static int s_col_n;
+static uint32_t s_col_return; /* para onde ir depois da fila, se fomos nós que a começamos */
+
+static uint16_t ram16(unsigned addr) {
+  const uint8_t *r = snes_frame_wram();
+  return (uint16_t)(r[addr] | (r[addr + 1] << 8));
+}
+
+static void set_ram16(unsigned addr, uint16_t v) {
+  uint8_t *r = snes_frame_wram();
+  r[addr] = (uint8_t)v;
+  r[addr + 1] = (uint8_t)(v >> 8);
+}
+
+static int layer_index(void) { return ram16(RAM_LAYER) == 0x5800 ? 1 : 0; }
+
+/* Coluna nova numa borda: x0 é a da tela original; carrega a do widescreen
+ * (x0 deslocado de E) e, se a margem ainda não foi preenchida, as do meio. */
+static bool on_column(SnesHookCpu *c, int side) {
+  if (s_extra <= 0) return false;
+  uint16_t x0 = snes_hook_a(c);
+  int dir = side ? 1 : -1;
+  snes_hook_set_a(c, (uint16_t)(x0 + dir * s_tiles));
+  int layer = layer_index();
+  if (s_fill[layer][side]) {
+    s_fill[layer][side] = false;
+    s_col_n = 0;
+    for (int d = 0; d < s_tiles && s_col_n < 8; d += 16) s_col_queue[s_col_n++] = (uint16_t)(x0 + dir * d);
+  }
+  return false;
+}
+
+static bool on_column_left(SnesHookCpu *c, void *u) { (void)u; return on_column(c, 0); }
+static bool on_column_right(SnesHookCpu *c, void *u) { (void)u; return on_column(c, 1); }
+
+static bool on_column_return(SnesHookCpu *c, void *u) {
+  (void)u;
+  if (s_col_n > 0) {
+    set_ram16(0x0000, s_col_queue[--s_col_n]);
+    snes_hook_jump(c, COLUMN_ENTRY);
+    return true;
+  }
+  if (s_col_return) {
+    snes_hook_jump(c, s_col_return);
+    s_col_return = 0;
+    return true;
+  }
+  return false;
+}
+
+/* A cada quadro, na carga de cada camada: se uma margem ainda não foi
+ * preenchida, carrega as colunas dela (um lado por quadro) pelo mesmo
+ * carregador de colunas do jogo, e volta para o fluxo normal. */
+static bool on_stream_check(SnesHookCpu *c, void *u) {
+  (void)u;
+  if (s_extra <= 0 || s_col_n > 0 || s_col_return) return false;
+  int layer = layer_index();
+  int side = s_fill[layer][1] ? 1 : s_fill[layer][0] ? 0 : -1;
+  if (side < 0) return false;
+  s_fill[layer][side] = false;
+  uint16_t cam = ram16(RAM_CAM_X);
+  for (int d = 0; d < s_tiles + 16 && s_col_n < 16; d += 16)
+    s_col_queue[s_col_n++] = side ? (uint16_t)(cam + 256 + d) : (uint16_t)(cam - 16 - d);
+  set_ram16(0x0002, ram16(RAM_CAM_Y));
+  set_ram16(0x0000, s_col_queue[--s_col_n]);
+  s_col_return = STREAM_CONTINUE;
+  snes_hook_jump(c, COLUMN_ENTRY);
+  return true;
+}
+
+static bool on_row_entry(SnesHookCpu *c, void *u) {
+  (void)c;
+  (void)u;
+  if (s_row_seg == 0) s_row_x = ram16(0x0000);
+  return false;
+}
+
+/* A linha original cobre x .. x+287. Com widescreen, roda a mesma rotina mais
+ * duas vezes: uma começando E pixels antes e outra terminando E pixels
+ * depois da tela. */
+static bool on_row_return(SnesHookCpu *c, void *u) {
+  (void)u;
+  if (s_extra <= 0) return false;
+  if (s_row_seg < 2) {
+    s_row_seg++;
+    int x = s_row_seg == 1 ? (int)s_row_x - s_tiles : (int)s_row_x + 256 + s_tiles - 288;
+    if (x < 0) x = 0;
+    set_ram16(0x0000, (uint16_t)x);
+    snes_hook_jump(c, ROW_ENTRY);
+    return true;
+  }
+  set_ram16(0x0000, s_row_x);
+  s_row_seg = 0;
+  return false;
+}
+
+static bool on_onscreen(SnesHookCpu *c, void *u) {
+  (void)u;
+  if (s_extra <= 0) return false;
+  unsigned v = (unsigned)(snes_hook_a(c) + s_spawn) & 0xFFFF;
+  snes_hook_jump(c, v < 0x140u + 2u * (unsigned)s_spawn ? ONSCREEN_YES : ONSCREEN_NO);
+  return true;
+}
+
+static bool on_sprite_x(SnesHookCpu *c, void *u) {
+  (void)u;
+  if (s_extra <= 0) return false;
+  unsigned v = (unsigned)(snes_hook_a(c) + s_extra) & 0xFFFF;
+  snes_hook_jump(c, v < 0x10Fu + 2u * (unsigned)s_extra ? SPRITE_X_YES : SEC_RTS);
+  return true;
+}
+
+void mmx1_wide_init(void) {
+  snes_hooks_add(HOOK_SPRITE_X, on_sprite_x, NULL);
+  snes_hooks_add(HOOK_COLUMN_LEFT, on_column_left, NULL);
+  snes_hooks_add(HOOK_COLUMN_RIGHT, on_column_right, NULL);
+  snes_hooks_add(HOOK_COLUMN_RETURN, on_column_return, NULL);
+  snes_hooks_add(HOOK_STREAM_CHECK, on_stream_check, NULL);
+  snes_hooks_add(ROW_ENTRY, on_row_entry, NULL);
+  snes_hooks_add(HOOK_ROW_RETURN, on_row_return, NULL);
+  /* O surgimento de inimigos fica na borda original: ver "Surgimento" em
+   * docs/context/mmx1-widescreen.md. */
+  snes_hooks_add(HOOK_ONSCREEN, on_onscreen, NULL);
+}
+
+void mmx1_wide_set_extra(int extra) {
+  if (extra < 0) extra = 0;
+  if (extra > 96) extra = 96;
+  int tiles = (extra + 15) & ~15;
+  if (tiles > s_tiles)
+    for (int l = 0; l < 2; l++) s_fill[l][0] = s_fill[l][1] = true;
+  s_extra = extra;
+  s_tiles = tiles;
+  s_spawn = (extra + 31) & ~31;
+  snes_frame_set_wide(extra);
+  if (extra > 0) snes_frame_set_render_hooks(hud_before_render, hud_after_render, NULL);
+  else if (s_extra_hooks) snes_frame_set_render_hooks(NULL, NULL, NULL);
+  s_extra_hooks = extra > 0;
+}
+
+void mmx1_wide_set_bars(bool on) { s_bars = on; }
+
+/* ---- HUD nas bordas ------------------------------------------------------
+ * As barras da HUD são sprites em x fixo (docs/context/mmx1-hud.md): vida em
+ * x = 8 (entradas 0-6), arma em x = 24 (7-15), chefe em x = 232 (16-23). Com
+ * widescreen elas ficariam no meio da tela larga; entre o NMI e a primeira
+ * linha elas vão para as bordas (x - extra / x + extra) e voltam depois da
+ * imagem, sem o jogo perceber. A tarja das margens não cobre essas entradas. */
+
+typedef struct Moved {
+  int count;
+  uint8_t entry[24];
+  uint16_t word0[24];
+  uint8_t high[24]; /* byte da tabela alta inteiro */
+} Moved;
+
+static Moved s_moved;
+
+static bool hud_entry(const uint16_t *oam, int i, int x) {
+  if ((oam[i * 2] & 0xFF) != x || (oam[i * 2] >> 8) >= 224) return false;
+  if (((oam[i * 2 + 1] >> 8) & 0x31) != 0x30) return false; /* prioridade 3, tabela 0 */
+  return true;
+}
+
+static void move_range(uint16_t *oam, uint8_t *high, uint8_t *keep, int first, int last, int x, int dx) {
+  for (int i = first; i <= last; i++) {
+    if (!hud_entry(oam, i, x)) continue;
+    /* A tabela alta pode já ter o bit 8 de x ligado (x >= 256): aí não é HUD. */
+    int bit = (i & 3) * 2;
+    if ((high[i >> 2] >> bit) & 1) continue;
+    if (s_moved.count >= 24) return;
+    s_moved.entry[s_moved.count] = (uint8_t)i;
+    s_moved.word0[s_moved.count] = oam[i * 2];
+    s_moved.high[s_moved.count] = high[i >> 2];
+    s_moved.count++;
+    unsigned nx = (unsigned)(x + dx) & 0x1FF;
+    oam[i * 2] = (uint16_t)((oam[i * 2] & 0xFF00) | (nx & 0xFF));
+    high[i >> 2] = (uint8_t)((high[i >> 2] & ~(1u << bit)) | ((nx >> 8) << bit));
+    keep[i >> 3] |= (uint8_t)(1u << (i & 7));
+  }
+}
+
+static void hud_before_render(void *user) {
+  (void)user;
+  s_moved.count = 0;
+  uint8_t keep[16] = {0};
+  int e = ppu_wide_get_extra();
+  uint16_t *oam = snes_frame_oam();
+  uint8_t *high = snes_frame_high_oam();
+  if (e > 0 && s_hud_edge && oam && high) {
+    move_range(oam, high, keep, 0, 6, 8, -e);
+    move_range(oam, high, keep, 7, 15, 24, -e);
+    move_range(oam, high, keep, 16, 23, 232, e);
+  }
+  ppu_wide_set_keep(keep);
+}
+
+static void hud_after_render(void *user) {
+  (void)user;
+  uint16_t *oam = snes_frame_oam();
+  uint8_t *high = snes_frame_high_oam();
+  if (!oam || !high) return;
+  /* Ao contrário, para a tabela alta voltar ao byte original. */
+  for (int k = s_moved.count - 1; k >= 0; k--) {
+    int i = s_moved.entry[k];
+    oam[i * 2] = s_moved.word0[k];
+    high[i >> 2] = s_moved.high[k];
+  }
+  s_moved.count = 0;
+}
+
+void mmx1_wide_set_hud_edge(bool on) { s_hud_edge = on; }
+
+void mmx1_wide_bars(int *left, int *right) {
+  *left = *right = 0;
+  int w, h;
+  ppu_wide_image(&w, &h);
+  int e = (w - 256) / 2; /* largura do quadro desenhado, não a do próximo */
+  if (e <= 0) return;
+  /* Fora da fase (título, telas de texto, menus, senha, seleção, apresentação
+   * do chefe) as telas são de 256 pixels: o resto do tilemap só repete ou tem
+   * lixo. Margens pretas, como no original. */
+  const uint8_t *ram = snes_frame_wram();
+  if (ram[RAM_MODE] != 2 || ram[RAM_SUBMODE] != 4) {
+    *left = *right = e;
+    return;
+  }
+  if (!s_bars) return;
+  /* A tela mostra o BG1 de cam - e a cam + 256 + e; a câmera do jogo fica entre
+   * min e max, então o que passa de min ou de max + 256 o original nunca
+   * mostra (portas, salas de chefe, começo e fim da fase). */
+  /* A rolagem da PPU tem 10 bits; os bits de cima vêm da câmera do jogo
+   * ($00B4, já a do próximo quadro), escolhendo o valor mais perto dela. */
+  int game = ram16(RAM_CAM_DRAWN), hs = ppu_wide_frame_scroll(0) & 1023;
+  int cam = (game & ~1023) | hs;
+  if (cam - game > 512) cam -= 1024;
+  else if (game - cam > 512) cam += 1024;
+  int min = ram16(RAM_CAM_MIN_X), max = ram16(RAM_CAM_MAX_X);
+  if (max < min) return;
+  /* No jogo a câmera fica sempre entre os limites ($80E0DE). Fora deles
+   * (transições, telas sem fase) os limites não valem para a tela. */
+  if (cam < min || cam > max) return;
+  /* Câmera presa num ponto só (min = max): trava de cena, como a da abelha na
+   * introdução e as salas de chefe. O mapa continua dos lados; só o que fica
+   * antes do começo do mapa (x < 0) é preto. */
+  if (min == max) {
+    *left = cam - e < 0 ? (e - cam > e ? e : e - cam) : 0;
+    return;
+  }
+  int l = min - (cam - e), r = cam + e - max;
+  *left = l < 0 ? 0 : l > e ? e : l;
+  *right = r < 0 ? 0 : r > e ? e : r;
+}
