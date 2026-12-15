@@ -2,7 +2,7 @@
 
 Fase: trabalho da V1 (definição em docs/context/projeto.md, plano em docs/context/v1-plano.md). No desktop já existem as melhorias da V1: hub, filtros, MSU-1, widescreen e 120 fps, todas atrás de opção desligada. A HUD nova saiu em 15/12/2026, a pedido do usuário. O Android compila e roda no emulador (docs/android.md). Falta testar num aparelho arm64, a cobertura das fases dos chefes e o acabamento (lista em "Próximo passo").
 
-O trabalho da V1 até o segundo retorno do Odin está commitado (e3c8afd e os do README) e no GitHub (github.com/MichelPLima/maverick-hub, privado, branch fase1-rom-verify). O terceiro retorno (inimigos no widescreen, tarja da abelha, dificuldade e mods) está só na árvore de trabalho, esperando o usuário pedir o commit.
+O trabalho da V1 até o segundo retorno do Odin está commitado (e3c8afd e os do README) e no GitHub (github.com/MichelPLima/maverick-hub, privado, branch fase1-rom-verify). O terceiro retorno (inimigos no widescreen, tarja da abelha, dificuldade e mods) está no commit faec841, também no GitHub.
 
 ## Feito
 
