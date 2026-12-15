@@ -6,6 +6,7 @@
 
 #include "input/input.h"
 #include "input/touch.h"
+#include "ui/i18n.h"
 #include "ui/theme.h"
 #include "video/video.h"
 
@@ -101,18 +102,18 @@ static void layout(Menu *m, int fb_w, int fb_h, MenuLayout *L) {
     pad = 12 * s;
     title_h = line * 2.0f;
     foot_h = line * 1.6f;
-    float label_w = video_text_width_styled(s, &theme_chrome, m->title), value_w = 0, help_w = 0;
+    float label_w = video_text_width_styled(s, &theme_chrome, tr(m->title)), value_w = 0, help_w = 0;
     for (int i = 0; i < m->count; i++) {
       const MenuItem *it = &m->items[i];
-      float lw = video_text_width_styled(s, &theme_white, it->label) + 12 * s;
+      float lw = video_text_width_styled(s, &theme_white, tr(it->label)) + 12 * s;
       if (lw > label_w) label_w = lw;
       if (it->help) {
-        float hw = video_text_width_styled(s, &theme_dim, it->help) + pad * 2;
+        float hw = video_text_width_styled(s, &theme_dim, tr(it->help)) + pad * 2;
         if (hw > help_w) help_w = hw;
       }
       if (it->kind == MENU_ITEM_CHOICE)
         for (int k = 0; it->labels[k]; k++) {
-          float vw = video_text_width_styled(s, &theme_white, it->labels[k]);
+          float vw = video_text_width_styled(s, &theme_white, tr(it->labels[k]));
           if (vw > value_w) value_w = vw;
         }
     }
@@ -124,7 +125,7 @@ static void layout(Menu *m, int fb_w, int fb_h, MenuLayout *L) {
     }
     for (int k = 0; k < 3; k++) {
       const char *const hints[3] = {k_key_hint, k_pad_hint, k_touch_hint};
-      float hint_w = theme_hint_width(s, hints[k]) + pad * 2;
+      float hint_w = theme_hint_width(s, tr(hints[k])) + pad * 2;
       if (w < hint_w) w = hint_w;
     }
     if (s <= 1.0f || w <= (float)fb_w - 16 * s) break;
@@ -185,7 +186,7 @@ void menu_draw(Menu *m, const Options *o, int fb_w, int fb_h) {
 
   theme_shade((float)fb_w, (float)fb_h);
   theme_panel(x, y, w, h, s, false, false);
-  video_draw_text_styled(x + pad, y + pad + 2 * s, s, &theme_chrome, m->title);
+  video_draw_text_styled(x + pad, y + pad + 2 * s, s, &theme_chrome, tr(m->title));
   theme_bar(x + pad, y + pad + L.line * 1.35f, w - pad * 2, 3 * s, s);
 
   const char *hint = NULL, *help = NULL;
@@ -196,8 +197,8 @@ void menu_draw(Menu *m, const Options *o, int fb_w, int fb_h) {
     bool sel = i == m->cursor;
     float row_y = L.list_y + line * (float)k, ty = row_y + text_dy;
     if (it->kind == MENU_ITEM_HEADER) {
-      video_draw_text_styled(x + pad, ty, s, &theme_gold, it->label);
-      float lw = video_text_width_styled(s, &theme_gold, it->label) + 6 * s;
+      video_draw_text_styled(x + pad, ty, s, &theme_gold, tr(it->label));
+      float lw = video_text_width_styled(s, &theme_gold, tr(it->label)) + 6 * s;
       video_fill_rect(x + pad + lw, ty + 3 * s, w - pad * 2 - lw, s, 0xFFB02860u);
       continue;
     }
@@ -206,13 +207,13 @@ void menu_draw(Menu *m, const Options *o, int fb_w, int fb_h) {
       video_fill_rect(x + pad - 4 * s, row_y, w - pad * 2 + 8 * s, s, 0xC8F0FFA0u);
       /* Seta piscando antes do item. */
       if ((t / 250) % 2) video_draw_text_styled(x + pad, ty, s, &theme_gold, ">");
-      hint = it->unavailable;
-      help = it->help;
+      hint = tr(it->unavailable);
+      help = tr(it->help);
     }
     const TextStyle *st = it->unavailable ? &theme_dim : &theme_white;
-    video_draw_text_styled(x + pad + 12 * s, ty, s, st, it->label);
+    video_draw_text_styled(x + pad + 12 * s, ty, s, st, tr(it->label));
     if (it->kind == MENU_ITEM_CHOICE) {
-      const char *v = it->labels[choice_index(it, o)];
+      const char *v = tr(it->labels[choice_index(it, o)]);
       float vw = video_text_width_styled(s, st, v);
       float vx = x + w - pad - vw - (sel ? 12 * s : 0);
       video_draw_text_styled(vx, ty, s, sel && !it->unavailable ? &theme_lcd_text : st, v);
@@ -234,5 +235,5 @@ void menu_draw(Menu *m, const Options *o, int fb_w, int fb_h) {
   if (m->notice) video_draw_text_styled(x + pad, hy, s, m->notice_error ? &theme_error : &theme_ok, m->notice);
   else if (hint) video_draw_text_styled(x + pad, hy, s, &theme_warn, hint);
   else if (help) video_draw_text_styled(x + pad, hy, s, &theme_dim, help);
-  else theme_hint(x + pad, hy, s, hint_text());
+  else theme_hint(x + pad, hy, s, tr(hint_text()));
 }

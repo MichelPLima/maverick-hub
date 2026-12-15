@@ -3,6 +3,7 @@
 
 #include <stddef.h>
 #include <stdint.h>
+#include <string.h>
 
 #include "ppu_wide.h"
 #include "snes_frame.h"
@@ -192,6 +193,14 @@ static bool on_sprite_x(SnesHookCpu *c, void *u) {
   unsigned v = (unsigned)(snes_hook_a(c) + s_extra) & 0xFFFF;
   snes_hook_jump(c, v < 0x10Fu + 2u * (unsigned)s_extra ? SPRITE_X_YES : SEC_RTS);
   return true;
+}
+
+void mmx1_wide_reset(void) {
+  s_extra = s_tiles = s_spawn = 0;
+  s_row_seg = 0;
+  s_col_n = 0;
+  s_col_return = 0;
+  memset(s_fill, 0, sizeof(s_fill));
 }
 
 void mmx1_wide_init(void) {

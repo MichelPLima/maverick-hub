@@ -131,7 +131,8 @@ static const struct {
     {0xFC, 'u', ACC_DIAER}, {0xE7, 'c', ACC_CEDIL}, {0xC1, 'A', ACC_ACUTE}, {0xC0, 'A', ACC_GRAVE},
     {0xC2, 'A', ACC_CIRC},  {0xC3, 'A', ACC_TILDE}, {0xC9, 'E', ACC_ACUTE}, {0xCA, 'E', ACC_CIRC},
     {0xCD, 'I', ACC_ACUTE}, {0xD3, 'O', ACC_ACUTE}, {0xD4, 'O', ACC_CIRC},  {0xD5, 'O', ACC_TILDE},
-    {0xDA, 'U', ACC_ACUTE}, {0xC7, 'C', ACC_CEDIL},
+    {0xDA, 'U', ACC_ACUTE}, {0xC7, 'C', ACC_CEDIL}, {0xF1, 'n', ACC_TILDE}, {0xD1, 'N', ACC_TILDE},
+    {0xDC, 'U', ACC_DIAER},
 };
 #define COMPOSED_N ((int)(sizeof(k_composed) / sizeof(k_composed[0])))
 

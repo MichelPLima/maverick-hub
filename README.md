@@ -11,7 +11,7 @@ Por cima do jogo vem um remaster opcional. Toda melhoria começa desligada, e o 
 - mods instalados pelo próprio app: músicas MSU-1 e traduções (.ips/.bps) fornecidas pelo usuário;
 - cinco níveis de dificuldade, de "Muito fácil" a "Pesadelo Maverick";
 - filtros (nítido, scanlines, CRT);
-- hub com seleção de jogo e opções de cada jogo antes de jogar;
+- hub com seleção de jogo e opções de cada jogo antes de jogar, em português, inglês e espanhol;
 - controles de toque e de gamepad.
 
 O jogo não é distribuído. O usuário fornece a própria ROM (X1 a X3, SNES) ou imagem de disco (X4 a X6, PS1); o app confere o SHA-256 e gera o código localmente. Nenhuma arte, música ou fonte da Capcom faz parte do repositório.
@@ -31,7 +31,7 @@ On top of the game comes an optional remaster. Every enhancement starts off, and
 - mods installed from the app itself: MSU-1 music and translations (.ips/.bps) supplied by the user;
 - five difficulty levels, from "Very easy" to "Maverick Nightmare";
 - filters (sharp, scanlines, CRT);
-- a hub to pick the game and set each game's options before playing;
+- a hub to pick the game and set each game's options before playing, in Portuguese, English and Spanish;
 - touch and gamepad controls.
 
 The game is not distributed. Users supply their own ROM (X1 to X3, SNES) or disc image (X4 to X6, PS1); the app checks its SHA-256 and generates the code locally. No Capcom art, music or fonts are part of this repository.
@@ -76,3 +76,9 @@ mmx-hub/
   roms/                      ROMs locais (nunca versionado)
   scratch/                   saídas temporárias de testes (nunca versionado)
 ```
+
+## Licença / License
+
+O código do Maverick Hub é MIT (arquivo `LICENSE`). O código de terceiros mantém a própria licença (`third_party/NOTICES.md`). Mega Man X é marca da Capcom; este projeto não tem ligação com ela e não distribui nada do jogo.
+
+Maverick Hub's code is MIT licensed (see `LICENSE`). Third-party code keeps its own license (`third_party/NOTICES.md`). Mega Man X is a Capcom trademark; this project is not affiliated with Capcom and distributes no game content.

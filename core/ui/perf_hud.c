@@ -4,6 +4,7 @@
 #include <SDL.h>
 #include <stdio.h>
 
+#include "ui/i18n.h"
 #include "ui/theme.h"
 #include "video/video.h"
 
@@ -66,10 +67,10 @@ void perf_hud_draw(int fb_w, int fb_h) {
   float u = theme_unit(fb_w, fb_h, NULL, NULL);
   float ts = theme_text_scale(u, 0.75f);
   char lines[4][48];
-  snprintf(lines[0], sizeof(lines[0]), "JOGO   %5.1f Q/S", P.fps_game);
-  snprintf(lines[1], sizeof(lines[1]), "IMAGEM %5.1f /S", P.fps_image);
-  snprintf(lines[2], sizeof(lines[2]), "EMUL %4.1f MS (%4.1f)", P.emu_avg, P.emu_peak);
-  snprintf(lines[3], sizeof(lines[3]), "TELA %3d HZ  %5.1f", P.hz, P.fps_present);
+  snprintf(lines[0], sizeof(lines[0]), tr("JOGO   %5.1f Q/S"), P.fps_game);
+  snprintf(lines[1], sizeof(lines[1]), tr("IMAGEM %5.1f /S"), P.fps_image);
+  snprintf(lines[2], sizeof(lines[2]), tr("EMUL %4.1f MS (%4.1f)"), P.emu_avg, P.emu_peak);
+  snprintf(lines[3], sizeof(lines[3]), tr("TELA %3d HZ  %5.1f"), P.hz, P.fps_present);
   float lh = video_font_height(ts), w = 0;
   for (int i = 0; i < 4; i++) {
     float lw = video_text_width_styled(ts, &theme_lcd_text, lines[i]);

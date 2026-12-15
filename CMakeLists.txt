@@ -90,7 +90,8 @@ if(MMX_BUILD_GAMES)
     core/ui/theme.c
     core/ui/perf_hud.c
     core/ui/menu.c
-    core/ui/hub.c)
+    core/ui/hub.c
+    core/ui/i18n.c)
   target_include_directories(mmx_frontend PUBLIC core)
   target_link_libraries(mmx_frontend PUBLIC mmx_core SDL2::SDL2)
   target_compile_options(mmx_frontend PRIVATE ${MMX_WARNINGS})

@@ -33,6 +33,9 @@ static bool hook(Cpu *cpu) {
 }
 
 bool snes_hooks_add(uint32_t addr, SnesHookFn fn, void *user) {
+  /* O mesmo gancho de novo (o jogo recomeçado pelo hub): já está. */
+  for (int i = 0; i < s_count; i++)
+    if (s_hooks[i].addr == addr && s_hooks[i].fn == fn && s_hooks[i].user == user) return true;
   if (s_count == MAX_HOOKS) {
     fprintf(stderr, "snes_hooks: ganchos demais\n");
     return false;

@@ -70,6 +70,7 @@ O arquivo fica na pasta de dados do usuário (`%APPDATA%\maverick-hub\maverick-h
 | `mmx1.widescreen.extra` | (pela janela) | pixels a mais de cada lado, até 96; sem janela, 64 |
 | `mmx1.widescreen.bars` | on, off | tarja preta na margem além dos limites da câmera da sala |
 | `mmx1.widescreen.hud` | edge, center | barras da HUD original nas bordas da tela larga (como na 4:3) ou onde o jogo põe |
+| `ui.language` | auto, pt, en, es | idioma do hub e dos menus (auto: o do sistema; fora dos três, inglês) |
 | `mmx1.difficulty` | very_easy, easy, normal, hard, nightmare | dificuldade (ver `docs/context/mmx1-dificuldade.md`) |
 | `mmx1.mods.music` | off, msu1, `<id do mod>` | pacote MSU-1 (Mods > Músicas; ver `docs/context/mods.md`) |
 | `mmx1.mods.patch` | off, `<id do mod>` | tradução ou hack .ips/.bps (Mods > Tradução), aplicada ao abrir o jogo |
@@ -78,7 +79,7 @@ O arquivo fica na pasta de dados do usuário (`%APPDATA%\maverick-hub\maverick-h
 | `mmx1.msu1.dir` | `<dados do usuário>/msu1/mmx1` | pasta das faixas do jeito antigo |
 | `mmx1.msu1.prefix` | (descoberto) | arquivos `<prefixo>-<n>.pcm` na pasta antiga |
 | `mmx1.msu1.volume` | 80 | volume das faixas |
-| `mmx1.msu1.track.XX` | XX em decimal | faixa da música $XX do jogo |
+| `mmx1.msu1.track.XX` | $XX − $10 (de $11 a $30) | faixa da música $XX do jogo; 0 deixa a música no SPC |
 | `input.kb.<BOTÃO>`, `input.pad.<BOTÃO>` | | teclas e botões (B Y SELECT START UP DOWN LEFT RIGHT A X L R) |
 | `input.touch` | auto, on, off | controle na tela (auto: aparece no Android ou depois de um toque; some com controle ou teclado) |
 | `video.perf_hud` | on, off | painel de desempenho: quadros do jogo por segundo, imagens diferentes por segundo (120 com o 120 fps funcionando), tempo da emulação, taxa da tela |
@@ -113,6 +114,7 @@ Variáveis de depuração do mmx1:
 - `MMX_PPU_INFO=quadro`: mostra o modo e os registradores dos planos de fundo.
 - `MMX_AUDIO_CAPTURE=arquivo.wav`: no headless, grava o áudio mixado.
 - `MMX_HUB_TEST=arquivo.png` e `MMX_MENU_TEST=1`: capturas do hub e do menu para testes. `MMX_HUB_OPTIONS_TEST=N` abre as opções do jogo no hub com o cursor no item N; `MMX_HUB_NOTICE="texto"` põe um recado no rodapé delas.
+- `MMX_HUB_AUTOPLAY=N`: o hub começa o jogo sozinho N vezes (com a ROM já guardada nas opções); `MMX_TO_HUB_AT=quadro` faz "Voltar ao hub" nesse quadro. Juntos testam a ida e a volta.
 - `MMX_RAM_HOLD="endereço:valor,..."`: escreve os bytes na WRAM depois de cada quadro (vida infinita para testes de trajeto: `0BCF:10`).
 - `MMX_OBJ_TRACE=arquivo`: registra o nascimento e o fim dos objetos (posição em relação à câmera e id) e as mudanças de vida do X (`vidaX`) e dos inimigos (`vidaI`).
 

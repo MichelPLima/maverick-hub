@@ -112,7 +112,7 @@ public class HubActivity extends SDLActivity {
                     in.reset();
                     File dropped;
                     if (got >= 4 && head[0] == 'P' && head[1] == 'K' && head[2] == 3 && head[3] == 4) {
-                        toast("Extraindo o mod...");
+                        toast(msg("Extraindo o mod...", "Extracting the mod...", "Extrayendo el mod..."));
                         dropped = new File(importRoot(), safeName(stem(name), "mod"));
                         extractZip(in, dropped);
                     } else if ((got >= 5 && new String(head, 0, 5, "US-ASCII").equals("PATCH"))
@@ -129,10 +129,18 @@ public class HubActivity extends SDLActivity {
                     SDLActivity.onNativeDropFile(dropped.getAbsolutePath());
                 } catch (Exception e) {
                     Log.e(TAG, "falha ao trazer o arquivo escolhido", e);
-                    toast("Não foi possível ler o arquivo.");
+                    toast(msg("Não foi possível ler o arquivo.", "Could not read the file.", "No se pudo leer el archivo."));
                 }
             }
         }).start();
+    }
+
+    /** Texto no idioma do sistema (o hub usa o mesmo, a menos que o usuário escolha outro). */
+    private static String msg(String pt, String en, String es) {
+        String lang = java.util.Locale.getDefault().getLanguage();
+        if (lang.equals("pt")) return pt;
+        if (lang.equals("es")) return es;
+        return en;
     }
 
     private void toast(final String msg) {

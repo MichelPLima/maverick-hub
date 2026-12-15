@@ -10,6 +10,7 @@
 #include "input/touch.h"
 #include "launcher/rom_verify.h"
 #include "ui/menu.h"
+#include "ui/i18n.h"
 #include "ui/theme.h"
 #include "video/video.h"
 
@@ -71,7 +72,7 @@ static void select_game(Hub *h, int i) {
 }
 
 static void set_status(Hub *h, bool error, const char *msg) {
-  snprintf(h->status, sizeof(h->status), "%s", msg);
+  snprintf(h->status, sizeof(h->status), "%s", tr(msg));
   h->status_error = error;
 }
 
@@ -87,8 +88,8 @@ static bool verify(Hub *h, const HubGame *g, const char *path, bool quiet) {
   if (st == ROM_VERIFY_OK) return true;
   if (!quiet) {
     char msg[256];
-    if (st == ROM_VERIFY_IO_ERROR) snprintf(msg, sizeof(msg), "Não foi possível ler o arquivo.");
-    else snprintf(msg, sizeof(msg), "Essa não é a ROM esperada: %s.", spec.title);
+    if (st == ROM_VERIFY_IO_ERROR) snprintf(msg, sizeof(msg), "%s", tr("Não foi possível ler o arquivo."));
+    else snprintf(msg, sizeof(msg), tr("Essa não é a ROM esperada: %s."), spec.title);
     set_status(h, true, msg);
   }
   return false;
@@ -198,9 +199,9 @@ HubEvent hub_drop_file(Hub *h, const char *path) {
 }
 
 static const char *hint_text(void) {
-  if (touch_used()) return "TOQUE: escolher   DE NOVO: jogar   ENGRENAGEM: opções   VOLTAR: sair";
-  if (hub_input_pad_used()) return "DIRECIONAL: escolher   A: jogar   Y: opções   B: sair";
-  return "SETAS: escolher   ENTER: jogar   TAB: opções   ESC: sair";
+  if (touch_used()) return tr("TOQUE: escolher   DE NOVO: jogar   ENGRENAGEM: opções   VOLTAR: sair");
+  if (hub_input_pad_used()) return tr("DIRECIONAL: escolher   A: jogar   Y: opções   B: sair");
+  return tr("SETAS: escolher   ENTER: jogar   TAB: opções   ESC: sair");
 }
 
 typedef enum { GAME_SOON, GAME_NO_ROM, GAME_READY } GameState;
@@ -284,7 +285,7 @@ static void draw_tile(const HubLayout *L, const HubGame *g, GameState st, bool s
   snprintf(sub, sizeof(sub), "%s  %d", g->platform, g->year);
   draw_centered(cx, y + 49 * u, ts, &theme_dim, sub);
   /* Etiqueta com a luz de estado. */
-  const char *tag = st == GAME_READY ? "JOGAR" : st == GAME_NO_ROM ? "SEM ROM" : "EM BREVE";
+  const char *tag = tr(st == GAME_READY ? "JOGAR" : st == GAME_NO_ROM ? "SEM ROM" : "EM BREVE");
   const TextStyle *ts_tag = st == GAME_READY ? &theme_ok : st == GAME_NO_ROM ? &theme_warn : &theme_dim;
   uint32_t led = st == GAME_READY ? 0x58F070FFu : st == GAME_NO_ROM ? 0xFFA020FFu : 0x3A4256FFu;
   if (sel && st == GAME_READY && (theme_ticks() / 400) % 2) led = 0xD8FFD8FFu;
@@ -305,7 +306,7 @@ static void draw_lcd(const Hub *h, const HubLayout *L, GameState st) {
   float x = L->lcd_x + 10 * u, y = L->lcd_y + 12 * u, w = L->lcd_w - 20 * u;
   float lh = video_font_height(ts) + 2 * u;
   char line[96];
-  snprintf(line, sizeof(line), "JOGO %d/%d", h->selected + 1, h->count);
+  snprintf(line, sizeof(line), tr("JOGO %d/%d"), h->selected + 1, h->count);
   video_draw_text_styled(x, y, ts, &theme_lcd_dim, line);
   y += lh * 1.3f;
   y += theme_text_wrap(x, y, ts, &theme_lcd_text, g->title, w, 2) + 2 * u;
@@ -315,7 +316,7 @@ static void draw_lcd(const Hub *h, const HubLayout *L, GameState st) {
   /* Pontilhado. */
   for (float dx = 0; dx < w; dx += 4 * u) video_fill_rect(x + dx, y, 2 * u, u, 0x3C9A48FFu);
   y += 7 * u;
-  const char *state = st == GAME_READY ? "ROM: OK" : st == GAME_NO_ROM ? "ROM: FALTANDO" : "EM BREVE";
+  const char *state = tr(st == GAME_READY ? "ROM: OK" : st == GAME_NO_ROM ? "ROM: FALTANDO" : "EM BREVE");
   video_draw_text_styled(x, y, ts, st == GAME_NO_ROM ? &k_lcd_alert : &theme_lcd_text, state);
   y += lh * 1.4f;
   const char *msg = h->status;
@@ -325,6 +326,7 @@ static void draw_lcd(const Hub *h, const HubLayout *L, GameState st) {
     else if (st == GAME_READY) msg = touch_used() ? "Toque de novo para jogar." : "Pronto para jogar.";
     else if (touch_used() || hub_input_pad_used()) msg = "Confirme para escolher o arquivo da ROM.";
     else msg = "Arraste o arquivo da ROM para a janela.";
+    msg = tr(msg);
   }
   int max_lines = (int)((L->lcd_y + L->lcd_h - 10 * u - y) / video_font_height(ts));
   float used = theme_text_wrap(x, y, ts, alert ? &k_lcd_alert : &theme_lcd_text, msg, w, max_lines);
@@ -345,8 +347,8 @@ void hub_draw(const Hub *h, const Options *o, int fb_w, int fb_h) {
   tx += video_draw_text_styled(tx, ty, big, &theme_chrome, "MAVERICK");
   tx += video_text_width_styled(big, &theme_chrome, " ") * 1.5f;
   video_draw_text_styled(tx, ty, big, &theme_red, "HUB");
-  video_draw_text_styled(L.ox + 19 * u, L.oy + 44 * u, ts, &theme_dim, "Recompilações estáticas da série X");
-  const char *right = "SELEÇÃO DE JOGO";
+  video_draw_text_styled(L.ox + 19 * u, L.oy + 44 * u, ts, &theme_dim, tr("Recompilações estáticas da série X"));
+  const char *right = tr("SELEÇÃO DE JOGO");
   float rw = video_text_width_styled(ts, &theme_gold, right);
   video_draw_text_styled(L.ox + 462 * u - rw, L.oy + 24 * u, ts, &theme_gold, right);
   theme_bar(0, L.oy + 54 * u, fw, 5 * u, u);

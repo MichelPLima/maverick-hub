@@ -8,8 +8,9 @@
  *   mmx1.msu1.dir = pasta        (padrão <dados do usuário>/msu1/mmx1)
  *   mmx1.msu1.prefix = nome      (padrão mmx1: arquivos mmx1-<n>.pcm)
  *   mmx1.msu1.volume = 0..100    (padrão 80)
- *   mmx1.msu1.track.<XX> = n     (música $XX do jogo -> faixa n; padrão:
- *                                 n = XX em decimal)
+ *   mmx1.msu1.track.<XX> = n     (música $XX do jogo -> faixa n; 0 deixa
+ *                                 no SPC; padrão: n = $XX - $10, de $11 a
+ *                                 $30, como nos pacotes MSU-1 do X1)
  */
 #ifndef MMX1_MSU_H
 #define MMX1_MSU_H

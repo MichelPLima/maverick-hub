@@ -1,0 +1,208 @@
+/* Idiomas: ver i18n.h. Sem ¿ e ¡ nos textos: as fontes não têm. */
+#include "ui/i18n.h"
+
+#include <stdint.h>
+#include <string.h>
+
+#include <SDL.h>
+
+typedef struct TrEntry {
+  const char *pt, *en, *es;
+} TrEntry;
+
+static const TrEntry k_tr[] = {
+    /* rodapés */
+    {"SETAS: escolher e mudar   ENTER: confirmar   ESC: voltar", "ARROWS: select and change   ENTER: confirm   ESC: back",
+     "FLECHAS: elegir y cambiar   ENTER: confirmar   ESC: volver"},
+    {"DIRECIONAL: escolher e mudar   A: confirmar   B: voltar", "D-PAD: select and change   A: confirm   B: back",
+     "CRUCETA: elegir y cambiar   A: confirmar   B: volver"},
+    {"TOQUE: escolher   DE NOVO: mudar   MENU: voltar", "TAP: select   AGAIN: change   MENU: back",
+     "TOCA: elegir   OTRA VEZ: cambiar   MENÚ: volver"},
+    {"TOQUE: escolher   DE NOVO: jogar   ENGRENAGEM: opções   VOLTAR: sair",
+     "TAP: select   AGAIN: play   GEAR: options   BACK: quit",
+     "TOCA: elegir   OTRA VEZ: jugar   ENGRANAJE: opciones   ATRÁS: salir"},
+    {"DIRECIONAL: escolher   A: jogar   Y: opções   B: sair", "D-PAD: select   A: play   Y: options   B: quit",
+     "CRUCETA: elegir   A: jugar   Y: opciones   B: salir"},
+    {"SETAS: escolher   ENTER: jogar   TAB: opções   ESC: sair", "ARROWS: select   ENTER: play   TAB: options   ESC: quit",
+     "FLECHAS: elegir   ENTER: jugar   TAB: opciones   ESC: salir"},
+
+    /* painel de desempenho */
+    {"JOGO   %5.1f Q/S", "GAME   %5.1f F/S", "JUEGO  %5.1f C/S"},
+    {"IMAGEM %5.1f /S", "IMAGE  %5.1f /S", "IMAGEN %5.1f /S"},
+    {"EMUL %4.1f MS (%4.1f)", "EMUL %4.1f MS (%4.1f)", "EMUL %4.1f MS (%4.1f)"},
+    {"TELA %3d HZ  %5.1f", "SCREEN %3d HZ  %5.1f", "PANTALLA %3d HZ  %5.1f"},
+
+    /* hub */
+    {"Configuração do jogo não encontrada.", "Game configuration not found.",
+     "No se encontró la configuración del juego."},
+    {"Não foi possível ler o arquivo.", "Could not read the file.", "No se pudo leer el archivo."},
+    {"Essa não é a ROM esperada: %s.", "This is not the expected ROM: %s.", "Esta no es la ROM esperada: %s."},
+    {"Esse jogo ainda não está disponível.", "This game is not available yet.", "Este juego aún no está disponible."},
+    {"Escolha o arquivo da ROM.", "Choose the ROM file.", "Elige el archivo de la ROM."},
+    {"Arraste o arquivo da ROM para esta janela.", "Drag the ROM file into this window.",
+     "Arrastra el archivo de la ROM a esta ventana."},
+    {"Escolha um jogo disponível antes de arrastar a ROM.", "Pick an available game before dropping the ROM.",
+     "Elige un juego disponible antes de arrastrar la ROM."},
+    {"ROM conferida. Toque no jogo para jogar.", "ROM verified. Tap the game to play.",
+     "ROM verificada. Toca el juego para jugar."},
+    {"ROM conferida. A para jogar.", "ROM verified. Press A to play.", "ROM verificada. A para jugar."},
+    {"ROM conferida. Enter para jogar.", "ROM verified. Press Enter to play.", "ROM verificada. Enter para jugar."},
+    {"JOGAR", "PLAY", "JUGAR"},
+    {"SEM ROM", "NO ROM", "SIN ROM"},
+    {"EM BREVE", "SOON", "PRONTO"},
+    {"JOGO %d/%d", "GAME %d/%d", "JUEGO %d/%d"},
+    {"ROM: FALTANDO", "ROM: MISSING", "ROM: FALTA"},
+    {"Esse jogo ainda não tem módulo no hub.", "This game has no module in the hub yet.",
+     "Este juego aún no tiene módulo en el hub."},
+    {"Toque de novo para jogar.", "Tap again to play.", "Toca de nuevo para jugar."},
+    {"Pronto para jogar.", "Ready to play.", "Listo para jugar."},
+    {"Confirme para escolher o arquivo da ROM.", "Confirm to choose the ROM file.",
+     "Confirma para elegir el archivo de la ROM."},
+    {"Arraste o arquivo da ROM para a janela.", "Drag the ROM file into the window.",
+     "Arrastra el archivo de la ROM a la ventana."},
+    {"Recompilações estáticas da série X", "Static recompilations of the X series",
+     "Recompilaciones estáticas de la serie X"},
+    {"SELEÇÃO DE JOGO", "GAME SELECT", "SELECCIÓN DE JUEGO"},
+
+    /* menu: seções e itens */
+    {"Opções", "Options", "Opciones"},
+    {"Geral", "General", "General"},
+    {"Idioma", "Language", "Idioma"},
+    {"Vídeo", "Video", "Vídeo"},
+    {"Filtro", "Filter", "Filtro"},
+    {"Proporção", "Aspect ratio", "Proporción"},
+    {"Escala inteira", "Integer scale", "Escala entera"},
+    {"Curvatura (CRT)", "Curvature (CRT)", "Curvatura (CRT)"},
+    {"Mostrar desempenho", "Show performance", "Mostrar rendimiento"},
+    {"Tela cheia", "Fullscreen", "Pantalla completa"},
+    {"Jogo", "Game", "Juego"},
+    {"Dificuldade", "Difficulty", "Dificultad"},
+    {"Melhorias", "Enhancements", "Mejoras"},
+    {"Músicas", "Music", "Música"},
+    {"Tradução", "Translation", "Traducción"},
+    {"Instalar mod", "Install mod", "Instalar mod"},
+    {"Abrir pasta de mods", "Open mods folder", "Abrir carpeta de mods"},
+    {"Áudio", "Audio", "Audio"},
+    {"Volume", "Volume", "Volumen"},
+    {"Controle", "Controls", "Control"},
+    {"Controle na tela", "On-screen controls", "Control en pantalla"},
+    {"Continuar", "Resume", "Continuar"},
+    {"Voltar ao hub", "Back to hub", "Volver al hub"},
+    {"Sair do jogo", "Quit game", "Salir del juego"},
+    {"Voltar", "Back", "Volver"},
+
+    /* menu: valores */
+    {"Não", "No", "No"},
+    {"Sim", "Yes", "Sí"},
+    {"Automático", "Automatic", "Automático"},
+    {"Sempre", "Always", "Siempre"},
+    {"Nunca", "Never", "Nunca"},
+    {"Nítido", "Sharp", "Nítido"},
+    {"Pixel quadrado", "Square pixels", "Píxel cuadrado"},
+    {"Esticar", "Stretch", "Estirar"},
+    {"Muito fácil", "Very easy", "Muy fácil"},
+    {"Fácil", "Easy", "Fácil"},
+    {"Difícil", "Hard", "Difícil"},
+    {"Pesadelo Maverick", "Maverick Nightmare", "Pesadilla Maverick"},
+    {"Pasta msu1", "msu1 folder", "Carpeta msu1"},
+    {"Em desenvolvimento: ainda não disponível.", "In development: not available yet.",
+     "En desarrollo: aún no disponible."},
+
+    /* mods */
+    {"Escolha um .zip (pacote MSU-1 ou tradução), .ips ou .bps.",
+     "Choose a .zip (MSU-1 pack or translation), .ips or .bps.",
+     "Elige un .zip (paquete MSU-1 o traducción), .ips o .bps."},
+    {"Arraste a pasta do mod, o .ips ou o .bps para a janela.", "Drag the mod folder, .ips or .bps into the window.",
+     "Arrastra la carpeta del mod, el .ips o el .bps a la ventana."},
+    {"Cada pasta ali dentro é um mod; .ips e .bps soltos também.",
+     "Each folder in there is a mod; loose .ips and .bps files too.",
+     "Cada carpeta ahí dentro es un mod; los .ips y .bps sueltos también."},
+    {"Pacotes MSU-1 instalados: %d.", "MSU-1 packs installed: %d.", "Paquetes MSU-1 instalados: %d."},
+    {"Nenhum pacote MSU-1. Instale pela engrenagem do jogo no hub.",
+     "No MSU-1 pack. Install one from the game's gear in the hub.",
+     "Ningún paquete MSU-1. Instala uno desde el engranaje del juego en el hub."},
+    {"Patch .ips/.bps na ROM. Vale ao abrir o jogo.", ".ips/.bps patch on the ROM. Applies when the game starts.",
+     "Parche .ips/.bps en la ROM. Se aplica al abrir el juego."},
+    {"Nenhuma tradução. Instale pela engrenagem do jogo no hub.",
+     "No translation. Install one from the game's gear in the hub.",
+     "Ninguna traducción. Instala una desde el engranaje del juego en el hub."},
+    {"Escolha o arquivo do mod.", "Choose the mod file.", "Elige el archivo del mod."},
+    {"Não foi possível abrir a pasta.", "Could not open the folder.", "No se pudo abrir la carpeta."},
+    {"Nada de MSU-1 (.pcm) ou patch (.ips/.bps) ali.", "No MSU-1 (.pcm) or patch (.ips/.bps) in there.",
+     "No hay MSU-1 (.pcm) ni parche (.ips/.bps) ahí."},
+    {"Não foi possível copiar o mod.", "Could not copy the mod.", "No se pudo copiar el mod."},
+    {"Mod instalado: %s (%s).", "Mod installed: %s (%s).", "Mod instalado: %s (%s)."},
+    {"1 faixa", "1 track", "1 pista"},
+    {"%d faixas", "%d tracks", "%d pistas"},
+    {"patch", "patch", "parche"},
+    {"Tradução não encontrada: %s.", "Translation not found: %s.", "Traducción no encontrada: %s."},
+    {"patch inválido ou corrompido", "invalid or corrupted patch", "parche inválido o dañado"},
+    {"patch feito para outra versão da ROM", "patch made for another ROM version",
+     "parche hecho para otra versión de la ROM"},
+    {"ROM resultante grande demais", "resulting ROM too large", "ROM resultante demasiado grande"},
+    {"sem memória", "out of memory", "sin memoria"},
+    {"não foi possível ler a ROM", "could not read the ROM", "no se pudo leer la ROM"},
+    {"Não foi possível gravar a ROM com o patch.", "Could not write the patched ROM.",
+     "No se pudo guardar la ROM con el parche."},
+};
+#define TR_N ((int)(sizeof(k_tr) / sizeof(k_tr[0])))
+
+const char *const i18n_values[] = {"auto", "pt", "en", "es", NULL};
+const char *const i18n_labels[] = {"Automático", "Português", "English", "Español", NULL};
+
+static Lang s_lang = LANG_PT;
+
+/* Tabela de espalhamento pelo texto em português, montada na primeira vez. */
+#define SLOTS 512
+static int16_t s_slot[SLOTS]; /* índice + 1; 0 = vazio */
+static int s_ready;
+
+static uint32_t hash(const char *s) {
+  uint32_t h = 2166136261u;
+  for (; *s; s++) h = (h ^ (uint8_t)*s) * 16777619u;
+  return h;
+}
+
+static void build(void) {
+  for (int i = 0; i < TR_N; i++) {
+    uint32_t k = hash(k_tr[i].pt) & (SLOTS - 1);
+    while (s_slot[k]) k = (k + 1) & (SLOTS - 1);
+    s_slot[k] = (int16_t)(i + 1);
+  }
+  s_ready = 1;
+}
+
+const char *tr(const char *pt) {
+  if (!pt || s_lang == LANG_PT || !pt[0]) return pt;
+  if (!s_ready) build();
+  for (uint32_t k = hash(pt) & (SLOTS - 1); s_slot[k]; k = (k + 1) & (SLOTS - 1)) {
+    const TrEntry *e = &k_tr[s_slot[k] - 1];
+    if (strcmp(e->pt, pt) == 0) return s_lang == LANG_EN ? e->en : e->es;
+  }
+  return pt;
+}
+
+Lang i18n_detect(void) {
+  Lang lang = LANG_EN;
+  SDL_Locale *list = SDL_GetPreferredLocales();
+  if (list) {
+    for (SDL_Locale *l = list; l->language; l++) {
+      if (strcmp(l->language, "pt") == 0) lang = LANG_PT;
+      else if (strcmp(l->language, "es") == 0) lang = LANG_ES;
+      else if (strcmp(l->language, "en") == 0) lang = LANG_EN;
+      else continue;
+      break;
+    }
+    SDL_free(list);
+  }
+  return lang;
+}
+
+void i18n_set(const char *value) {
+  if (value && strcmp(value, "pt") == 0) s_lang = LANG_PT;
+  else if (value && strcmp(value, "en") == 0) s_lang = LANG_EN;
+  else if (value && strcmp(value, "es") == 0) s_lang = LANG_ES;
+  else s_lang = i18n_detect();
+}
+
+Lang i18n_lang(void) { return s_lang; }

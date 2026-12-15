@@ -41,7 +41,16 @@ static struct {
 
 static int track_for(int song) { return S.track_of[song & 0xFF]; }
 
-static bool use_pcm(int song) { return S.enabled && msu_pcm_track_exists(track_for(song)); }
+static bool use_pcm(int song) {
+  return S.enabled && track_for(song) > 0 && msu_pcm_track_exists(track_for(song));
+}
+
+/* Numeração dos pacotes MSU-1 do X1: as músicas são os blocos $10 a $30 da
+ * tabela em $898000, e a faixa é a música menos $10 ($11 é a faixa 1, $30 a
+ * 32). Conferido pelo som contra um pacote real em 14 músicas
+ * (docs/context/mmx1-som.md). A $10 (abertura, antes do título) não tem faixa
+ * e fica no SPC. */
+static int default_track(int song) { return song >= 0x11 && song <= 0x30 ? song - 0x10 : 0; }
 
 static bool on_new_song(SnesHookCpu *c, void *user) {
   (void)user;
@@ -83,7 +92,7 @@ void mmx1_msu_init(const Options *o, const char *default_dir) {
   for (int i = 0; i < 256; i++) {
     char key[64];
     snprintf(key, sizeof(key), "mmx1.msu1.track.%02X", i);
-    S.track_of[i] = options_get_int(o, key, i);
+    S.track_of[i] = options_get_int(o, key, default_track(i));
   }
   msu_pcm_set_location(options_get(o, "mmx1.msu1.dir", default_dir), options_get(o, "mmx1.msu1.prefix", "mmx1"));
   msu_pcm_set_volume(options_get_int(o, "mmx1.msu1.volume", 80));
