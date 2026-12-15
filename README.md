@@ -1,58 +1,76 @@
 # Maverick Hub
 
-Maverick Hub é um hub Android de recompilações estáticas da série Mega Man X (X1 a X6), com remaster opcional: widescreen real, 60/120 fps, MSU-1, filtros, HUD redesenhado e save no lugar de senha.
+**Português** · [English](#english)
 
-O jogo não é distribuído. O usuário fornece a própria ROM (X1–X3, SNES) ou a imagem de disco (X4–X6, PS1), e o código é gerado localmente a partir dela.
+Maverick Hub é um hub de recompilações estáticas da série Mega Man X (X1 a X6), pensado para Android (portáteis como o Odin 2) e com build de PC para desenvolvimento. O código original do jogo vira C nativo; o que ainda não foi recompilado roda num emulador de hardware embutido, quadro a quadro, conferido contra a ROM original.
 
-Contexto completo em `docs/context/projeto.md`. Instruções para IA em `docs/ai/instrucoes.md`. Como compilar e rodar: `docs/build.md`.
+Por cima do jogo vem um remaster opcional. Toda melhoria começa desligada, e o jogo original continua acessível:
 
-## Estrutura
+- widescreen real (o cenário e os objetos são preparados além dos 256 pixels da tela original);
+- 120 fps por interpolação, em telas de 120 Hz;
+- música MSU-1 com faixas fornecidas pelo usuário;
+- filtros (nítido, scanlines, CRT);
+- hub com seleção de jogo e opções de cada jogo antes de jogar;
+- controles de toque e de gamepad.
+
+O jogo não é distribuído. O usuário fornece a própria ROM (X1 a X3, SNES) ou imagem de disco (X4 a X6, PS1); o app confere o SHA-256 e gera o código localmente. Nenhuma arte, música ou fonte da Capcom faz parte do repositório.
+
+Situação: o X1 roda no desktop e no Android com as melhorias acima; X2 a X6 aparecem no hub como "em breve". Detalhes em `docs/ai/estado-atual.md`.
+
+Contexto completo em `docs/context/projeto.md`. Instruções para IA em `docs/ai/instrucoes.md`. Como compilar e rodar: `docs/build.md` (desktop) e `docs/android.md`.
+
+## English
+
+Maverick Hub is a hub of static recompilations of the Mega Man X series (X1 to X6), built for Android (handhelds such as the Odin 2), with a PC build for development. The game's original code is turned into native C; anything not yet recompiled runs on a built-in hardware emulator, checked frame by frame against the original ROM.
+
+On top of the game comes an optional remaster. Every enhancement starts off, and the original game is always available:
+
+- true widescreen (scenery and objects are prepared beyond the original 256-pixel screen);
+- 120 fps through interpolation, on 120 Hz displays;
+- MSU-1 music from tracks supplied by the user;
+- filters (sharp, scanlines, CRT);
+- a hub to pick the game and set each game's options before playing;
+- touch and gamepad controls.
+
+The game is not distributed. Users supply their own ROM (X1 to X3, SNES) or disc image (X4 to X6, PS1); the app checks its SHA-256 and generates the code locally. No Capcom art, music or fonts are part of this repository.
+
+Status: X1 runs on desktop and Android with the enhancements above; X2 to X6 show in the hub as "coming soon". Documentation is in Portuguese (`docs/`).
+
+## Estrutura / Layout
 
 ```
 mmx-hub/
-  README.md
-  CLAUDE.md                  ponteiro para docs/ai (lido automaticamente pelo Claude Code)
-  .gitignore
   CMakeLists.txt, CMakePresets.json
   docs/
-    build.md                 como compilar, rodar e gerar o código recompilado
-    context/
-      projeto.md             visão, escopo, arquitetura, licenças, fases
-    ai/
-      instrucoes.md          regras para a IA que trabalha no repositório
-      estado-atual.md        onde paramos (atualizar a cada sessão)
-  third_party/               dependências externas, como submódulos git
-    snesrecomp/              sp00nznet/snesrecomp (MIT), traz o hardware do LakeSnes
-    ares-cx4/                Cx4 do ares (ISC), para X2 e X3
+    build.md                 compilar, rodar, opções e ferramentas de teste
+    android.md               build e testes no Android
+    context/                 visão do projeto, plano da V1, estudos da ROM do X1
+    ai/                      regras e estado atual para a IA que trabalha no repositório
+  third_party/               snesrecomp (MIT, traz o LakeSnes), ares-cx4 (ISC), licenças
   tests/                     testes do core (CTest)
   tools/
     recompiler/              profile -> autogen do snesrecomp -> games/*/gen (Python)
     rom-verify/              conferência de SHA-256 da ROM
+    art/                     arte própria do projeto (ícone do app)
   core/                      tudo que é comum aos jogos (o "hub")
-    launcher/                seleção de jogo, ROMs, opções
-    render/                  widescreen, filtros, overlay de HUD, interpolação 120 fps
-    audio/                   mixer e MSU-1
-    input/                   touch, gamepad, remapeamento
-    save/                    save em arquivo no lugar de senha, save states
+    host/                    janela, GL, ritmo de quadros, integração com Android
+    video/                   filtros, fontes, camadas de cima
+    audio/                   saída de áudio, reamostragem e MSU-1
+    input/                   teclado, gamepad e toque
+    options/                 arquivo de opções
+    ui/                      hub, menu de opções, tema visual, painel de desempenho
+    launcher/                conferência de ROM
+    fiber/                   fibers para o escalonador de tarefas do jogo
   backends/
-    snes/                    runtime SNES (PPU, SPC700, DMA, Cx4)
-    psx/                     runtime PS1 (fase 2)
+    snes/                    quadro do SNES, ganchos de PC, fork do PPU do LakeSnes (widescreen, 120 fps)
   games/
     mmx1/
       config/                hash da ROM (rom.toml), regras da recompilação (recomp.toml)
-      src/                   executável do jogo
+      src/                   executável do jogo, widescreen e MSU-1 do X1
       scripts/               entradas de controle reproduzíveis para testes
-      hooks/                 widescreen, HUD, save, atalhos
       gen/                   C gerado a partir da ROM (nunca versionado)
-    mmx2/
-    mmx3/
-    mmx4/
-    mmx5/
-    mmx6/
   platform/
-    desktop/                 build de PC para desenvolver e depurar
     android/                 projeto Gradle + SDL2
-  roms/                      ROMs locais do desenvolvedor (nunca versionado)
-  deps/                      SDL2 e outros binários baixados (nunca versionado)
+  roms/                      ROMs locais (nunca versionado)
   scratch/                   saídas temporárias de testes (nunca versionado)
 ```
