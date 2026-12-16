@@ -69,7 +69,7 @@ Filtros: pixel perfect, CRT, scanlines.
 HUD redesenhado em alta resolução: tentado e retirado em 15/12/2026 (sem o rosto do X, as versões ficaram genéricas; ver docs/context/mmx1-hud.md).
 Roda de armas e uso de sub-tank por atalho, sem pausar.
 Save em arquivo no lugar das senhas do X1–X3, mais save states.
-Rastreador de upgrades por fase.
+Rastreador de upgrades por fase: feito no X1 em 16/12/2026, dentro do widescreen (os itens que faltam na fase aparecem na margem; docs/context/mmx1-widescreen.md, "Itens da fase").
 Remoção do limite de sprites por linha (fim do flicker).
 Remoção opcional do slowdown do X2 e do X3.
 Controles touch personalizáveis.
@@ -78,7 +78,7 @@ Controles touch personalizáveis.
 
 A V1 é o X1 completo dentro do hub, no Android, com estas melhorias prontas: widescreen, 120 fps, MSU-1 e filtros (a HUD redesenhada saiu em 15/12/2026, por decisão do usuário). Todas continuam opcionais e começam desligadas, como manda a regra das melhorias. Sem elas, o projeto seria só mais um recomp. As fases 1 a 4 abaixo formam a V1. A ordem de trabalho pode intercalar as fases: as melhorias não dependem de cobertura completa de código nativo, porque a execução é híbrida.
 
-Fica fora da V1: save em arquivo no lugar das senhas, roda de armas por atalho, rastreador de upgrades, remoção do flicker e controles touch personalizáveis (um layout touch fixo basta). Esses itens entram depois.
+Fica fora da V1: save em arquivo no lugar das senhas, roda de armas por atalho, remoção do flicker e controles touch personalizáveis (um layout touch fixo basta). Esses itens entram depois.
 
 ## Fases
 

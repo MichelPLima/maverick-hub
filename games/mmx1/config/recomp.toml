@@ -33,6 +33,8 @@ exit = ["8080F8"]
 [recomp.exclude]
 # Ganchos das melhorias (backends/snes/snes_hooks): o PC precisa passar pela
 # CPU emulada, então a rotina que contém o gancho não pode virar código gerado.
+"80852C" = "salvamento: desvio do boot para a seleção de fases em $808542 (games/mmx1/src/mmx1_save.c)"
+"80932B" = "salvamento: pula a tela da senha em $809341 (mmx1_save.c)"
 "8087B0" = "ganchos do MSU-1 em $8087C5 e $8087D1 (games/mmx1/src/mmx1_msu.c)"
 "80B5D0" = "widescreen: preenche as margens ao ligar, gancho em $80B5ED (mmx1_wide.c)"
 "80B5DE" = "widescreen: o mesmo para o BG2 (corpo comum com $80B5D0)"
@@ -45,6 +47,7 @@ exit = ["8080F8"]
 "82806E" = "widescreen: objeto na tela? (folga 64), gancho em $82807A (mmx1_wide.c)"
 "82808F" = "widescreen: objeto na tela? (folga 96), gancho em $82809B (mmx1_wide.c)"
 "8280B4" = "widescreen: objeto na tela? (folga 32), gancho em $8280C0 (mmx1_wide.c)"
+"83FDD3" = "widescreen: disparo dos eventos de carga de gráficos, gancho em $83FDE1 (mmx1_wide.c)"
 "838948" = "widescreen: objeto na tela? (folga 128), gancho em $838954 (mmx1_wide.c)"
 "83963A" = "widescreen: objeto na tela? (folga 32), gancho em $839646 (mmx1_wide.c)"
 "849E15" = "dificuldade: dano nos inimigos, gancho em $849E73 (mmx1_diff.c)"

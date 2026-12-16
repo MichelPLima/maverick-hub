@@ -89,6 +89,39 @@ O trabalho da V1 até o segundo retorno do Odin está commitado (e3c8afd e os do
   - **Widescreen, tarja**: a margem além dos limites da câmera da sala ($1E56/$1E58) fica preta (`mmx1.widescreen.bars`, ligada por padrão com o widescreen). Detalhes em docs/context/mmx1-widescreen.md.
   - **Depuração** no mmx1: `--perf` (tempo médio por quadro), `--shot`, `--window-shot`, `--interp-shot`, MMX_SOUND_TRACE, MMX_VOICE_TRACE, MMX_SOUND_INJECT, MMX_RAM_DUMP, MMX_RAM_POKE, MMX_PPU_INFO, MMX_HUB_TEST e MMX_MENU_TEST (ver docs/build.md).
 
+- **Trava na cena do Vile (16/12/2026, corrigida)**: o maverick-hub.cfg do Odin (lido por adb) tinha Muito fácil, widescreen e 120 fps; o MSU-1 estava desligado de fato (`mmx1.mods.music = off`, sem faixas). Causa: a escala de dano da dificuldade. O Vile na armadura (objeto id 50) tem 127 de vida e a luta é de roteiro; com os inimigos 3x e o X atirando, a vida dele zera, a armadura é tratada como destruída e a cena para (X paralisado, Vile de pé). Achado também: no Difícil e no Pesadelo o X morre na luta (no original a vida para em 1) e a fase de introdução não termina. Correção em mmx1_diff.c: enquanto houver objeto id 50 vivo, o dano fica o original nos dois sentidos (docs/context/mmx1-dificuldade.md). Conferido no desktop do estado 19900 nos cinco níveis, parado e atirando, e no Odin com o APK novo (instalado em 16/12, 09:52), atirando pelo controle embutido. O Normal ficou idêntico. Widescreen e MSU-1 não têm relação: a cena terminou com eles ligados.
+  - Para testes no Odin: `sendevent /dev/input/event7` (o controle embutido, "Xbox Wireless Controller"; 304 = A, 305 = B, 307 = X, 308 = Y) aperta botões que o jogo vê. O `input gamepad keyevent` chega ao SDL como teclado ("Unknown keycode 96") e o jogo não vê. Save states do desktop carregam no Android (`--load-state` pelo `--es args`).
+  - **Trajeto da fase de introdução inteira** (games/mmx1/scripts/pads/intro_full.pad): do boot à fase do Launch Octopus, passando pela cena do Vile e do Zero, sem save state. Rodar com `MMX_RAM_HOLD=0BCF:10 MMX_RAM_HOLD_UNTIL=18900` (vida infinita até o Vile; `MMX_RAM_HOLD_UNTIL` é novo). Marcos no cabeçalho do arquivo. Feito pela busca de scratch/vile/r2 (route3.py: trechos de 240 quadros, táticas de 720 quando o X fica preso, retrocesso quando tudo cai), conferido byte a byte em $0000-$1FFF contra os 41 save states do caminho.
+  - Trajetos feitos encadeando save states: depois de `--load-state N`, o primeiro quadro rodado é o N+1. Uma tecla marcada no próprio quadro N nunca valeu na busca, mas vale quando o trajeto roda do boot; ao juntar os trechos, as teclas que começam na borda passam a começar em N+1. Era isso (e as teclas da primeira abelha, que não tinham sido gravadas) que fazia o route.pad antigo se perder depois do quadro 4820.
+  - Fase de introdução, para quem for roteirizar: três abelhas travam a câmera (ficar parado e atirar para a direita); no fim da pista um transporte solta motos sem parar e a câmera só solta depois de atirar nelas virado para a esquerda; o Vile chega no quadro ~19900 do trajeto (música $23, luta $24, Zero $25).
+
+- **Widescreen, retorno do Odin (16/12/2026)**:
+  - Voadores do começo da introdução com gráficos trocados: os inimigos surgiam S px antes do evento que carrega os gráficos deles e ficavam com base de tiles 0. O disparo dos eventos de carga ($83FDD3, gancho em $83FDE1) agora vem S px antes também. Ver "Gráficos dos inimigos" em docs/context/mmx1-widescreen.md.
+  - Tela de pausa com a margem direita verde: com $1F24 diferente de zero as duas margens ficam pretas.
+  - $83FDD3 entrou em `[recomp.exclude]`; o gen foi refeito (414 rotinas). Intro com `--recomp on --fibers on --compare 5`: 0 divergências em 9000 quadros, 16 de lag. ctest 5/5. APK instalado no Odin.
+  - Depuração: `MMX_PPU_DUMP=arquivo` (com `MMX_PPU_INFO=quadro`) grava VRAM, CGRAM e OAM crus.
+
+- **Itens da fase no widescreen (16/12/2026, pedido do usuário)**: na margem direita, espelhando a barra de vida, um emblema para cada item que falta na fase (coração, sub-tanque, peça da armadura), no estilo do emblema do X da HUD (arte própria, cores de 5 bits da HUD, desenhada na imagem larga). Jogando e na pausa vale a fase atual ($1F7A); na seleção de fases, a do cursor. Some na luta com chefe e quando nada falta. Opção `mmx1.widescreen.items` (padrão on, só com widescreen), no menu Melhorias > Itens da fase, nos três idiomas. Código em games/mmx1/src/mmx1_items.c; gancho novo `snes_frame_set_overlay` no backend (também nos quadros de 120 fps, com o brilho da PPU). A tabela fase → bits saiu das listas de objetos de cada fase e do código da ROM (docs/context/mmx1-widescreen.md, "Itens da fase"). Conferido no desktop nas fases 2, 4, 5, 7 e 8, na seleção (cursor nos chefes, no centro), na pausa, com a barra do chefe, com tudo pego, no quadro de 120 fps e ligando e desligando pelo `--option-at`. ctest 5/5. O emulador não muda (só a imagem de saída).
+
+- **Retorno do Odin, fase do Armored Armadillo (16/12/2026)**: cinco problemas relatados; os quatro primeiros corrigidos no desktop, o quinto com uma melhoria nova.
+  - Carrinho com espinhos não matava inimigos: era a dificuldade (Muito fácil). O dano 3x do carrinho dava a volta na conta de 8 bits e o inimigo ficava vivo. O dano novo agora para na vida do inimigo (mmx1_diff.c; docs/context/mmx1-dificuldade.md).
+  - Porta da sala do chefe "bugada" ao passar: o evento de gráficos adiantado S px pelo widescreen carregava o chefe por cima da porta. Com a câmera travada o evento não é mais adiantado (mmx1_wide.c). As "duas portas" na margem são do mapa (cada porta tem 32 px; o 4:3 mostra metade).
+  - Margem preta na sala do chefe: o mapa acaba ali. O fork do PPU agora preenche, plano por plano, as colunas vazias da margem com o espelho do cenário ao lado (`ppu_wide_set_fill`), só em sala travada (janela da câmera de até 64 px ou barra de vida de chefe, $1F0E).
+  - As três correções (porta, lado direito, tela da arma) valem para todas as fases e foram conferidas nas salas de chefe das oito (tabela em docs/context/mmx1-widescreen.md, "Salas de chefe nas oito fases"): Launch Octopus precisou do preenchimento por plano (a água do BG2 continuava); Flame Mammoth e Storm Eagle têm salas que rolam e ficavam com tarja preta, resolvido pela regra da barra de chefe. Boomer Kuwanger não alcançado (fase vertical, câmera já travada na horizontal).
+  - Tela da arma nova quebrada no widescreen: $00D3 = $0A com $00D4 >= 4 conta como fora da fase (margens pretas, sem itens).
+  - Lentidão no carrinho: o widescreen aumenta (11 para 47 quadros perdidos no primeiro passeio, mais objetos vivos). Melhoria nova **Sem lentidão** (`mmx1.overclock`, padrão off, menu Melhorias, três idiomas): overclock 3x da CPU emulada em backends/snes/snes_overclock.c, com o laço de espera do X1 em tempo normal. 47 para 0 quadros perdidos; custo de 2 a 6% na emulação no PC (docs/context/mmx1-lentidao.md).
+  - Save states novos em scratch/states (fora do git): armadillo_start_3699 (fase 3 antes do READY), armadillo_cp1 e armadillo_cp2 (checkpoints 1 e 2: `$1F81` posto antes de uma morte forçada pelo y do X) e armadillo_dead_6800 (chefe vencido).
+  - Arte do jogo nos emblemas dos itens: pesquisado, não feito. Os gráficos estão em pacotes comprimidos da ROM (formato e pacotes candidatos em docs/context/mmx1-widescreen.md, "Itens da fase"); falta a montagem e a paleta, que exigem ver o item de verdade numa fase.
+  - Conferido: ctest 5/5; intro com `--recomp on --fibers on --compare 5` até o 3000, 0 divergências (melhorias desligadas); a introdução com widescreen dá os mesmos gráficos de inimigos de antes.
+
+- **Salvamento automático e save state (16/12/2026, pedido do usuário)**: decidido com ele que o salvamento guarda só o progresso da senha e carregar volta à seleção de fases; carregar fica no menu de pausa; save state com um lugar só.
+  - `mmx1.autosave` (padrão off, menu Melhorias, três idiomas), em games/mmx1/src/mmx1_save.c: grava corações, sub-tanques, armadura, chefes vencidos e introdução quando mudam durante o jogo ($00D1 = 2), em `mmx1-progresso.txt` na pasta de dados; se o novo não tem tudo o que o arquivo tinha (jogo novo), o anterior vira .bak.
+  - "Carregar jogo salvo" (menu de pausa): reinicia o console e, por ganchos que só agem com o carregamento armado, encurta a abertura e segue o caminho da senha aceita, escrevendo o progresso como o decodificador da senha ($80F234). Seleção de fases em uns 130 quadros. Detalhes em docs/context/mmx1-salvamento.md.
+  - "Salvar estado" e "Carregar estado" (menu, F5 e F8): `mmx1-estado.sav` mais um byte do MSU-1. Só com `--recomp off` e sem `--compare`.
+  - Disquete no canto superior direito ao gravar (core/ui/save_icon.c, arte própria, desenhado por cima da imagem do jogo).
+  - Variáveis de teste: `MMX_SAVE_PATH`, `MMX_STATE_DIR`, `MMX_SAVE_LOAD`, `MMX_STATE_AT`, `MMX_MENU_TEST=N` (docs/build.md).
+  - Conferido: carregar do boot e no meio da fase (widescreen e sem lentidão ligados), RAM igual à da senha; gravar ao mudar o progresso (por `MMX_RAM_POKE`); .bak; estado salvo e carregado no meio da apresentação do chefe; disquete na janela; menu em pt, en e es. ctest 5/5; intro com `--recomp on --fibers on --compare 5` até o 3000, 0 divergências.
+
 ## Resultado atual
 
 - 15/12/2026, terceiro retorno: o gen foi refeito com as rotinas dos ganchos novos fora (415 rotinas). Com `--recomp on --fibers on --compare 5`: intro 0 divergências (9000 quadros, depois dos mods também), menus 0 (do estado 1700), fases 1, 3 e 6 0. ctest 5/5.
@@ -139,21 +172,15 @@ Resultado anterior (14/12/2026):
 - O pad_intro.sh (variável SNESRECOMP_PAD_SCRIPT) continua cortado em 256 passos pelo snesrecomp; use games/mmx1/scripts/pads/intro.pad com `--pad`.
 - As 31 rotinas MULTI-MX não são geradas. Como o gancho com fibers só intercepta quando o M/X de entrada bate, daria para gerar cada uma para a largura mais comum.
 - 53 rotinas da lista não são geradas pelo autogen (largura dupla, construções recusadas); ver a saída do build_gen.
-- **Trava no fim da fase de introdução (relato do Odin, 15/12/2026)**: na cena do Vile, o jogo fica parado com Zero, X e Vile em pé, e nada acontece. Ainda não reproduzido. Não se sabe quais opções estavam ligadas no Odin (o aparelho não estava conectado para ler o maverick-hub.cfg). Suspeitos:
-  - widescreen: ganchos de "objeto na tela?" e de surgimento (mmx1_wide.c);
-  - dificuldade: dano do X (mmx1_diff.c), já que a luta com o Vile depende da vida do X;
-  - MSU-1: o gancho pula o envio da música ao SPC e a cena pode esperar algo do som (mmx1_msu.c).
-  Com Normal, widescreen desligado e sem MSU-1, os ganchos não mudam nada.
-- **Trajeto da fase de introdução até o Vile** (em andamento, fora do git em scratch/vile/):
-  - route.pad: do boot ao quadro 13920 (os trechos da busca depois disso não foram gravados nele);
-  - route.py: busca gulosa de trechos de 240 quadros (corrida, pulo, dash, pulo na parede), escolhe por x − y/2; YMAX é o y máximo antes de contar como queda; sheet.py junta capturas;
-  - save states sNNNN.sav no caminho; o mais adiantado é s18000.sav (x ≈ 7478, onde a busca parou; pode ser a chegada ao Vile, mas a música não trocou e a tela não foi vista).
-  - Testes com vida infinita (`MMX_RAM_HOLD=0BCF:10`). Posição do X: $0BAD (x) e $0BB0 (y); vida em $0BCF.
-  - O que se aprendeu: há três abelhas, cada uma trava a câmera até ser destruída. Funciona andar até ela aparecer, recuar 160 quadros, virar para a direita e atirar sem parar. Quando ela cai, a pista desaba e o X desce para um piso mais baixo (y ≈ 575); dali sobe com pulo na parede (direita segurada e B a cada 20 a 32 quadros). Morte por queda devolve o X ao checkpoint (x volta a valores baixos).
+- intro_full.pad foi feito e conferido só com as melhorias desligadas. Com widescreen ou outra dificuldade o jogo muda (objetos vivos na margem, inimigos morrendo antes) e o trajeto pode se perder.
 - Os trajetos das fases dos chefes cobrem só o começo de cada uma (cerca de 4.000 quadros correndo para a direita); nenhum chega ao chefe.
-- Widescreen: três nascimentos de objetos (criados por outros objetos) ainda acontecem na margem. Sala de chefe não vista com widescreen. Com ele ligado o jogo muda (objetos ficam vivos na margem) e os trajetos gravados deixam de valer.
+- Widescreen: três nascimentos de objetos (criados por outros objetos) ainda acontecem na margem. Os eventos de carga de gráficos disparam S px antes; um inimigo do trecho anterior ainda na margem esquerda pode aparecer com os gráficos novos (não visto). Sala de chefe não vista com widescreen. Com ele ligado o jogo muda (objetos ficam vivos na margem) e os trajetos gravados deixam de valer.
 - 120 fps: não foi visto numa tela de 120 Hz (a tela de teste é de 59 Hz). Os sprites são casados pela entrada do OAM; um objeto que troca de entrada entre dois quadros acompanha só a rolagem.
 - HUD nas bordas com widescreen: a barra do chefe não foi vista numa luta de verdade.
+- Sem lentidão (overclock): o último passeio de carrinho do Armored Armadillo não foi medido (sem trajeto até lá com widescreen). Com ele ligado, os trajetos gravados deixam de valer (as telas carregam mais cedo).
+- Preenchimento do fim do mapa (widescreen): visto nas salas de chefe das oito fases (Kuwanger só pela regra); fases do Sigma não vistas.
+- Salvamento automático: nenhuma coleta de item de verdade foi vista gravando (os trajetos não pegam itens; o teste mudou a RAM). MSU-1 depois de carregar o estado não testado com pacote. Sem F5/F8 no Android (só o menu).
+- Itens da fase: não visto no Odin nem numa fase jogada até pegar um item (os testes apagam os bits com `MMX_RAM_POKE`). Na saída da seleção de fases os emblemas somem no primeiro quadro do escurecimento, sem fade (o cursor deixa de existir). O Hadouken (cápsula da fase 3) não entra.
 - Mods: testados com patches e faixas sintéticos; falta um pacote MSU-1 completo e uma tradução publicada. A instalação de um .zip pelo seletor foi conferida no Odin (extraiu, moveu e já escolheu o pacote). Zip só no Android.
 - MSU-1: a numeração foi conferida com um pacote real em 14 das 33 músicas. Chefes, vinhetas (fase concluída, arma nova), fases da Sigma e final não foram vistos; seguem a mesma regra, mas sem conferência. A $10 (abertura) fica no SPC: nenhuma faixa bateu com clareza. Não foi ouvido no Odin.
 - Android: no Odin 2 Portal o jogo roda (fibers AArch64, 120 fps medido pelo painel). Som e controle embutido funcionam pelo relato do usuário. Os 120 fps corrigidos ainda não foram vistos pelo usuário; o widescreen mostrou um defeito pequeno de tiles na margem da mina (quadro 4900 do stage3.pad). Os botões de toque cobrem um pouco da imagem do jogo (L, R, MENU, Select e Start são translúcidos). Sem "Voltar ao hub", "Sair do jogo" fecha o app.
@@ -167,11 +194,12 @@ As cinco decisões técnicas de 14/12/2026 estão na seção "Decisões técnica
 
 ## Próximo passo
 
-0. Trava na cena do Vile (ver "Quebrado ou em aberto"):
-   - ver a tela no scratch/vile/s18000.sav e terminar o trajeto até a cena, tirando o `MMX_RAM_HOLD` antes da luta com o Vile;
-   - salvar um estado logo antes da cena e rodá-la até o fim com tudo desligado e depois ligando uma melhoria por vez (widescreen, cada dificuldade, MSU-1 com o pacote real);
-   - perguntar ao usuário as opções que estavam ligadas, ou ler o maverick-hub.cfg do Odin por adb;
-   - gravar o trajeto completo em games/mmx1/scripts/pads/ (por exemplo intro_full.pad).
+0. Salvamento automático e save state: feitos no desktop (ver Feito). Gerar o APK, instalar no Odin com o aval do usuário e ele conferir pegando um item de verdade (disquete e "Carregar jogo salvo").
+   Retorno do Odin da fase do Armored Armadillo: correções feitas no desktop (ver Feito), APK gerado; falta instalar no Odin (com o aval do usuário) e ele conferir, com "Sem lentidão" ligado, o último passeio de carrinho, que não foi medido aqui. Depois, seguir jogando até o fim.
+   Arte do jogo nos emblemas: o único caminho dentro das regras é ler da ROM do usuário ao abrir o jogo (nada no repositório). Procurado na internet em 16/12: só sprites extraídos (Spriters Resource, arte da Capcom) e corações genéricos CC0; nenhuma arte de fã com licença. O usuário preferiu gastar o tempo no salvamento: fica para depois.
+   Itens da fase no widescreen: APK instalado no Odin em 16/12, 12:32; o usuário gostou dos ícones e pediu a arte do jogo.
+   Trava na cena do Vile: corrigida (ver Feito). Falta o usuário jogar a fase de introdução de novo no Odin com o APK novo.
+   - Rodar o intro_full.pad com `--recomp on --fibers on --compare 5`: os quadros 9000 a 25600 (resto da fase, Vile, Zero, fim de fase e começo da fase do Launch Octopus) nunca passaram pelo comparador.
 
 1. Rumo a um pré-release v0.9 beta público (decidido em 15/12/2026; a v1.0 fica para quando a recompilação estiver ligada por padrão e o jogo tiver sido zerado nela):
    - feito: licença MIT, "Voltar ao hub", hub em três idiomas;

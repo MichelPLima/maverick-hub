@@ -89,6 +89,7 @@ if(MMX_BUILD_GAMES)
     core/input/input.c
     core/ui/theme.c
     core/ui/perf_hud.c
+    core/ui/save_icon.c
     core/ui/menu.c
     core/ui/hub.c
     core/ui/i18n.c)
@@ -103,7 +104,8 @@ if(MMX_BUILD_GAMES)
     backends/snes/pad_script.c
     backends/snes/snes_call.c
     backends/snes/snes_frame.c
-    backends/snes/snes_hooks.c)
+    backends/snes/snes_hooks.c
+    backends/snes/snes_overclock.c)
   target_include_directories(mmx_snes PUBLIC backends/snes)
   # stb_image_write.h (a implementação é compilada pelo snesrecomp).
   target_include_directories(mmx_snes PRIVATE third_party/snesrecomp/ext)
@@ -111,7 +113,8 @@ if(MMX_BUILD_GAMES)
   target_compile_options(mmx_snes PRIVATE ${MMX_WARNINGS})
 
   set(MMX1_SOURCES games/mmx1/src/main.c games/mmx1/src/mmx1_msu.c
-    games/mmx1/src/mmx1_wide.c games/mmx1/src/mmx1_diff.c)
+    games/mmx1/src/mmx1_wide.c games/mmx1/src/mmx1_diff.c games/mmx1/src/mmx1_items.c
+    games/mmx1/src/mmx1_save.c)
   if(ANDROID)
     # O SDLActivity carrega libmain.so e chama SDL_main.
     add_library(mmx1 SHARED ${MMX1_SOURCES})

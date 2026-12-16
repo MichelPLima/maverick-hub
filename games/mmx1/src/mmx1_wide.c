@@ -23,6 +23,11 @@
 #define RAM_MODE 0x00D1      /* 0 título e menus, 2 da seleção de fases em diante, 128 demonstração */
 #define LOCK_WINDOW 64       /* limites até 64 px um do outro: trava de cena */
 #define RAM_SUBMODE 0x00D2   /* com $D1 = 2: 0 seleção, 2 apresentação do chefe, 4 jogando */
+#define RAM_STAGE_STATE 0x00D3 /* com $D2 = 4: 0 e 2 READY, 4 jogando, 6 morte, 8 chefe vencido, $0A saída */
+#define RAM_STAGE_STEP 0x00D4  /* com $D3 = $0A: 2 teletransporte, 4 escurecimento e tela da arma nova */
+#define STAGE_EXIT 0x0A
+#define RAM_BOSS_BAR 0x1F0E  /* objeto do chefe cuja barra de vida está na tela; 0 sem barra */
+#define RAM_MENU 0x1F24      /* não zero: tela de pausa (armas) por cima da fase; o jogo para os objetos ($80910D) */
 #define HOOK_STREAM_CHECK 0x80B5ED  /* BEQ depois de ver se a câmera cruzou uma coluna */
 #define STREAM_CONTINUE 0x80B5F2    /* segue para as linhas */
 #define ROW_ENTRY 0x80B668         /* carrega uma linha de 288 px a partir de x = $00 */
@@ -33,6 +38,8 @@
 #define HOOK_SPAWN_ROW_X 0x80DCC1  /* STA $00 (A = câmera - 32): início da linha nova */
 #define HOOK_SPAWN_ROW_N 0x80DCC6  /* STA $06 (A = 10 colunas) */
 /* Peça de sprite: x + 16 < $10F (A = x + 16, x relativo à tela). */
+#define HOOK_GFX_EVENT 0x83FDE1    /* CMP $00,x: o X passou do evento de carga de gráficos? (A = posição do X) */
+#define GFX_EVENT_AXIS_X 5         /* X = 5: compara o x ($0BAD com +$05 do evento); 8 seria o y */
 #define HOOK_SPRITE_X 0x80D7AB     /* CMP #$010F */
 #define SPRITE_X_YES 0x80D7B0
 #define SEC_RTS 0x808B15           /* SEC; RTS: devolve "fora da tela" */
@@ -187,6 +194,22 @@ static bool on_spawn_right(SnesHookCpu *c, void *u) { (void)u; return add_to_a(c
 static bool on_spawn_row_x(SnesHookCpu *c, void *u) { (void)u; return add_to_a(c, -s_spawn); }
 static bool on_spawn_row_n(SnesHookCpu *c, void *u) { (void)u; return add_to_a(c, 2 * s_spawn / 32); }
 
+/* Eventos de carga de gráficos (fila do tipo 2, id 21 a 23, $83FD7B):
+ * disparam quando o X cruza o x do evento, e os inimigos dali em diante
+ * recebem a base de tiles ao nascer. Como os inimigos surgem S px antes, o
+ * disparo vem S px antes também (S somado à posição do X, nos dois estados
+ * do evento: um limiar só, sem disparar de novo no sentido contrário); senão
+ * o inimigo nasce sem os gráficos e fica com os tiles de outro (os voadores do
+ * começo da fase de introdução). Com a câmera travada (corredor e sala de
+ * chefe) nada surge antes e não há o que adiantar: ali o adiantamento
+ * carregava os gráficos do chefe por cima dos da porta enquanto ela fechava. */
+static bool on_gfx_event(SnesHookCpu *c, void *u) {
+  (void)u;
+  if (s_extra <= 0 || snes_hook_x(c) != GFX_EVENT_AXIS_X) return false;
+  if ((int)ram16(RAM_CAM_MAX_X) - (int)ram16(RAM_CAM_MIN_X) <= LOCK_WINDOW) return false;
+  return add_to_a(c, s_spawn);
+}
+
 static bool on_sprite_x(SnesHookCpu *c, void *u) {
   (void)u;
   if (s_extra <= 0) return false;
@@ -217,6 +240,7 @@ void mmx1_wide_init(void) {
   snes_hooks_add(HOOK_SPAWN_RIGHT, on_spawn_right, NULL);
   snes_hooks_add(HOOK_SPAWN_ROW_X, on_spawn_row_x, NULL);
   snes_hooks_add(HOOK_SPAWN_ROW_N, on_spawn_row_n, NULL);
+  snes_hooks_add(HOOK_GFX_EVENT, on_gfx_event, NULL);
   for (size_t i = 0; i < sizeof(k_onscreen) / sizeof(k_onscreen[0]); i++)
     snes_hooks_add(k_onscreen[i].cmp, on_onscreen, (void *)&k_onscreen[i]);
 }
@@ -278,8 +302,32 @@ static void move_range(uint16_t *oam, uint8_t *high, uint8_t *keep, int first, i
   }
 }
 
+/* Jogando de fato: fora disso (título, telas de texto, menus, senha,
+ * seleção, apresentação do chefe, tela de pausa, tela da arma nova no fim da
+ * fase) as telas são de 256 pixels. */
+static bool playing(const uint8_t *ram) {
+  if (ram[RAM_MODE] == 2 && ram[RAM_SUBMODE] >= 4 && ram[RAM_STAGE_STATE] == STAGE_EXIT && ram[RAM_STAGE_STEP] >= 4)
+    return false;
+  return ((ram[RAM_MODE] == 2 && ram[RAM_SUBMODE] >= 4) || ram[RAM_MODE] == 128) && !ram[RAM_MENU];
+}
+
+/* Câmera presa num ponto ou numa janela estreita (trava de cena, como a da
+ * abelha na introdução, e quase todas as salas de chefe) ou barra de vida do
+ * chefe na tela (a sala do Flame Mammoth tem 368 px: a câmera rola 112).
+ * Nessas o mapa continua dos lados em vez da tarja. */
+static bool locked_room(const uint8_t *ram) {
+  return (int)ram16(RAM_CAM_MAX_X) - (int)ram16(RAM_CAM_MIN_X) <= LOCK_WINDOW ||
+         ram[RAM_BOSS_BAR] || ram[RAM_BOSS_BAR + 1];
+}
+
 static void hud_before_render(void *user) {
   (void)user;
+  /* Onde o mapa acaba dentro da margem (sala do chefe), o cenário vizinho
+   * continua em espelho em vez do preto. Só nas salas travadas: numa fase
+   * que rola, uma coluna de buraco pode não ter tile no mapa da frente, e lá
+   * a tarja já cobre o que passa dos limites. */
+  const uint8_t *ram = snes_frame_wram();
+  ppu_wide_set_fill(playing(ram) && locked_room(ram));
   s_moved.count = 0;
   uint8_t keep[16] = {0};
   int e = ppu_wide_get_extra();
@@ -316,11 +364,10 @@ void mmx1_wide_bars(int *left, int *right) {
   int e = (w - 256) / 2; /* largura do quadro desenhado, não a do próximo */
   if (e <= 0) return;
   /* Fora da fase (título, telas de texto, menus, senha, seleção, apresentação
-   * do chefe) as telas são de 256 pixels: o resto do tilemap só repete ou tem
-   * lixo. Margens pretas, como no original. */
+   * do chefe, tela de pausa) as telas são de 256 pixels: o resto do tilemap só
+   * repete ou tem lixo. Margens pretas, como no original. */
   const uint8_t *ram = snes_frame_wram();
-  bool playing = (ram[RAM_MODE] == 2 && ram[RAM_SUBMODE] >= 4) || ram[RAM_MODE] == 128;
-  if (!playing) {
+  if (!playing(ram)) {
     *left = *right = e;
     return;
   }
@@ -339,12 +386,12 @@ void mmx1_wide_bars(int *left, int *right) {
   /* No jogo a câmera fica sempre entre os limites ($80E0DE). Fora deles
    * (transições, telas sem fase) os limites não valem para a tela. */
   if (cam < min || cam > max) return;
-  /* Câmera presa num ponto ou numa janela estreita: trava de cena, como a da
-   * abelha na introdução (os limites se fecham sobre a câmera, ficam iguais e,
-   * depois que ela morre, andam com a câmera numa janela de 4 px) e as salas
-   * de chefe. O mapa continua dos lados; só o que fica antes do começo do mapa
-   * (x < 0) é preto. */
-  if (max - min <= LOCK_WINDOW) {
+  /* Sala travada (locked_room): trava de cena, como a da abelha na introdução
+   * (os limites se fecham sobre a câmera, ficam iguais e, depois que ela
+   * morre, andam com a câmera numa janela de 4 px), e as salas de chefe. O
+   * mapa continua dos lados; só o que fica antes do começo do mapa (x < 0) é
+   * preto. */
+  if (locked_room(ram)) {
     *left = cam - e < 0 ? (e - cam > e ? e : e - cam) : 0;
     return;
   }

@@ -100,6 +100,9 @@ extern Snes *snesrecomp_get_snes(void);
 #include "mods/patch.h"
 #include "util/fs.h"
 #include "mmx1_msu.h"
+#include "mmx1_items.h"
+#include "mmx1_save.h"
+#include "snes_overclock.h"
 #include "mmx1_wide.h"
 #include "mmx1_diff.h"
 #include "snes_hooks.h"
@@ -112,6 +115,7 @@ extern Snes *snesrecomp_get_snes(void);
 #include "ui/i18n.h"
 #include "ui/menu.h"
 #include "ui/perf_hud.h"
+#include "ui/save_icon.h"
 #include "video/video.h"
 
 /* Texto do games/mmx1/config/rom.toml, embutido pelo CMake (k_mmx1_rom_toml). */
@@ -507,7 +511,17 @@ static void parse_env_capture(void) {
 
 /* Menu de opções (Esc/F1). As melhorias que ainda não existem aparecem
  * desabilitadas, com aviso. */
-enum { ACTION_RESUME = 1, ACTION_QUIT, ACTION_INSTALL_MOD, ACTION_INSTALL_MOD_FOLDER, ACTION_OPEN_MODS, ACTION_HUB };
+enum {
+  ACTION_RESUME = 1,
+  ACTION_QUIT,
+  ACTION_INSTALL_MOD,
+  ACTION_INSTALL_MOD_FOLDER,
+  ACTION_OPEN_MODS,
+  ACTION_HUB,
+  ACTION_SAVE_STATE,
+  ACTION_LOAD_STATE,
+  ACTION_LOAD_SAVE,
+};
 static const char *const k_off_on[] = {"off", "on", NULL};
 static const char *const k_no_yes[] = {"Não", "Sim", NULL};
 static const char *const k_touch_values[] = {"auto", "on", "off", NULL};
@@ -693,7 +707,13 @@ static const MenuItem k_menu_items[] = {
     {MENU_ITEM_CHOICE, "Dificuldade", "mmx1.difficulty", mmx1_diff_values, mmx1_diff_labels, MMX1_DIFF_DEFAULT, 0, NULL},
     {MENU_ITEM_HEADER, "Melhorias", NULL, NULL, NULL, 0, 0, NULL},
     {MENU_ITEM_CHOICE, "Widescreen", "mmx1.widescreen", k_off_on, k_no_yes, 0, 0, NULL},
+    {MENU_ITEM_CHOICE, "Itens da fase", "mmx1.widescreen.items", k_off_on, k_no_yes, 1, 0, NULL,
+     "Com widescreen: na margem, o que falta pegar na fase."},
     {MENU_ITEM_CHOICE, "120 fps", "video.interpolation", k_off_on, k_no_yes, 0, 0, NULL},
+    {MENU_ITEM_CHOICE, "Sem lentidão", "mmx1.overclock", k_off_on, k_no_yes, 0, 0, NULL,
+     "CPU do console mais rápida: acaba a lentidão das cenas cheias."},
+    {MENU_ITEM_CHOICE, "Salvamento automático", "mmx1.autosave", k_off_on, k_no_yes, 0, 0, NULL,
+     "Grava o progresso ao pegar um item e ao vencer um chefe."},
     {MENU_ITEM_HEADER, "Mods", NULL, NULL, NULL, 0, 0, NULL},
     {MENU_ITEM_CHOICE, "Músicas", "mmx1.mods.music", g_music_values, g_music_labels, 0, 0, NULL, g_music_help},
     {MENU_ITEM_CHOICE, "Tradução", "mmx1.mods.patch", g_patch_values, g_patch_labels, 0, 0, NULL, g_patch_help},
@@ -703,6 +723,12 @@ static const MenuItem k_menu_items[] = {
     {MENU_ITEM_CHOICE, "Controle na tela", "input.touch", k_touch_values, k_touch_labels, 0, 0, NULL},
     {MENU_ITEM_HEADER, "", NULL, NULL, NULL, 0, 0, NULL},
     {MENU_ITEM_ACTION, "Continuar", NULL, NULL, NULL, 0, ACTION_RESUME, NULL},
+    {MENU_ITEM_ACTION, "Salvar estado", NULL, NULL, NULL, 0, ACTION_SAVE_STATE, NULL,
+     "Guarda o momento exato do jogo (F5 no teclado)."},
+    {MENU_ITEM_ACTION, "Carregar estado", NULL, NULL, NULL, 0, ACTION_LOAD_STATE, NULL,
+     "Volta ao momento guardado (F8 no teclado)."},
+    {MENU_ITEM_ACTION, "Carregar jogo salvo", NULL, NULL, NULL, 0, ACTION_LOAD_SAVE, NULL,
+     "Volta à seleção de fases com o progresso salvo."},
     {MENU_ITEM_ACTION, "Sair do jogo", NULL, NULL, NULL, 0, ACTION_QUIT, NULL},
 };
 
@@ -716,6 +742,20 @@ typedef struct Frontend {
   bool menu_open;
   Menu menu;
 } Frontend;
+
+/* Sem lentidão: overclock da CPU emulada (backends/snes/snes_overclock). O
+ * laço de espera do X1 ($8080A1: LDA $0B9D; BEQ, até o NMI) anda no tempo
+ * normal. MMX_OVERCLOCK=N troca o fator (testes). */
+#define MMX1_OVERCLOCK_FACTOR 3
+#define MMX1_IDLE_FIRST 0x8080A1
+#define MMX1_IDLE_LAST 0x8080A6
+static void apply_overclock(const Options *eff) {
+  int factor = options_get_bool(eff, "mmx1.overclock", false) ? MMX1_OVERCLOCK_FACTOR : 1;
+  const char *env = getenv("MMX_OVERCLOCK");
+  if (env && factor > 1) factor = atoi(env);
+  snes_overclock_set_idle(MMX1_IDLE_FIRST, MMX1_IDLE_LAST);
+  snes_overclock_set(factor);
+}
 
 /* Aplica uma opção mudada no menu. */
 static void apply_option(Frontend *fe, const char *key) {
@@ -731,6 +771,9 @@ static void apply_option(Frontend *fe, const char *key) {
     options_title(g_options_game);
   }
   if (strcmp(key, "mmx1.difficulty") == 0) mmx1_diff_set(options_get(fe->eff, key, "normal"));
+  if (strcmp(key, "mmx1.widescreen.items") == 0) mmx1_items_set_enabled(options_get_bool(fe->eff, key, true));
+  if (strcmp(key, "mmx1.overclock") == 0) apply_overclock(fe->eff);
+  if (strcmp(key, "mmx1.autosave") == 0) mmx1_save_set_auto(options_get_bool(fe->eff, key, false));
   if (strcmp(key, "video.interpolation") == 0) {
     g_interp = options_get_bool(fe->eff, key, false);
     snes_frame_set_interp(g_interp);
@@ -759,6 +802,46 @@ static void cycle_choice(Frontend *fe, const char *key, const char *const *names
   set_option(fe, key, names[(cur + 1) % count]);
   apply_video_options(fe->eff);
   fprintf(stderr, "mmx1: %s = %s\n", key, options_get(fe->eff, key, ""));
+}
+
+/* Save state (um lugar só) na pasta de dados do usuário. Ao lado, um byte
+ * com o estado do MSU-1 (mmx1_msu_spc_stale), que não está na máquina. */
+static char g_state_dir[1100]; /* pasta do save state; vazio = desligado */
+static bool state_paths(char *sav, char *msu, size_t n) {
+  if (!g_state_dir[0]) return false;
+  snprintf(sav, n, "%smmx1-estado.sav", g_state_dir);
+  snprintf(msu, n, "%smmx1-estado.msu", g_state_dir);
+  return true;
+}
+
+static bool save_state_slot(void) {
+  char sav[1200], msu[1200];
+  if (!state_paths(sav, msu, sizeof(sav)) || !snesrecomp_save_state(sav)) return false;
+  uint8_t stale = mmx1_msu_spc_stale() ? 1 : 0;
+  fs_write_all(msu, &stale, 1);
+  save_icon_show();
+  return true;
+}
+
+static bool load_state_slot(void) {
+  char sav[1200], msu[1200];
+  if (!state_paths(sav, msu, sizeof(sav)) || !fs_exists(sav) || !snesrecomp_load_state(sav)) return false;
+  size_t size = 0;
+  uint8_t *stale = fs_read_all(msu, &size, 16);
+  mmx1_msu_after_load(stale && size >= 1 && stale[0]);
+  free(stale);
+  g_held_valid = false;
+  return true;
+}
+
+/* Carregar jogo salvo: reinicia o console com o carregamento armado
+ * (mmx1_save): ele vai direto para a seleção de fases com o progresso. */
+static bool load_saved_game(void) {
+  if (!mmx1_save_load()) return false;
+  snesrecomp_reset();
+  mmx1_msu_after_load(false);
+  g_held_valid = false;
+  return true;
 }
 
 static void take_screenshot(Frontend *fe) {
@@ -817,13 +900,27 @@ static void ppu_info(long frame) {
             l->tilemapWider ? "64" : "32", l->tilemapHigher ? "x64" : "x32", l->tileAdr, l->hScroll, l->vScroll,
             ppu->layer[i].mainScreenEnabled, ppu->layer[i].subScreenEnabled);
   }
+  fprintf(stderr, "ppu: sprites $%04X/$%04X tamanho %d\n", ppu->objTileAdr1, ppu->objTileAdr2, ppu->objSize);
+  /* MMX_PPU_DUMP=arquivo: VRAM (64 KiB), CGRAM (512), OAM (512) e OAM alto (32), crus. */
+  const char *path = getenv("MMX_PPU_DUMP");
+  FILE *f = path ? fopen(path, "wb") : NULL;
+  if (f) {
+    fwrite(ppu->vram, 2, 0x8000, f);
+    fwrite(ppu->cgram, 2, 0x100, f);
+    fwrite(ppu->oam, 2, 0x100, f);
+    fwrite(ppu->highOam, 1, 0x20, f);
+    fclose(f);
+  }
 }
 
 /* MMX_RAM_POKE="quadro:endereço:valor,...": escreve um byte na WRAM depois
  * do quadro (endereço em hexa, 0-1FFFF; valor em hexa). Depuração. */
 /* MMX_RAM_HOLD="endereço:valor,...": escreve o byte depois de todo quadro
- * (testes: vida cheia para o trajeto ir mais longe). Depuração. */
-static void hold_ram(void) {
+ * (testes: vida cheia para o trajeto ir mais longe). MMX_RAM_HOLD_UNTIL=N
+ * para de escrever depois do quadro N. Depuração. */
+static void hold_ram(long frame) {
+  const char *until = getenv("MMX_RAM_HOLD_UNTIL");
+  if (until && frame > atol(until)) return;
   const char *spec = getenv("MMX_RAM_HOLD");
   while (spec && *spec) {
     unsigned addr, value;
@@ -1016,9 +1113,12 @@ static int hub_menu_items(void) {
  * rotinas e as fibers ficam presas a esta ROM (e uma tradução escolhida
  * depois pediria tudo interpretado). */
 static MenuItem k_game_menu_items[MENU_ITEM_COUNT + 1];
+static bool g_states_ok; /* save state e salvamento: só com o jogo interpretado (--recomp off) e sem --compare */
 static int game_menu_items(bool with_hub) {
   int n = 0;
   for (int i = 0; i < MENU_ITEM_COUNT; i++) {
+    int a = k_menu_items[i].kind == MENU_ITEM_ACTION ? k_menu_items[i].action : 0;
+    if (!g_states_ok && (a == ACTION_SAVE_STATE || a == ACTION_LOAD_STATE || a == ACTION_LOAD_SAVE)) continue;
     if (with_hub && k_menu_items[i].kind == MENU_ITEM_ACTION && k_menu_items[i].action == ACTION_QUIT) {
       MenuItem hub = {MENU_ITEM_ACTION, "Voltar ao hub", NULL, NULL, NULL, 0, ACTION_HUB, NULL, NULL};
       k_game_menu_items[n++] = hub;
@@ -1451,6 +1551,7 @@ back_to_hub:
     }
     atexit(report_at_exit);
   }
+  g_states_ok = g_recomp_mode == RECOMP_OFF && !g_compare;
   fe.menu.count = game_menu_items(from_hub && !headless && g_recomp_mode == RECOMP_OFF && !g_compare);
 
   /* Melhorias com ganchos de PC: depois da recompilação e das fibers. */
@@ -1462,6 +1563,7 @@ back_to_hub:
   perf_hud_set_display_hz(host_display_hz());
   mmx1_wide_reset();
   mmx1_wide_init();
+  mmx1_items_init();
   mmx1_diff_init();
   mmx1_diff_set(options_get(fe.eff, "mmx1.difficulty", "normal"));
   g_widescreen = options_get_bool(fe.eff, "mmx1.widescreen", false);
@@ -1469,12 +1571,34 @@ back_to_hub:
   snes_frame_set_interp(g_interp || g_interp_shot_n > 0);
   g_wide_fixed = options_get_int(fe.eff, "mmx1.widescreen.extra", -1);
   mmx1_wide_set_bars(options_get_bool(fe.eff, "mmx1.widescreen.bars", true));
+  mmx1_items_set_enabled(options_get_bool(fe.eff, "mmx1.widescreen.items", true));
+  if (!g_compare) apply_overclock(fe.eff);
+  {
+    char save_path[1200];
+    snprintf(save_path, sizeof(save_path), "%smmx1-progresso.txt", host_pref_path());
+    snprintf(g_state_dir, sizeof(g_state_dir), "%s", host_pref_path());
+    /* Testes: MMX_SAVE_PATH e MMX_STATE_DIR (terminada em barra) trocam os
+     * lugares; headless, só com elas, para não mexer nos do usuário. */
+    if (headless || getenv("MMX_SAVE_PATH"))
+      snprintf(save_path, sizeof(save_path), "%s", getenv("MMX_SAVE_PATH") ? getenv("MMX_SAVE_PATH") : "");
+    if (headless || getenv("MMX_STATE_DIR"))
+      snprintf(g_state_dir, sizeof(g_state_dir), "%s", getenv("MMX_STATE_DIR") ? getenv("MMX_STATE_DIR") : "");
+    mmx1_save_init(save_path);
+    mmx1_save_set_auto(g_states_ok && options_get_bool(fe.eff, "mmx1.autosave", false));
+    /* Testes: MMX_SAVE_LOAD=1 carrega o salvamento de MMX_SAVE_PATH no boot. */
+    if (headless && getenv("MMX_SAVE_LOAD")) mmx1_save_load();
+  }
   {
     const char *hud = options_get(fe.eff, "mmx1.widescreen.hud", "edge");
     mmx1_wide_set_hud_edge(strcmp(hud, "center") != 0);
   }
   snes_hooks_install();
 
+  /* Testes: MMX_MENU_TEST=N põe o cursor no item N (negativo: a partir do fim). */
+  if (menu_test && atoi(getenv("MMX_MENU_TEST"))) {
+    int c = atoi(getenv("MMX_MENU_TEST"));
+    fe.menu.cursor = c < 0 ? fe.menu.count + c : c;
+  }
   if (g_compare && !started) {
     SnesCompareConfig cmp;
     memset(&cmp, 0, sizeof(cmp));
@@ -1533,6 +1657,19 @@ back_to_hub:
         } else if (r.event == MENU_EVENT_ACTION && r.action == ACTION_HUB) {
           running = false;
           to_hub = true;
+        } else if (r.event == MENU_EVENT_ACTION &&
+                   (r.action == ACTION_SAVE_STATE || r.action == ACTION_LOAD_STATE || r.action == ACTION_LOAD_SAVE)) {
+          bool ok = r.action == ACTION_SAVE_STATE   ? save_state_slot()
+                    : r.action == ACTION_LOAD_STATE ? load_state_slot()
+                                                    : load_saved_game();
+          if (ok) {
+            fe.menu_open = false;
+          } else {
+            fe.menu.notice_error = true;
+            fe.menu.notice = tr(r.action == ACTION_SAVE_STATE   ? "Não deu para salvar o estado."
+                                : r.action == ACTION_LOAD_STATE ? "Nenhum estado salvo."
+                                                                : "Nenhum jogo salvo.");
+          }
         }
         continue;
       }
@@ -1541,6 +1678,7 @@ back_to_hub:
       case INPUT_ACTION_PAUSE:
         if (!headless) {
           fe.menu_open = true;
+          fe.menu.notice = NULL;
           menu_reset(&fe.menu);
         }
         break;
@@ -1550,6 +1688,12 @@ back_to_hub:
         set_option(&fe, "video.fullscreen", host_is_fullscreen() ? "on" : "off");
         break;
       case INPUT_ACTION_SCREENSHOT: take_screenshot(&fe); break;
+      case INPUT_ACTION_SAVE_STATE:
+        if (g_states_ok) save_state_slot();
+        break;
+      case INPUT_ACTION_LOAD_STATE:
+        if (g_states_ok) load_state_slot();
+        break;
       case INPUT_ACTION_NEXT_FILTER:
         cycle_choice(&fe, "video.filter", video_filter_names, VIDEO_FILTER_COUNT, VIDEO_FILTER_NEAREST);
         break;
@@ -1611,11 +1755,26 @@ back_to_hub:
     frame++;
     frames_run++;
     mmx1_msu_after_frame();
+    if (g_states_ok && mmx1_save_after_frame()) save_icon_show();
+    /* Testes: MMX_STATE_AT="s:N,l:M,g:K" salva o estado depois do quadro N,
+     * carrega depois do M (como F5 e F8) e carrega o jogo salvo depois do K. */
+    if (g_states_ok && getenv("MMX_STATE_AT")) {
+      const char *at = getenv("MMX_STATE_AT");
+      while (at && *at) {
+        char op = at[0];
+        long f = strtol(at + 2, NULL, 10);
+        if (f == frame && op == 's') fprintf(stderr, "teste: quadro %ld: salvar estado %s\n", frame, save_state_slot() ? "ok" : "falhou");
+        if (f == frame && op == 'l') fprintf(stderr, "teste: quadro %ld: carregar estado %s\n", frame, load_state_slot() ? "ok" : "falhou");
+        if (f == frame && op == 'g') fprintf(stderr, "teste: quadro %ld: carregar jogo salvo %s\n", frame, load_saved_game() ? "ok" : "falhou");
+        at = strchr(at, ',');
+        if (at) at++;
+      }
+    }
     if (sound_trace) trace_sound_queue(frame);
     if (voice_trace) trace_voices(frame);
     if (sound_inject) inject_sound(frame);
     if (ram_poke) poke_ram(frame);
-    if (ram_hold) hold_ram();
+    if (ram_hold) hold_ram(frame);
     if (obj_trace) trace_objects(frame);
     ppu_info(frame);
     dump_ram(frame);
@@ -1690,6 +1849,7 @@ back_to_hub:
         host_drawable_size(&fw, &fh);
         video_begin(fw, fh);
         if (menu_test) menu_draw(&fe.menu, fe.eff, fw, fh);
+        save_icon_draw();
         touch_draw(fw, fh);
         perf_hud_draw(fw, fh);
         video_end();

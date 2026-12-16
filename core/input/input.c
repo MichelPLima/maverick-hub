@@ -100,6 +100,8 @@ InputAction hub_input_handle_event(const void *sdl_event) {
     if (sc == SDL_SCANCODE_F12) return e->key.repeat ? INPUT_ACTION_NONE : INPUT_ACTION_SCREENSHOT;
     if (sc == SDL_SCANCODE_F2) return e->key.repeat ? INPUT_ACTION_NONE : INPUT_ACTION_NEXT_FILTER;
     if (sc == SDL_SCANCODE_F3) return e->key.repeat ? INPUT_ACTION_NONE : INPUT_ACTION_NEXT_ASPECT;
+    if (sc == SDL_SCANCODE_F5) return e->key.repeat ? INPUT_ACTION_NONE : INPUT_ACTION_SAVE_STATE;
+    if (sc == SDL_SCANCODE_F8) return e->key.repeat ? INPUT_ACTION_NONE : INPUT_ACTION_LOAD_STATE;
     if (sc == SDL_SCANCODE_TAB) return e->key.repeat ? INPUT_ACTION_NONE : INPUT_ACTION_OPTIONS;
     if (sc == SDL_SCANCODE_UP) return INPUT_ACTION_UP;
     if (sc == SDL_SCANCODE_DOWN) return INPUT_ACTION_DOWN;

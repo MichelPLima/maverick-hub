@@ -37,6 +37,18 @@ void snes_frame_set_buttons(uint16_t held) {
 static uint32_t s_interp[PPU_WIDE_MAX_WIDTH * 239];
 static int s_interp_w, s_interp_h;
 static int s_mask_left, s_mask_right; /* tarja das margens (snes_frame_mask_wide) */
+static SnesImageOverlay s_overlay;
+static void *s_overlay_user;
+static int s_brightness; /* brilho mestre no fim do último quadro (0 com forced blank) */
+
+static void run_overlay(uint32_t *image, int w, int h) {
+  if (s_overlay && w > 256) s_overlay(image, w, h, s_brightness, s_overlay_user);
+}
+
+void snes_frame_set_overlay(SnesImageOverlay fn, void *user) {
+  s_overlay = fn;
+  s_overlay_user = user;
+}
 
 /* Imagem da PPU (ou da cópia do quadro intermediário) em RGBA. */
 static void extract_ppu(const Ppu *ppu, uint32_t *image, int *out_w, int *out_h) {
@@ -76,6 +88,7 @@ const uint32_t *snes_frame_interp(float t, int *w, int *h) {
   extract_ppu(copy, s_interp, &s_interp_w, &s_interp_h);
   if (s_interp_w > 256 && (s_mask_left || s_mask_right))
     ppu_wide_apply_mask(s_interp, s_interp_w, s_mask_left, s_mask_right);
+  run_overlay(s_interp, s_interp_w, s_interp_h);
   *w = s_interp_w;
   *h = s_interp_h;
   return s_interp;
@@ -128,6 +141,9 @@ void snes_frame_run(void) {
   if (!snes) return;
   if (s_before_render || s_after_render) run_frame(snes);
   else snes_runFrame(snes);
+  /* O laço para no começo do vblank, antes do NMI: é o brilho das últimas
+   * linhas desenhadas. */
+  s_brightness = snes->ppu->forcedBlank ? 0 : snes->ppu->brightness;
   extract_image(snes);
   extract_audio(snes);
 }
@@ -146,6 +162,7 @@ void snes_frame_mask_wide(int left, int right) {
   s_mask_left = left > 0 ? left : 0;
   s_mask_right = right > 0 ? right : 0;
   if (s_w > 256 && (s_mask_left || s_mask_right)) ppu_wide_apply_mask(s_image, s_w, s_mask_left, s_mask_right);
+  run_overlay(s_image, s_w, s_h);
 }
 
 uint8_t *snes_frame_wram(void) {

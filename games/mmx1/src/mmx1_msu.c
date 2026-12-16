@@ -123,3 +123,20 @@ void mmx1_msu_after_frame(void) {
       msu_pcm_stop();
   }
 }
+
+bool mmx1_msu_spc_stale(void) { return S.spc_stale; }
+
+void mmx1_msu_after_load(bool spc_stale) {
+  S.queue_last = -1;
+  msu_pcm_stop();
+  S.spc_stale = spc_stale;
+  /* Gravado com a música no MSU-1: o SPC está calado, então a faixa volta
+   * (do começo). Sem a faixa agora, fica em silêncio até a próxima música,
+   * quando on_restart ou on_new_song mandam o bloco ao SPC. Gravado com a
+   * música no SPC, ela continua lá. */
+  if (spc_stale) {
+    const uint8_t *ram = snes_frame_wram();
+    int song = ram ? ram[RAM_SONG] : 0;
+    if (use_pcm(song)) msu_pcm_play(track_for(song));
+  }
+}

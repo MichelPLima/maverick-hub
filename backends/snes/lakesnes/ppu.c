@@ -11,6 +11,9 @@
  *     512-E..511 (x negativo) a esquerda, sem os limites de 32 sprites e 34
  *     tiles por linha (o centro continua com os limites do original);
  *   - as janelas valem como na coluna 0 ou 255 mais próxima.
+ *   - com ppu_wide_set_fill(true), as colunas da margem em que um plano de
+ *     fundo não tem tile (o mapa acabou: sala de chefe) são desenhadas, nesse
+ *     plano, com o espelho do cenário ao lado (sprites ficam onde estão).
  * Com E = 0 (padrão), o comportamento é o do original.
  *
  * Segunda mudança (120 fps): com ppu_interp_set_enabled(true), os
@@ -43,6 +46,11 @@ static uint8_t wideObjPriority[PPU_WIDE_MAX_WIDTH];
 static uint8_t wideKeepSprites[16];
 static uint8_t wideObjKeep[PPU_WIDE_MAX_WIDTH];
 static uint8_t wideKeep[239 * PPU_WIDE_MAX_WIDTH]; // pixel da imagem larga é de um sprite marcado
+// preenchimento do vazio: margens além destas colunas (da tela) repetem em espelho o cenário vizinho
+#define WIDE_FILL_PERIOD 16
+static bool wideFillOn = false;
+static int wideFillLeft[4]; // por plano de fundo: x < left lê o espelho de left..left+15
+static int wideFillRight[4]; // x >= right lê o espelho de right-16..right-1
 // de onde ppu_getPixel tira os sprites: buffers do original ou os largos
 static const uint8_t* curObjPixel;
 static const uint8_t* curObjPriority;
@@ -52,6 +60,15 @@ void ppu_wide_set_extra(int extra) {
   if(extra < 0) extra = 0;
   if(extra > PPU_WIDE_MAX_EXTRA) extra = PPU_WIDE_MAX_EXTRA;
   wideExtra = extra;
+}
+
+void ppu_wide_set_fill(bool on) {
+  wideFillOn = on;
+}
+
+void ppu_wide_fill_edges(int layer, int* left, int* right) {
+  *left = layer >= 0 && layer < 4 ? wideFillLeft[layer] : -PPU_WIDE_MAX_EXTRA - 1;
+  *right = layer >= 0 && layer < 4 ? wideFillRight[layer] : 256 + PPU_WIDE_MAX_EXTRA;
 }
 
 int ppu_wide_get_extra(void) {
@@ -368,6 +385,80 @@ void ppu_handleFrameStart(Ppu* ppu) {
   }
 }
 
+// O tile do plano de fundo na posição (x, y) do mapa (já com a rolagem).
+static uint16_t ppu_wideTileAt(Ppu* ppu, int layer, int x, int y) {
+  int tileBits = ppu->bgLayer[layer].bigTiles ? 4 : 3;
+  int tileHighBit = ppu->bgLayer[layer].bigTiles ? 0x200 : 0x100;
+  uint16_t adr = ppu->bgLayer[layer].tilemapAdr + (((y >> tileBits) & 0x1f) << 5 | ((x >> tileBits) & 0x1f));
+  if((x & tileHighBit) && ppu->bgLayer[layer].tilemapWider) adr += 0x400;
+  if((y & tileHighBit) && ppu->bgLayer[layer].tilemapHigher) adr += ppu->bgLayer[layer].tilemapWider ? 0x800 : 0x400;
+  return ppu->vram[adr & 0x7fff];
+}
+
+// A coluna x da tela está vazia nesse plano de fundo (tile 0 em todas as
+// linhas visíveis)?
+static bool ppu_wideColumnVoid(Ppu* ppu, int layer, int x) {
+  int lx = (x + ppu->bgLayer[layer].hScroll) & 0x3ff;
+  int step = ppu->bgLayer[layer].bigTiles ? 16 : 8;
+  int top = ppu->bgLayer[layer].vScroll;
+  for(int y = 0; y < 224 + step; y += step) {
+    if(ppu_wideTileAt(ppu, layer, lx, (top + (y < 224 ? y : 223)) & 0x3ff) != 0) return false;
+  }
+  return true;
+}
+
+// No começo do quadro: onde começa o vazio de cada plano de fundo, de cada
+// lado da margem. Cada plano é espelhado por conta própria: numa sala de
+// chefe o mapa da frente acaba e o fundo pode continuar (fase do Launch
+// Octopus).
+static void ppu_wideFindFill(Ppu* ppu) {
+  int e = wideLineExtra;
+  for(int layer = 0; layer < 4; layer++) {
+    wideFillLeft[layer] = -PPU_WIDE_MAX_EXTRA - 1;
+    wideFillRight[layer] = 256 + PPU_WIDE_MAX_EXTRA;
+  }
+  if(!wideFillOn || e <= 0 || ppu->forcedBlank || ppu->mode >= 5) return;
+  int actMode = ppu->mode == 1 && ppu->bg3priority ? 8 : ppu->mode;
+  for(int i = 0; i < layerCountPerMode[actMode]; i++) {
+    int layer = layersPerMode[actMode][i];
+    if(layer >= 4 || !ppu->layer[layer].mainScreenEnabled) continue;
+    if(wideFillRight[layer] == 256 + PPU_WIDE_MAX_EXTRA) {
+      for(int x = 256; x < 256 + e; x += 8) {
+        if(ppu_wideColumnVoid(ppu, layer, x) && ppu_wideColumnVoid(ppu, layer, x + 7)) {
+          int r = x;
+          while(r > 256 && ppu_wideColumnVoid(ppu, layer, r - 1)) r--;
+          wideFillRight[layer] = r;
+          break;
+        }
+      }
+    }
+    if(wideFillLeft[layer] == -PPU_WIDE_MAX_EXTRA - 1) {
+      for(int x = -8; x >= -e; x -= 8) {
+        if(ppu_wideColumnVoid(ppu, layer, x) && ppu_wideColumnVoid(ppu, layer, x + 7)) {
+          int l = x + 8;
+          while(l < 0 && ppu_wideColumnVoid(ppu, layer, l)) l++;
+          wideFillLeft[layer] = l;
+          break;
+        }
+      }
+    }
+  }
+}
+
+// x da tela de onde o plano de fundo é lido (o espelho, no vazio).
+static int ppu_wideFillX(int layer, int x) {
+  int right = wideFillRight[layer], left = wideFillLeft[layer];
+  if(x >= right) {
+    int m = (x - right) % (2 * WIDE_FILL_PERIOD);
+    return m < WIDE_FILL_PERIOD ? right - 1 - m : right - 2 * WIDE_FILL_PERIOD + m;
+  }
+  if(x < left) {
+    int m = (left - 1 - x) % (2 * WIDE_FILL_PERIOD);
+    return m < WIDE_FILL_PERIOD ? left + m : left + 2 * WIDE_FILL_PERIOD - 1 - m;
+  }
+  return x;
+}
+
 void ppu_runLine(Ppu* ppu, int line) {
   // called for lines 1-224/239
   if(line == 1) {
@@ -386,6 +477,7 @@ void ppu_runLine(Ppu* ppu, int line) {
 }
 
 static void ppu_renderLine(Ppu* ppu, int line) {
+  if(line == 1) ppu_wideFindFill(ppu);
   // evaluate sprites
   memset(ppu->objPixelBuffer, 0, sizeof(ppu->objPixelBuffer));
   if(!ppu->forcedBlank) ppu_evaluateSprites(ppu, line - 1);
@@ -519,7 +611,7 @@ static int ppu_getPixel(Ppu* ppu, int x, int y, bool sub, int* r, int* g, int* b
     if(layerActive) {
       if(curLayer < 4) {
         // bg layer
-        int lx = x;
+        int lx = (x < 0 || x >= 256) ? ppu_wideFillX(curLayer, x) : x;
         int ly = y;
         if(ppu->bgLayer[curLayer].mosaicEnabled && ppu->mosaicSize > 1) {
           lx -= ((lx % ppu->mosaicSize) + ppu->mosaicSize) % ppu->mosaicSize;

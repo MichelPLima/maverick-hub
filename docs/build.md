@@ -48,7 +48,7 @@ build\windows-msvc\Release\mmx1.exe "roms\Mega Man X (USA) (Rev 1).sfc"
 
 Antes de iniciar, o executável confere a ROM contra `games/mmx1/config/rom.toml`. Sem o caminho da ROM (e sem `--headless`), abre o hub: a ROM pode ser arrastada para a janela e fica guardada nas opções.
 
-A janela, o vídeo, o áudio e a entrada são do core do hub (core/host, core/video, core/audio, core/input); o snesrecomp roda sempre headless por baixo. No hub, Tab (Y no controle, ou a engrenagem de cada jogo no toque) abre as opções do jogo antes de jogar. No jogo: Esc ou F1 abre o menu de opções (pausa), F2 troca o filtro, F3 a proporção, F11 tela cheia, F12 grava uma captura na pasta de dados do usuário.
+A janela, o vídeo, o áudio e a entrada são do core do hub (core/host, core/video, core/audio, core/input); o snesrecomp roda sempre headless por baixo. No hub, Tab (Y no controle, ou a engrenagem de cada jogo no toque) abre as opções do jogo antes de jogar. No jogo: Esc ou F1 abre o menu de opções (pausa), F2 troca o filtro, F3 a proporção, F11 tela cheia, F12 grava uma captura na pasta de dados do usuário, F5 salva o estado e F8 carrega (um lugar só, também no menu: Salvar estado, Carregar estado).
 
 ### Opções (maverick-hub.cfg)
 
@@ -70,7 +70,10 @@ O arquivo fica na pasta de dados do usuário (`%APPDATA%\maverick-hub\maverick-h
 | `mmx1.widescreen.extra` | (pela janela) | pixels a mais de cada lado, até 96; sem janela, 64 |
 | `mmx1.widescreen.bars` | on, off | tarja preta na margem além dos limites da câmera da sala |
 | `mmx1.widescreen.hud` | edge, center | barras da HUD original nas bordas da tela larga (como na 4:3) ou onde o jogo põe |
+| `mmx1.widescreen.items` | on, off | itens da fase que faltam pegar (coração, sub-tanque, armadura) na margem direita; menu Melhorias > Itens da fase |
 | `ui.language` | auto, pt, en, es | idioma do hub e dos menus (auto: o do sistema; fora dos três, inglês) |
+| `mmx1.overclock` | on, off | sem lentidão: CPU emulada 3x mais rápida em relação à PPU (ver `docs/context/mmx1-lentidao.md`); menu Melhorias > Sem lentidão |
+| `mmx1.autosave` | off, on | salvamento automático do progresso (o que a senha guarda) ao pegar um item e ao vencer um chefe, com um disquete no canto da tela; o menu "Carregar jogo salvo" volta à seleção de fases com ele (ver `docs/context/mmx1-salvamento.md`); menu Melhorias > Salvamento automático |
 | `mmx1.difficulty` | very_easy, easy, normal, hard, nightmare | dificuldade (ver `docs/context/mmx1-dificuldade.md`) |
 | `mmx1.mods.music` | off, msu1, `<id do mod>` | pacote MSU-1 (Mods > Músicas; ver `docs/context/mods.md`) |
 | `mmx1.mods.patch` | off, `<id do mod>` | tradução ou hack .ips/.bps (Mods > Tradução), aplicada ao abrir o jogo |
@@ -111,11 +114,13 @@ Variáveis de depuração do mmx1:
 - `MMX_SOUND_INJECT="quadro:cmd:param,..."`: põe comandos na fila de som.
 - `MMX_RAM_DUMP="N:pasta"`: grava WRAM (128 KiB), OAM (512) e a tabela alta do OAM (32) a cada N quadros.
 - `MMX_RAM_POKE="quadro:endereço:valor,..."`: escreve bytes na WRAM depois do quadro (hexa).
-- `MMX_PPU_INFO=quadro`: mostra o modo e os registradores dos planos de fundo.
+- `MMX_PPU_INFO=quadro`: mostra o modo e os registradores dos planos de fundo e dos sprites. Com `MMX_PPU_DUMP=arquivo`, grava nesse quadro a VRAM, a CGRAM, o OAM e o OAM alto, crus.
 - `MMX_AUDIO_CAPTURE=arquivo.wav`: no headless, grava o áudio mixado.
-- `MMX_HUB_TEST=arquivo.png` e `MMX_MENU_TEST=1`: capturas do hub e do menu para testes. `MMX_HUB_OPTIONS_TEST=N` abre as opções do jogo no hub com o cursor no item N; `MMX_HUB_NOTICE="texto"` põe um recado no rodapé delas.
+- `MMX_HUB_TEST=arquivo.png` e `MMX_MENU_TEST=1`: capturas do hub e do menu para testes (`MMX_MENU_TEST=N` põe o cursor no item N do menu do jogo; negativo conta do fim). `MMX_HUB_OPTIONS_TEST=N` abre as opções do jogo no hub com o cursor no item N; `MMX_HUB_NOTICE="texto"` põe um recado no rodapé delas.
 - `MMX_HUB_AUTOPLAY=N`: o hub começa o jogo sozinho N vezes (com a ROM já guardada nas opções); `MMX_TO_HUB_AT=quadro` faz "Voltar ao hub" nesse quadro. Juntos testam a ida e a volta.
-- `MMX_RAM_HOLD="endereço:valor,..."`: escreve os bytes na WRAM depois de cada quadro (vida infinita para testes de trajeto: `0BCF:10`).
+- `MMX_OVERCLOCK=N`: com `mmx1.overclock = on`, troca o fator do overclock (testes).
+- `MMX_SAVE_PATH=arquivo` e `MMX_STATE_DIR=pasta/`: lugar do salvamento automático e do save state (testes). Em headless, sem elas, os dois ficam desligados, para não mexer nos do usuário. `MMX_SAVE_LOAD=1` (headless) carrega o salvamento no boot. `MMX_STATE_AT="s:N,l:M,g:K"` salva o estado depois do quadro N, carrega depois do M e carrega o jogo salvo depois do K.
+- `MMX_RAM_HOLD="endereço:valor,..."`: escreve os bytes na WRAM depois de cada quadro (vida infinita para testes de trajeto: `0BCF:10`). Com `MMX_RAM_HOLD_UNTIL=N`, só até o quadro N.
 - `MMX_OBJ_TRACE=arquivo`: registra o nascimento e o fim dos objetos (posição em relação à câmera e id) e as mudanças de vida do X (`vidaX`) e dos inimigos (`vidaI`).
 
 Senhas: `python -I games/mmx1/scripts/password_pad.py 844121764423` gera o trajeto que digita a senha (as instruções estão no começo do script). 8441 2176 4423 leva à seleção de fases com os oito chefes vencidos.

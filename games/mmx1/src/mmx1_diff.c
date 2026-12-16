@@ -21,6 +21,13 @@
 #define OBJ_BASE 0x0E68
 #define OBJ_SIZE 0x40
 #define OBJ_COUNT 15
+#define OBJ_ID 0x0A
+/* Vile na armadura, nas lutas que o roteiro decide (fase de introdução):
+ * 127 de vida e o X não pode vencer nem morrer. No original a vida do X vai
+ * de 3 em 3 até 1 e o roteiro paralisa o X; com dano 2x ele morre e volta ao
+ * checkpoint, e com os inimigos 3x a armadura é destruída antes da hora e a
+ * cena para. Enquanto ele está vivo, o dano fica o original nos dois sentidos. */
+#define OBJ_ID_VILE_ARMOR 50
 
 typedef struct Level {
   int x_num, x_den; /* dano no X */
@@ -51,12 +58,21 @@ static int scale(int dmg, int num, int den, int *rest) {
   return total / den;
 }
 
+static bool scripted_fight(const uint8_t *ram) {
+  for (int i = 0; i < OBJ_COUNT; i++) {
+    const uint8_t *o = ram + OBJ_BASE + i * OBJ_SIZE;
+    if (o[0] && o[OBJ_ID] == OBJ_ID_VILE_ARMOR) return true;
+  }
+  return false;
+}
+
 static bool on_x_damage(SnesHookCpu *c, void *u) {
   (void)c;
   (void)u;
   const Level *l = &k_levels[s_level];
   if (s_level == MMX1_DIFF_DEFAULT) return false;
   uint8_t *ram = snes_frame_wram();
+  if (scripted_fight(ram)) return false;
   int dmg = ram[RAM_DAMAGE];
   if (dmg <= 0) return false;
   int v = l->x_kill ? 0x7F : scale(dmg, l->x_num, l->x_den, &s_x_rest);
@@ -72,13 +88,17 @@ static bool on_enemy_damage(SnesHookCpu *c, void *u) {
   int dmg = snes_hook_read8(c, table);
   if (dmg <= 0 || dmg >= 0x80) return false; /* 0: sem dano; bit 7: tratamento especial */
   unsigned obj = snes_hook_x(c);
+  if (scripted_fight(snes_frame_wram())) return false;
   int slot = obj >= OBJ_BASE && obj < OBJ_BASE + OBJ_COUNT * OBJ_SIZE ? (int)((obj - OBJ_BASE) / OBJ_SIZE) : OBJ_COUNT;
   int want = scale(dmg, l->e_num, l->e_den, &s_enemy_rest[slot]);
   int hp = snes_hook_a(c) & 0x7F;
   /* O SBC do jogo faz A - dmg: A passa a ser vida - want + dmg, para a conta
-   * (e as flags que decidem a morte) sair com o dano novo. */
+   * (e as flags que decidem a morte) sair com o dano novo. O dano novo não
+   * passa da vida (zero já mata): a conta é de 8 bits, e com um dano grande
+   * multiplicado (o carrinho com espinhos da fase do Armored Armadillo) o
+   * resultado dava a volta, saía positivo e o inimigo não morria. */
+  if (want > hp) want = hp;
   int a = hp - want + dmg;
-  if (a < -100) a = -100;
   snes_hook_set_a8(c, (uint8_t)(a & 0xFF));
   return false;
 }

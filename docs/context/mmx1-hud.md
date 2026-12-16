@@ -16,9 +16,10 @@ que foi visto rodando.
 | $1F80 | Vidas. |
 | $1F83-$1F86 | Sub-tanques: bit 7 = tem, bits 0-3 = carga; cheio = $8E (a ROM compara com #$8E em $82E4FA), ou seja 14 unidades. |
 | $1F87-$1F96 | Armas, 2 bytes cada a partir de Homing Torpedo: o primeiro é a fração, o segundo tem a energia nos bits 0-5 (cheio = 28 = $1C) e o bit 6 = arma obtida. O bit 7 do segundo byte cai na primeira vez que a arma é escolhida. |
-| $1F99 | Partes da armadura / sub-tanques obtidos (bits). |
+| $1F7A | Fase atual: 0 introdução, 1 a 8 os chefes na ordem das armas (1 Launch Octopus ... 8 Chill Penguin), 9 em diante a Sigma. |
+| $1F99 | Bits 0-3: peças da armadura (capacete $01, braço $02, corpo $04, pernas $08); bits 4-7: sub-tanques pegos. A senha grava o byte inteiro ($80F236). Qual bit é de qual fase: docs/context/mmx1-widescreen.md, "Itens da fase". |
 | $1F9A | Vida máxima (16 + 2 por coração). |
-| $1F9C | Corações obtidos (bits). |
+| $1F9C | Corações obtidos, um bit por fase. |
 
 O Boomerang Cutter devolve a energia quando o bumerangue volta (visto em
 $1F94: 5C, 5B, 5A, 5B, 5C).

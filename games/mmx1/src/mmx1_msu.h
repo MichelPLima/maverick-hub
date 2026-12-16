@@ -25,5 +25,11 @@ void mmx1_msu_set_enabled(bool on);
 void mmx1_msu_set_volume(int percent);
 /* Depois de cada quadro: segue os fades e paradas que o jogo pediu. */
 void mmx1_msu_after_frame(void);
+/* Save state: o SPC está calado porque a música vai pelo MSU-1? Gravado
+ * junto com o estado e devolvido a mmx1_msu_after_load depois de carregar
+ * (a posição na faixa não volta: ela recomeça). Depois de reiniciar o
+ * console, mmx1_msu_after_load(false). */
+bool mmx1_msu_spc_stale(void);
+void mmx1_msu_after_load(bool spc_stale);
 
 #endif

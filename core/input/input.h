@@ -49,6 +49,8 @@ typedef enum InputAction {
   INPUT_ACTION_POINTER, /* toque solto na tela inicial (touch_pointer) */
   INPUT_ACTION_PAUSE,   /* o app foi para o fundo (Android): abre o menu, não fecha */
   INPUT_ACTION_OPTIONS, /* Tab ou o botão de cima do gamepad (Y no Xbox): opções do jogo no hub */
+  INPUT_ACTION_SAVE_STATE, /* F5 */
+  INPUT_ACTION_LOAD_STATE, /* F8 */
 } InputAction;
 
 void hub_input_init(const Options *o);

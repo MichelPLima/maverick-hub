@@ -17,6 +17,18 @@
 void ppu_wide_set_extra(int extra);
 int ppu_wide_get_extra(void);
 
+/* Preenchimento do vazio: com on, a cada quadro, em cada plano de fundo
+ * ligado, as colunas da margem em que ele não tem tile (tile 0 em todas as
+ * linhas: o mapa acabou) são desenhadas com o espelho do cenário ao lado
+ * nesse plano, em faixas de 16 pixels. Quem liga decide onde isso é seguro
+ * (no X1, só em sala com a câmera travada: numa fase que rola, uma coluna de
+ * buraco também pode não ter tile). */
+#include <stdbool.h>
+void ppu_wide_set_fill(bool on);
+/* Onde o vazio do plano layer começou no último quadro desenhado, em x da
+ * tela: left < -extra e right >= 256 + extra quando não há. */
+void ppu_wide_fill_edges(int layer, int *left, int *right);
+
 /* Rolagem horizontal do BG layer (0-3) na primeira linha do último quadro
  * desenhado. */
 int ppu_wide_frame_scroll(int layer);

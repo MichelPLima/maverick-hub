@@ -35,8 +35,40 @@ dano da tabela, calcula o dano novo (com resto por objeto, para 1/2 não virar
 zero) e acerta A para que o SBC do jogo dê o resultado certo. Os objetos são
 os do tipo 3 ($0E68, 15 de $40 bytes).
 
+O dano novo nunca passa da vida do inimigo (zero já mata: `BMI`/`BEQ` em
+$849E76). A conta é de 8 bits: até 16/12/2026 um dano grande multiplicado
+(o carrinho com espinhos da fase do Armored Armadillo, relato do Odin) dava a
+volta, o resultado do SBC saía positivo e o inimigo não morria. Conferido no
+primeiro passeio de carrinho (estado scratch/states/armadillo_start_3699.sav,
+pulo no carrinho no quadro 4350): no Muito fácil, com e sem widescreen, os
+avestruzes morrem como no Normal; antes sobreviviam.
+
 As rotinas $849E15 e $849F2F estão em `[recomp.exclude]` (gancho só vale na
 CPU emulada).
+
+## Luta com o Vile na fase de introdução
+
+O Vile na armadura (objeto do tipo 3 com id 50, em +$0A) começa com 127 de
+vida, e a luta é decidida pelo roteiro. Cada tiro do X tira 1, e a luta
+acaba bem antes de a vida chegar a zero. O X também não morre: no Normal a
+vida dele vai de 3 em 3 (16, 13, 10, 7, 4, 1), e com 1 o Vile paralisa o X e
+a cena segue (o Zero chega e a fase termina).
+
+Com a escala de dano isso quebrava (achado em 16/12/2026, relato do Odin):
+
+- Muito fácil (inimigos 3x), atirando no Vile: a vida dele chega a 0 por
+  volta do quadro 23500, o jogo trata a armadura como destruída e a cena
+  para com o X paralisado e o Vile de pé.
+- Difícil (X 2x): 16, 10, 4, 0. O X morre e volta ao checkpoint, e a fase
+  não termina. No Pesadelo, o mesmo no primeiro golpe.
+
+Por isso, enquanto houver um objeto com id 50 vivo, os dois ganchos deixam o
+dano original (`scripted_fight` em mmx1_diff.c). Conferido do estado do
+quadro 19900 do trajeto até o Vile, nos cinco níveis, parado e atirando: a
+cena vai até o fim e a próxima fase começa. O Normal ficou idêntico (músicas
+e registro de objetos iguais byte a byte). O id 50 pode reaparecer na fase 1
+da Sigma (o Vile na armadura de novo); lá vale a mesma regra, sem
+conferência.
 
 ## Conferido
 
@@ -49,6 +81,9 @@ Trajeto intro.pad com `MMX_OBJ_TRACE` (linhas `vidaX` e `vidaI`):
 - Pesadelo: X 16 para 0 no primeiro dano.
 
 ## Falta
+
+- Fase 1 da Sigma: ver se o Vile na armadura é o mesmo id 50 e se a luta
+  segue.
 
 - Chefes: podem usar outras rotinas de dano (ex.: $82A6F2 subtrai 2). Não
   testado contra um chefe.

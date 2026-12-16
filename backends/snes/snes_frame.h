@@ -39,8 +39,17 @@ const uint32_t *snes_frame_interp(float t, int *w, int *h);
 
 /* Widescreen: pinta de preto left pixels da margem esquerda e right da
  * direita da imagem do último quadro (e dos quadros intermediários de 120 fps
- * até a próxima chamada), menos os sprites marcados em ppu_wide_set_keep. */
+ * até a próxima chamada), menos os sprites marcados em ppu_wide_set_keep.
+ * Depois da tarja roda o desenho de snes_frame_set_overlay. */
 void snes_frame_mask_wide(int left, int right);
+
+/* Desenho por cima da imagem larga (widescreen), depois da tarja: roda em
+ * snes_frame_mask_wide e em cada quadro intermediário de 120 fps. image tem
+ * width x height pixels RGBA (bytes R,G,B,A), com stride = width; brightness
+ * é o brilho mestre da PPU no fim do quadro (0 a 15; 0 com a tela apagada),
+ * para o desenho acompanhar os fades do jogo. NULL desliga. */
+typedef void (*SnesImageOverlay)(uint32_t *image, int width, int height, int brightness, void *user);
+void snes_frame_set_overlay(SnesImageOverlay fn, void *user);
 
 /* Imagem do último quadro: RGBA (bytes R,G,B,A), 256 de largura (ou
  * 256 + 2 * extra com widescreen) e 224 ou 239 de altura (overscan). */

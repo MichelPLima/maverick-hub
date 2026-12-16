@@ -1,0 +1,83 @@
+# X1: salvamento automático e save state
+
+Pedido do usuário em 16/12/2026: salvamento automático, com o disquete no
+canto superior direito, a cada item especial e a cada fim de fase, e uma
+opção de save state. Decidido com ele: o salvamento guarda só o progresso,
+como a senha, e carregar volta à seleção de fases (o item pego fica salvo
+mesmo saindo da fase); carregar fica no menu de pausa; o save state tem um
+lugar só.
+
+## Salvamento automático
+
+`mmx1.autosave` (padrão off; menu Melhorias). Código em
+games/mmx1/src/mmx1_save.c; arquivo `mmx1-progresso.txt` na pasta de dados
+do usuário (texto: armadura e sub-tanques, corações, chefes, introdução).
+
+O que é guardado é o que a senha guarda:
+
+| Valor | RAM |
+| --- | --- |
+| armadura (bits 0-3) e sub-tanques (4-7) | $1F99 |
+| corações | $1F9C |
+| chefes vencidos | bit 6 de $1F88 + 2k (arma k, k = 0 a 7) |
+| introdução concluída | $1F9B ($10) |
+
+Grava quando um desses muda com $00D1 = 2 neste quadro e no anterior: ao
+pegar coração, sub-tanque ou cápsula, e ao vencer um chefe (o bit da arma
+liga no fim da luta, com $00D3 = 8). O jogo novo ($8094E7 zera tudo) e a
+senha escrevem o progresso com $00D1 = 0, e isso não grava. Se o progresso
+novo não tem tudo o que o arquivo tem (jogo novo, outra senha), o arquivo
+anterior vira `mmx1-progresso.txt.bak` antes.
+
+As fases do Sigma ($1F7B) e o Hadouken ($1F7E) não entram, como na senha.
+
+### Carregar
+
+Menu de pausa, "Carregar jogo salvo" (funciona com a opção desligada, se
+houver arquivo). Reinicia o console (`snesrecomp_reset`) com o carregamento
+armado, e três ganchos agem só enquanto ele está armado:
+
+- $80810C (a tarefa dorme A quadros): A = 1, para a abertura passar rápido.
+- $80863B (na abertura, a pergunta "botão apertado?"): vai para $808695, a
+  saída da abertura por botão.
+- $8086A9 (`JMP $8C4E`, o título): vai para $80932B, o caminho da senha
+  aceita: desmonta o título e chama a tela da senha.
+- $809341 (`JSR $EE85`, a tela da senha): escreve o progresso e segue em
+  $809344, que põe $00D1 = 2 e vai para o laço principal; como $1F9B não é
+  zero, vem a seleção de fases.
+
+O progresso é escrito como o decodificador da senha ($80F234-$80F2C7)
+escreve: $1F99 e $1F9C; um sub-tanque vazio ($80 em $1F83 em diante) por bit
+de $1F99 de 7 a 4; vida máxima $1F9A = $10 + 2 x corações; armas $40 nos
+chefes vencidos; $1F7C = $40 com os oito; $1F98 = $40; duas vidas; $1F7A,
+$1F7B e $1F7E zerados.
+
+Pular a abertura inteira (de $808542 direto para $80932B ou para $808695)
+deixa a tela preta para sempre na seleção ($00D3 = 1): alguma coisa entre
+$808544 e $808628 é necessária. Pelo caminho acima, a seleção de fases
+aparece uns 130 quadros depois do reinício (a tela de copyright passa).
+Conferido do boot e no meio da fase do Armored Armadillo, com widescreen e
+sem lentidão ligados.
+
+## Save state
+
+Menu de pausa, "Salvar estado" e "Carregar estado", e F5 e F8 no teclado.
+Um lugar só: `mmx1-estado.sav` (save state do LakeSnes) e, ao lado,
+`mmx1-estado.msu` (um byte: o SPC está calado porque a música vai pelo
+MSU-1). Ao carregar, a faixa do MSU-1 recomeça do início; gravado com a
+música no SPC, ela continua lá.
+
+Os dois (salvamento e estado) só existem com o jogo interpretado (`--recomp
+off`, o padrão) e sem `--compare`: as tarefas em fibers não entram no save
+state.
+
+O disquete é desenhado pelo core (core/ui/save_icon.c, arte própria) por
+cima da imagem do jogo, no canto superior direito, por 1,6 s e some em 0,4
+s. Cabe acima da linha 12, onde começam os itens da fase no widescreen.
+
+## Falta
+
+- Ver uma coleta de item de verdade gravando (nos testes a mudança foi feita
+  com `MMX_RAM_POKE`; nenhum trajeto gravado pega item).
+- MSU-1 depois de carregar o estado: não testado com um pacote.
+- Android: sem F5/F8; só pelo menu.
