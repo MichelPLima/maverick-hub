@@ -2,7 +2,7 @@
 
 Fase: trabalho da V1 (definição em docs/context/projeto.md, plano em docs/context/v1-plano.md). No desktop já existem as melhorias da V1: hub, filtros, MSU-1, widescreen e 120 fps, todas atrás de opção desligada. A HUD nova saiu em 15/12/2026, a pedido do usuário. O Android compila e roda no emulador (docs/android.md). Falta testar num aparelho arm64, a cobertura das fases dos chefes e o acabamento (lista em "Próximo passo").
 
-O trabalho da V1 até o segundo retorno do Odin está commitado (e3c8afd e os do README) e no GitHub (github.com/MichelPLima/maverick-hub, privado, branch fase1-rom-verify). O terceiro retorno (inimigos no widescreen, tarja da abelha, dificuldade e mods) está no commit faec841, também no GitHub.
+O trabalho da V1 até o segundo retorno do Odin está commitado (e3c8afd e os do README) e no GitHub (github.com/MichelPLima/maverick-hub, privado, branch fase1-rom-verify). O terceiro retorno (inimigos no widescreen, tarja da abelha, dificuldade e mods) está no commit faec841, também no GitHub. O pré-lançamento está no 4ac186b (licença, Voltar ao hub, idiomas, mapa do MSU-1) e no 233aeed (instalar mod de uma pasta), também no GitHub.
 
 ## Feito
 
@@ -84,7 +84,7 @@ O trabalho da V1 até o segundo retorno do Odin está commitado (e3c8afd e os do
     - **Voltar ao hub** no menu do jogo (só quando o jogo veio do hub, com a recompilação desligada, que é o padrão). O snesrecomp não é desligado (o `snesrecomp_shutdown` chama `SDL_Quit` e fecharia a janela do hub): o jogo recomeça ao carregar a ROM de novo (`snes_loadRom` reseta o console). Os ganchos podem ser registrados de novo sem duplicar (`snes_hooks_add` ignora o repetido) e o widescreen esquece as faixas (`mmx1_wide_reset`). Conferido com `MMX_HUB_AUTOPLAY=2 MMX_TO_HUB_AT=400`: duas idas e voltas, a segunda começa do logo da Capcom.
     - **Idiomas** (core/ui/i18n): `tr()` pelo texto em português, tabela com inglês e espanhol (93 textos, formatos conferidos; inclui o painel de desempenho). Menu e hub traduzem ao desenhar; nomes de mods e títulos dos jogos ficam como estão. `ui.language` (auto pelo `SDL_GetPreferredLocales`, que no Android lê o idioma do sistema; fora dos três, inglês), em Geral > Idioma. Fontes com Ñ/ñ e Ü; ¿ e ¡ não existem, e os textos não usam. Os avisos do Android (HubActivity) seguem o idioma do sistema.
   - **Mapa do MSU-1** (conferido com um pacote real do X1 em roms/mods/music/mmx, 33 faixas): faixa = música − $10, de $11 a $30. Antes era a música em decimal, o que não batia com nenhum pacote. A $10 (abertura) fica no SPC. A conferência foi feita comparando o som do SPC com as faixas, por cromagrama, em 14 músicas (intro, título, senha, seleção, apresentação do chefe e as oito fases); detalhes em docs/context/mmx1-som.md. Com o pacote como mod, o stage1.pad toca as faixas certas. ctest 5/5.
-  - **Instalar mod de uma pasta** (Android, commit seguinte ao 4ac186b): item no menu Mods que abre o seletor de pastas e copia os .pcm, .msu, .ips e .bps para a pasta de mods (docs/context/mods.md). Conferido no emulador; falta ver no Odin com o pacote de 218 MB.
+  - **Instalar mod de uma pasta** (Android, 233aeed): item no menu Mods que abre o seletor de pastas e copia os .pcm, .msu, .ips e .bps para a pasta de mods (docs/context/mods.md). Conferido no emulador; falta ver no Odin com o pacote de 218 MB.
   - **Trajetos das fases** (games/mmx1/scripts/stage_pads.py): os oito `stageN.pad`, do boot, com a senha sem chefes, o cursor da seleção até a fase ($1E65 = número da fase; B ou Y escolhem, A e START não) e blocos de corrida com pulo, tiro e dash.
   - **Widescreen, tarja**: a margem além dos limites da câmera da sala ($1E56/$1E58) fica preta (`mmx1.widescreen.bars`, ligada por padrão com o widescreen). Detalhes em docs/context/mmx1-widescreen.md.
   - **Depuração** no mmx1: `--perf` (tempo médio por quadro), `--shot`, `--window-shot`, `--interp-shot`, MMX_SOUND_TRACE, MMX_VOICE_TRACE, MMX_SOUND_INJECT, MMX_RAM_DUMP, MMX_RAM_POKE, MMX_PPU_INFO, MMX_HUB_TEST e MMX_MENU_TEST (ver docs/build.md).
@@ -139,7 +139,18 @@ Resultado anterior (14/12/2026):
 - O pad_intro.sh (variável SNESRECOMP_PAD_SCRIPT) continua cortado em 256 passos pelo snesrecomp; use games/mmx1/scripts/pads/intro.pad com `--pad`.
 - As 31 rotinas MULTI-MX não são geradas. Como o gancho com fibers só intercepta quando o M/X de entrada bate, daria para gerar cada uma para a largura mais comum.
 - 53 rotinas da lista não são geradas pelo autogen (largura dupla, construções recusadas); ver a saída do build_gen.
-- A fase de introdução não é jogada até o fim: o X morre perto do quadro 5800 e volta ao começo. Os trajetos das fases cobrem só o começo de cada uma (cerca de 4.000 quadros correndo para a direita); nenhum chega ao chefe.
+- **Trava no fim da fase de introdução (relato do Odin, 15/12/2026)**: na cena do Vile, o jogo fica parado com Zero, X e Vile em pé, e nada acontece. Ainda não reproduzido. Não se sabe quais opções estavam ligadas no Odin (o aparelho não estava conectado para ler o maverick-hub.cfg). Suspeitos:
+  - widescreen: ganchos de "objeto na tela?" e de surgimento (mmx1_wide.c);
+  - dificuldade: dano do X (mmx1_diff.c), já que a luta com o Vile depende da vida do X;
+  - MSU-1: o gancho pula o envio da música ao SPC e a cena pode esperar algo do som (mmx1_msu.c).
+  Com Normal, widescreen desligado e sem MSU-1, os ganchos não mudam nada.
+- **Trajeto da fase de introdução até o Vile** (em andamento, fora do git em scratch/vile/):
+  - route.pad: do boot ao quadro 13920 (os trechos da busca depois disso não foram gravados nele);
+  - route.py: busca gulosa de trechos de 240 quadros (corrida, pulo, dash, pulo na parede), escolhe por x − y/2; YMAX é o y máximo antes de contar como queda; sheet.py junta capturas;
+  - save states sNNNN.sav no caminho; o mais adiantado é s18000.sav (x ≈ 7478, onde a busca parou; pode ser a chegada ao Vile, mas a música não trocou e a tela não foi vista).
+  - Testes com vida infinita (`MMX_RAM_HOLD=0BCF:10`). Posição do X: $0BAD (x) e $0BB0 (y); vida em $0BCF.
+  - O que se aprendeu: há três abelhas, cada uma trava a câmera até ser destruída. Funciona andar até ela aparecer, recuar 160 quadros, virar para a direita e atirar sem parar. Quando ela cai, a pista desaba e o X desce para um piso mais baixo (y ≈ 575); dali sobe com pulo na parede (direita segurada e B a cada 20 a 32 quadros). Morte por queda devolve o X ao checkpoint (x volta a valores baixos).
+- Os trajetos das fases dos chefes cobrem só o começo de cada uma (cerca de 4.000 quadros correndo para a direita); nenhum chega ao chefe.
 - Widescreen: três nascimentos de objetos (criados por outros objetos) ainda acontecem na margem. Sala de chefe não vista com widescreen. Com ele ligado o jogo muda (objetos ficam vivos na margem) e os trajetos gravados deixam de valer.
 - 120 fps: não foi visto numa tela de 120 Hz (a tela de teste é de 59 Hz). Os sprites são casados pela entrada do OAM; um objeto que troca de entrada entre dois quadros acompanha só a rolagem.
 - HUD nas bordas com widescreen: a barra do chefe não foi vista numa luta de verdade.
@@ -155,6 +166,12 @@ Resultado anterior (14/12/2026):
 As cinco decisões técnicas de 14/12/2026 estão na seção "Decisões técnicas" de docs/context/projeto.md: execução híbrida, validação por quadro lógico, fibers para o escalonador, contribuições upstream e diferencial em relação ao mstan.
 
 ## Próximo passo
+
+0. Trava na cena do Vile (ver "Quebrado ou em aberto"):
+   - ver a tela no scratch/vile/s18000.sav e terminar o trajeto até a cena, tirando o `MMX_RAM_HOLD` antes da luta com o Vile;
+   - salvar um estado logo antes da cena e rodá-la até o fim com tudo desligado e depois ligando uma melhoria por vez (widescreen, cada dificuldade, MSU-1 com o pacote real);
+   - perguntar ao usuário as opções que estavam ligadas, ou ler o maverick-hub.cfg do Odin por adb;
+   - gravar o trajeto completo em games/mmx1/scripts/pads/ (por exemplo intro_full.pad).
 
 1. Rumo a um pré-release v0.9 beta público (decidido em 15/12/2026; a v1.0 fica para quando a recompilação estiver ligada por padrão e o jogo tiver sido zerado nela):
    - feito: licença MIT, "Voltar ao hub", hub em três idiomas;
