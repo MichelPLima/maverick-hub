@@ -194,7 +194,7 @@ As cinco decisões técnicas de 14/12/2026 estão na seção "Decisões técnica
 
 ## Próximo passo
 
-0. Salvamento automático e save state: feitos no desktop (ver Feito). Gerar o APK, instalar no Odin com o aval do usuário e ele conferir pegando um item de verdade (disquete e "Carregar jogo salvo").
+0. Commit 70fc6d3 e APK instalado no Odin em 16/12/2026, 15:30. O usuário vai jogar o X1 até o final (rumo à v0.9 beta): esperar o relato e corrigir o que quebrar. Conferir nele o salvamento automático com um item de verdade (disquete e "Carregar jogo salvo"), as salas de chefe e o último passeio de carrinho com "Sem lentidão".
    Retorno do Odin da fase do Armored Armadillo: correções feitas no desktop (ver Feito), APK gerado; falta instalar no Odin (com o aval do usuário) e ele conferir, com "Sem lentidão" ligado, o último passeio de carrinho, que não foi medido aqui. Depois, seguir jogando até o fim.
    Arte do jogo nos emblemas: o único caminho dentro das regras é ler da ROM do usuário ao abrir o jogo (nada no repositório). Procurado na internet em 16/12: só sprites extraídos (Spriters Resource, arte da Capcom) e corações genéricos CC0; nenhuma arte de fã com licença. O usuário preferiu gastar o tempo no salvamento: fica para depois.
    Itens da fase no widescreen: APK instalado no Odin em 16/12, 12:32; o usuário gostou dos ícones e pediu a arte do jogo.
