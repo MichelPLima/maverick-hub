@@ -25,6 +25,7 @@ typedef enum VideoFilter {
   VIDEO_FILTER_SHARP,     /* pixels nítidos, com a borda suavizada */
   VIDEO_FILTER_SCANLINES, /* linhas de varredura */
   VIDEO_FILTER_CRT,       /* máscara de fósforo, linhas, curvatura */
+  VIDEO_FILTER_SMOOTH,    /* bordas em degrau viram diagonais (k_fs_smooth) */
   VIDEO_FILTER_COUNT
 } VideoFilter;
 
@@ -35,8 +36,17 @@ typedef enum VideoAspect {
   VIDEO_ASPECT_COUNT
 } VideoAspect;
 
+/* Ajuste de cor da imagem do jogo. */
+typedef enum VideoColor {
+  VIDEO_COLOR_ORIGINAL, /* as cores do jogo (padrão) */
+  VIDEO_COLOR_TV,       /* meios-tons mais escuros, como numa TV de tubo */
+  VIDEO_COLOR_VIVID,    /* saturação e contraste maiores */
+  VIDEO_COLOR_COUNT
+} VideoColor;
+
 typedef struct VideoSettings {
   VideoFilter filter;
+  VideoColor color;
   VideoAspect aspect;
   bool integer_scale; /* altura em múltiplo inteiro da original */
   bool curvature;     /* só no CRT */
@@ -45,6 +55,7 @@ typedef struct VideoSettings {
 /* Nomes usados no arquivo de opções, na ordem dos enums (terminam em NULL). */
 extern const char *const video_filter_names[];
 extern const char *const video_aspect_names[];
+extern const char *const video_color_names[];
 
 /* gles: o contexto é OpenGL ES 3.0 (muda o cabeçalho dos shaders). */
 bool video_init(bool gles);
@@ -56,6 +67,54 @@ const VideoSettings *video_settings(void);
 /* Imagem do jogo, em bytes R,G,B,A. pitch em pixels. A largura pode mudar de
  * um quadro para outro (widescreen). */
 void video_upload_game(const uint32_t *rgba, int w, int h, int pitch);
+
+/* Brilho (aprimoramentos visuais). Chame depois de video_upload_game, que
+ * apaga o brilho da imagem anterior. mask: um byte por pixel da imagem do
+ * jogo (0 a 255: quanto o pixel brilha com a própria cor), do mesmo tamanho
+ * dela, pitch em bytes. Os pixels marcados ganham um halo em duas escalas,
+ * somado à imagem com mistura "tela" (não estoura para o branco chapado). */
+void video_upload_glow(const uint8_t *mask, int w, int h, int pitch);
+/* Opcional, depois de video_upload_glow: cores (bytes R,G,B,A, pitch em
+ * pixels) que valem no lugar das do jogo onde A = 255, para brilhar onde o
+ * jogo não desenhou o sprite neste quadro. Vale até o próximo
+ * video_upload_glow. */
+void video_upload_glow_color(const uint32_t *rgba, int w, int h, int pitch);
+/* Mancha de luz por cima do jogo (rastros), em pixels da imagem do jogo:
+ * centro, raio (a mancha é exp(-(d / raio)^2)) e cor 0xRRGGBBAA, com A =
+ * força. Vale até o próximo video_upload_game. */
+void video_glow_spot(float x, float y, float radius, uint32_t rgba);
+/* Força do brilho e das manchas: 0 desliga (padrão), 1 normal. */
+void video_set_glow_strength(float strength);
+
+/* Luz no cenário (aprimoramentos visuais). Chame depois de video_upload_game,
+ * que apaga a luz da imagem anterior. layers: um byte por pixel da imagem do
+ * jogo (pitch em bytes) com um código de 0 a 255 (de onde veio o pixel);
+ * weight[código] (0 a 1) diz quanto o pixel recebe de luz. Cada luz soma, em
+ * volta do centro (pixels da imagem do jogo), cor * força * (1 - d²/raio²)²;
+ * o pixel ganha a luz proporcional à própria cor, mais um pouco da cor da luz
+ * (cenário escuro também acende). strength: 0 desliga, 1 normal. A imagem
+ * iluminada substitui a do jogo para os filtros; o brilho continua lendo a
+ * original. emit (opcional, mesmo formato de layers): quanto cada pixel
+ * ilumina em volta (luz de área do cenário que brilha: a cor do pixel,
+ * desfocada, somada às luzes). */
+#define VIDEO_MAX_LIGHTS 16
+typedef struct VideoLight {
+  float x, y, radius;
+  float r, g, b; /* 0 a 1 */
+  float power;   /* 0 a 1 */
+} VideoLight;
+/* Profundidade (opcional): os pixels com weight[código] > 0 são do fundo
+ * distante. Cada um é desfocado só com os vizinhos que também são do fundo
+ * (a borda com o que está na frente fica nítida), perde parte da saturação e
+ * vai para perto da cor haze (a névoa: por exemplo, a média do fundo), na
+ * proporção do peso. Roda antes da luz. */
+typedef struct VideoDepth {
+  float weight[256];
+  float haze[3]; /* 0 a 1 */
+} VideoDepth;
+void video_upload_light(const uint8_t *layers, int w, int h, int pitch, const float weight[256],
+                        const VideoLight *lights, int n, const uint8_t *emit, float strength,
+                        const VideoDepth *depth);
 
 /* Limpa a tela e desenha o jogo no framebuffer de fb_w x fb_h pixels. */
 void video_begin(int fb_w, int fb_h);

@@ -42,6 +42,8 @@ const uint32_t *snes_frame_interp(float t, int *w, int *h);
  * até a próxima chamada), menos os sprites marcados em ppu_wide_set_keep.
  * Depois da tarja roda o desenho de snes_frame_set_overlay. */
 void snes_frame_mask_wide(int left, int right);
+/* A tarja pedida por último em snes_frame_mask_wide (0 sem widescreen). */
+void snes_frame_wide_mask(int *left, int *right);
 
 /* Desenho por cima da imagem larga (widescreen), depois da tarja: roda em
  * snes_frame_mask_wide e em cada quadro intermediário de 120 fps. image tem
@@ -68,7 +70,43 @@ void snes_frame_present_to_platform(void);
  * mexer no que a PPU desenha (ex.: esconder a HUD original) e desfazer em
  * seguida, sem que o jogo perceba. NULL desliga. */
 typedef void (*SnesFrameHook)(void *user);
-void snes_frame_set_render_hooks(SnesFrameHook before_render, SnesFrameHook after_render, void *user);
+/* Cada melhoria usa a sua vaga (0 a SNES_FRAME_HOOK_SLOTS - 1); as vagas
+ * rodam em ordem crescente. */
+#define SNES_FRAME_HOOK_SLOTS 4
+#define SNES_FRAME_HOOK_GLOW 0 /* brilho: lê o OAM antes de quem mexe nele */
+#define SNES_FRAME_HOOK_WIDE 1 /* widescreen: HUD nas bordas */
+#define SNES_FRAME_HOOK_MOTION 2 /* 120 fps: movimento dos sprites dado pelo jogo */
+void snes_frame_set_render_hooks(int slot, SnesFrameHook before_render, SnesFrameHook after_render, void *user);
+
+/* Brilho (aprimoramentos visuais): com on, a PPU marca por pixel os sprites
+ * de snes_frame_set_glow_sprites (entradas 0-127 do OAM, um bit cada). O mapa
+ * acompanha cada imagem: snes_frame_glow para a do último quadro e
+ * snes_frame_interp_glow para a de snes_frame_interp. Um byte por pixel (a
+ * entrada do OAM + 1 se é de um sprite marcado, 0 se não), stride = largura da imagem; a tarja do widescreen zera
+ * o mapa nas colunas cobertas. NULL com o brilho desligado. */
+void snes_frame_set_glow(bool on);
+void snes_frame_set_glow_sprites(const uint8_t mask[16]);
+const uint8_t *snes_frame_glow(void);
+const uint8_t *snes_frame_interp_glow(void);
+
+/* Camadas (luz no cenário): com on, um mapa por imagem diz de onde veio cada
+ * pixel: 0 fundo (backdrop), 1 a 4 os planos BG1 a BG4 (| 0x40 com o bit de
+ * prioridade do tile), 0x80 | entrada do
+ * OAM para sprites, SNES_LAYER_NONE na tarja do widescreen. Um byte por
+ * pixel, stride = largura da imagem. snes_frame_layers é o da imagem do
+ * último quadro e snes_frame_interp_layers o da de snes_frame_interp. NULL
+ * desligado. */
+#define SNES_LAYER_NONE 5
+/* Sprites sem limite (on = false): a PPU desenha todos os sprites de cada
+ * linha, e não só os 32 primeiros (34 tiles). O jogo lê as mesmas flags. */
+void snes_frame_set_sprite_limit(bool on);
+void snes_frame_set_layers(bool on);
+const uint8_t *snes_frame_layers(void);
+const uint8_t *snes_frame_interp_layers(void);
+/* Junto com as camadas: o índice da CGRAM de cada pixel (0 no fundo e na
+ * tarja), mesmo formato. */
+const uint8_t *snes_frame_colors(void);
+const uint8_t *snes_frame_interp_colors(void);
 
 /* Tabela alta do OAM da PPU: 32 bytes, 2 bits por entrada (bit 8 do x e
  * tamanho). */

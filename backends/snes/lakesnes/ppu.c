@@ -20,6 +20,28 @@
  * registradores de cada linha e o OAM de cada quadro ficam gravados, e
  * ppu_interp_render redesenha, numa cópia da PPU, um quadro entre o anterior
  * e o último, com a rolagem dos planos e a posição dos sprites interpoladas.
+ * O jogo pode dizer quanto cada entrada do OAM andou (ppu_interp_set_motion);
+ * sem isso, o par de cada sprite é procurado no quadro anterior.
+ *
+ * Terceira mudança (brilho, aprimoramentos visuais): com
+ * ppu_glow_set_enabled(true), os pixels da tela principal que vêm de sprites
+ * marcados em ppu_glow_set_sprites ficam marcados num mapa à parte
+ * (ppu_glow_map: a entrada do OAM + 1), do tamanho da imagem larga. A imagem
+ * não muda.
+ *
+ * Quarta mudança (camadas, para a luz no cenário): com
+ * ppu_layers_set_enabled(true), cada pixel da tela principal guarda de onde
+ * veio num mapa à parte (ppu_layer_map, mesmo formato do do brilho): 0 fundo
+ * (backdrop), 1 a 4 os planos BG1 a BG4 (| 0x40 com o bit de prioridade do
+ * tile), 0x80 | entrada do OAM para sprites.
+ * Junto, ppu_color_map guarda o índice da CGRAM de cada pixel (a cor da
+ * paleta que ele usou, antes da matemática de cor).
+ * A imagem não muda; os buffers ficam fora da struct (save state igual).
+ *
+ * Quinta mudança (sprites sem limite): com ppu_sprite_limit_set(false), cada
+ * linha desenha todos os sprites que a tocam, e não só os 32 primeiros e 34
+ * tiles. As flags de excesso ($213E: rangeOver e timeOver) continuam
+ * calculadas como no original, para o jogo ler o mesmo valor.
  */
 #include <stddef.h>
 #include <stdio.h>
@@ -55,6 +77,25 @@ static int wideFillRight[4]; // x >= right lê o espelho de right-16..right-1
 static const uint8_t* curObjPixel;
 static const uint8_t* curObjPriority;
 static int curObjOffset;
+// brilho (aprimoramentos visuais): sprites marcados em ppu_glow_set_sprites
+// ficam marcados por pixel em glowMap, no mesmo formato da imagem larga
+static bool glowOn = false;
+static uint8_t glowSprites[16];
+static uint8_t glowObjLine[256]; // entrada do OAM + 1 do sprite marcado em cada x da linha (256 do original)
+static uint8_t wideObjGlow[PPU_WIDE_MAX_WIDTH]; // o mesmo na faixa larga (x + wideLineExtra)
+static uint8_t glowMap[239 * PPU_WIDE_MAX_WIDTH];
+static const uint8_t* curObjGlow;
+// camadas (luz no cenário): de onde veio cada pixel, no formato da imagem larga
+static bool layersOn = false;
+static uint8_t objEntryLine[256]; // entrada do OAM do sprite em cada x da linha (256 do original)
+static uint8_t wideObjEntry[PPU_WIDE_MAX_WIDTH]; // o mesmo na faixa larga (x + wideLineExtra)
+static uint8_t layerMap[239 * PPU_WIDE_MAX_WIDTH];
+static uint8_t colorMap[239 * PPU_WIDE_MAX_WIDTH]; // índice da CGRAM de cada pixel
+static uint8_t mainCgram; // índice da CGRAM do último pixel da tela principal
+static uint8_t mainPrio; // prioridade do último pixel (bit do tile nos planos de fundo)
+static const uint8_t* curObjEntry;
+// sprites sem limite: false desenha todos os sprites da linha
+static bool spriteLimitOn = true;
 
 void ppu_wide_set_extra(int extra) {
   if(extra < 0) extra = 0;
@@ -96,6 +137,46 @@ void ppu_wide_apply_mask(uint32_t* image, int stride, int left, int right) {
   }
 }
 
+void ppu_glow_set_enabled(bool on) {
+  if(on && !glowOn) memset(glowMap, 0, sizeof(glowMap));
+  glowOn = on;
+}
+
+void ppu_glow_set_sprites(const uint8_t mask[16]) {
+  if(mask) memcpy(glowSprites, mask, 16);
+  else memset(glowSprites, 0, 16);
+}
+
+const uint8_t* ppu_glow_map(int* width, int* height) {
+  *width = 256 + 2 * wideLineExtra;
+  *height = wideHeight;
+  return glowOn ? glowMap : NULL;
+}
+
+void ppu_sprite_limit_set(bool on) {
+  spriteLimitOn = on;
+}
+
+void ppu_layers_set_enabled(bool on) {
+  if(on && !layersOn) {
+    memset(layerMap, 0, sizeof(layerMap));
+    memset(colorMap, 0, sizeof(colorMap));
+  }
+  layersOn = on;
+}
+
+const uint8_t* ppu_color_map(int* width, int* height) {
+  *width = 256 + 2 * wideLineExtra;
+  *height = wideHeight;
+  return layersOn ? colorMap : NULL;
+}
+
+const uint8_t* ppu_layer_map(int* width, int* height) {
+  *width = 256 + 2 * wideLineExtra;
+  *height = wideHeight;
+  return layersOn ? layerMap : NULL;
+}
+
 const uint32_t* ppu_wide_image(int* width, int* height) {
   *width = 256 + 2 * wideLineExtra;
   *height = wideHeight;
@@ -117,6 +198,21 @@ static uint16_t interpOam[2][0x100];
 static uint8_t interpHighOam[2][0x20];
 static int interpCur = 0;
 static Ppu* interpPpu; // cópia onde o quadro intermediário é desenhado
+// Movimento de cada entrada dado pelo jogo: o pendente (do quadro que vai ser
+// desenhado) e o de cada quadro gravado, copiado junto com o OAM.
+static int16_t interpMotionNext[128][2];
+static uint8_t interpMotionNextValid[16];
+static int16_t interpMotion[2][128][2];
+static uint8_t interpMotionValid[2][16];
+
+void ppu_interp_set_motion(const int16_t motion[128][2], const uint8_t valid[16]) {
+  if(!motion || !valid) {
+    memset(interpMotionNextValid, 0, sizeof(interpMotionNextValid));
+    return;
+  }
+  memcpy(interpMotionNext, motion, sizeof(interpMotionNext));
+  memcpy(interpMotionNextValid, valid, sizeof(interpMotionNextValid));
+}
 
 void ppu_interp_set_enabled(bool on) {
   if(on && !interpLines[0]) {
@@ -469,6 +565,9 @@ void ppu_runLine(Ppu* ppu, int line) {
     if(line == 1) {
       memcpy(interpOam[interpCur], ppu->oam, sizeof(ppu->oam));
       memcpy(interpHighOam[interpCur], ppu->highOam, sizeof(ppu->highOam));
+      memcpy(interpMotion[interpCur], interpMotionNext, sizeof(interpMotionNext));
+      memcpy(interpMotionValid[interpCur], interpMotionNextValid, sizeof(interpMotionNextValid));
+      memset(interpMotionNextValid, 0, sizeof(interpMotionNextValid)); // vale um quadro
     }
     memcpy(interpLines[interpCur] + (size_t) line * INTERP_REG_SIZE, (uint8_t*) ppu + INTERP_REG_BEGIN, INTERP_REG_SIZE);
     if(line > interpCount[interpCur]) interpCount[interpCur] = line;
@@ -480,11 +579,14 @@ static void ppu_renderLine(Ppu* ppu, int line) {
   if(line == 1) ppu_wideFindFill(ppu);
   // evaluate sprites
   memset(ppu->objPixelBuffer, 0, sizeof(ppu->objPixelBuffer));
+  if(glowOn) memset(glowObjLine, 0, sizeof(glowObjLine));
   if(!ppu->forcedBlank) ppu_evaluateSprites(ppu, line - 1);
   // actual line
   if(ppu->mode == 7) ppu_calculateMode7Starts(ppu, line);
   curObjPixel = ppu->objPixelBuffer;
   curObjPriority = ppu->objPriorityBuffer;
+  curObjGlow = glowObjLine;
+  curObjEntry = objEntryLine;
   curObjOffset = 0;
   for(int x = 0; x < 256; x++) {
     ppu_handlePixel(ppu, x, line);
@@ -495,16 +597,23 @@ static void ppu_renderLine(Ppu* ppu, int line) {
     memset(wideObjPixel, 0, sizeof(wideObjPixel));
     memset(wideObjPriority, 0, sizeof(wideObjPriority));
     memset(wideObjKeep, 0, sizeof(wideObjKeep));
+    if(glowOn) memset(wideObjGlow, 0, sizeof(wideObjGlow));
     if(!ppu->forcedBlank) ppu_evaluateSpritesWide(ppu, line - 1);
     memcpy(wideObjPixel + e, ppu->objPixelBuffer, 256);
     memcpy(wideObjPriority + e, ppu->objPriorityBuffer, 256);
+    if(glowOn) memcpy(wideObjGlow + e, glowObjLine, 256);
+    if(layersOn) memcpy(wideObjEntry + e, objEntryLine, 256);
     curObjPixel = wideObjPixel;
     curObjPriority = wideObjPriority;
+    curObjGlow = wideObjGlow;
+    curObjEntry = wideObjEntry;
     curObjOffset = e;
     for(int x = -e; x < 0; x++) ppu_handlePixel(ppu, x, line);
     for(int x = 256; x < 256 + e; x++) ppu_handlePixel(ppu, x, line);
     curObjPixel = ppu->objPixelBuffer;
     curObjPriority = ppu->objPriorityBuffer;
+    curObjGlow = glowObjLine;
+    curObjEntry = objEntryLine;
     curObjOffset = 0;
   }
   wideHeight = ppu->frameOverscan ? 239 : 224;
@@ -519,8 +628,12 @@ static void ppu_handlePixel(Ppu* ppu, int x, int y) {
   int g = 0, g2 = 0;
   int b = 0, b2 = 0;
   int mainLayer = 5;
+  mainCgram = 0;
+  mainPrio = 0;
   if(!ppu->forcedBlank) {
     mainLayer = ppu_getPixel(ppu, x, y, false, &r, &g, &b);
+    int mainIndex = mainCgram;
+    int mainPriority = mainPrio;
     bool colorWindowState = ppu_getWindowState(ppu, 5, x);
     if(
       ppu->clipMode == 3 ||
@@ -540,6 +653,8 @@ static void ppu_handlePixel(Ppu* ppu, int x, int y) {
     if((mathEnabled && ppu->addSubscreen) || ppu->pseudoHires || ppu->mode == 5 || ppu->mode == 6) {
       secondLayer = ppu_getPixel(ppu, x, y, true, &r2, &g2, &b2);
     }
+    mainCgram = (uint8_t) mainIndex;
+    mainPrio = (uint8_t) mainPriority;
     // TODO: subscreen pixels can be clipped to black as well
     // TODO: math for subscreen pixels (add/sub sub to main)
     if(mathEnabled) {
@@ -577,6 +692,18 @@ static void ppu_handlePixel(Ppu* ppu, int x, int y) {
       (uint32_t) wr | ((uint32_t) wg << 8) | ((uint32_t) wb << 16) | 0xff000000u;
     wideKeep[(y - 1) * PPU_WIDE_MAX_WIDTH + x + wideLineExtra] =
       (x < 0 || x >= 256) && (mainLayer == 4 || mainLayer == 6) && wideObjKeep[x + wideLineExtra];
+  }
+  if(glowOn && y >= 1 && y <= 239) {
+    // brilho: o pixel da tela principal é de um sprite marcado
+    glowMap[(y - 1) * PPU_WIDE_MAX_WIDTH + x + wideLineExtra] =
+      (mainLayer == 4 || mainLayer == 6) ? curObjGlow[x + curObjOffset] : 0;
+  }
+  if(layersOn && y >= 1 && y <= 239) {
+    // camadas: plano de fundo 1-4, sprite 0x80 | entrada, fundo 0
+    layerMap[(y - 1) * PPU_WIDE_MAX_WIDTH + x + wideLineExtra] =
+      mainLayer < 4 ? (uint8_t) ((mainLayer + 1) | (mainPrio ? 0x40 : 0)) :
+      (mainLayer == 4 || mainLayer == 6) ? (uint8_t) (0x80 | curObjEntry[x + curObjOffset]) : 0;
+    colorMap[(y - 1) * PPU_WIDE_MAX_WIDTH + x + wideLineExtra] = mainCgram;
   }
   if(x < 0 || x >= 256) return;
   int row = (y - 1) + (ppu->evenFrame ? 0 : 239);
@@ -646,6 +773,7 @@ static int ppu_getPixel(Ppu* ppu, int x, int y, bool sub, int* r, int* g, int* b
     }
     if(pixel > 0) {
       layer = curLayer;
+      mainPrio = (uint8_t) curPriority;
       break;
     }
   }
@@ -655,6 +783,7 @@ static int ppu_getPixel(Ppu* ppu, int x, int y, bool sub, int* r, int* g, int* b
     *b = ((pixel & 0xc0) >> 3) | ((pixel & 0x400) >> 8);
   } else {
     uint16_t color = ppu->cgram[pixel & 0xff];
+    mainCgram = (uint8_t) (pixel & 0xff);
     *r = color & 0x1f;
     *g = (color >> 5) & 0x1f;
     *b = (color >> 10) & 0x1f;
@@ -841,7 +970,8 @@ static void ppu_evaluateSprites(Ppu* ppu, int line) {
   uint8_t index = ppu->objPriority ? (ppu->oamAdr & 0xfe) : 0;
   int spritesFound = 0;
   int tilesFound = 0;
-  uint8_t foundSprites[32] = {};
+  uint8_t foundSprites[128] = {};
+  int maxSprites = spriteLimitOn ? 32 : 128;
   // iterate over oam to find sprites in range
   for(int i = 0; i < 128; i++) {
     uint8_t y = ppu->oam[index] >> 8;
@@ -856,18 +986,29 @@ static void ppu_evaluateSprites(Ppu* ppu, int line) {
       if(x > 255) x -= 512;
       // if in x-range, record
       if(x > -spriteSize) {
-        // break if we found 32 sprites already
-        spritesFound++;
-        if(spritesFound > 32) {
-          ppu->rangeOver = true;
-          spritesFound = 32;
-          break;
-        }
-        foundSprites[spritesFound - 1] = index;
+        // break if we found 32 sprites already (sem limite: só marca e segue)
+        if(spritesFound == 32) ppu->rangeOver = true;
+        if(spritesFound == maxSprites) break;
+        foundSprites[spritesFound++] = index;
       }
     }
     index += 2;
   }
+  if(!spriteLimitOn) {
+    // sem limite: a flag timeOver como no original (tiles dos 32 primeiros)
+    int tiles = 0;
+    for(int i = 0; i < spritesFound && i < 32; i++) {
+      index = foundSprites[i];
+      int spriteSize = spriteSizes[ppu->objSize][(ppu->highOam[index >> 3] >> ((index & 7) + 1)) & 1];
+      int x = ppu->oam[index] & 0xff;
+      x |= ((ppu->highOam[index >> 3] >> (index & 7)) & 1) << 8;
+      if(x > 255) x -= 512;
+      for(int col = 0; col < spriteSize; col += 8)
+        if(col + x > -8 && col + x < 256) tiles++;
+    }
+    if(tiles > 34) ppu->timeOver = true;
+  }
+  int maxTiles = spriteLimitOn ? 34 : 128 * 8;
   // iterate over found sprites backwards to fetch max 34 tile slivers
   for(int i = spritesFound; i > 0; i--) {
     index = foundSprites[i - 1];
@@ -890,7 +1031,7 @@ static void ppu_evaluateSprites(Ppu* ppu, int line) {
         if(col + x > -8 && col + x < 256) {
           // break if we found > 34 8*1 slivers already
           tilesFound++;
-          if(tilesFound > 34) {
+          if(tilesFound > maxTiles) {
             ppu->timeOver = true;
             break;
           }
@@ -912,11 +1053,13 @@ static void ppu_evaluateSprites(Ppu* ppu, int line) {
             if(pixel > 0 && screenCol >= 0 && screenCol < 256) {
               ppu->objPixelBuffer[screenCol] = 0x80 + 16 * palette + pixel;
               ppu->objPriorityBuffer[screenCol] = (ppu->oam[index + 1] & 0x3000) >> 12;
+              if(glowOn) glowObjLine[screenCol] = (glowSprites[index >> 4] >> ((index >> 1) & 7)) & 1 ? (uint8_t)((index >> 1) + 1) : 0;
+              if(layersOn) objEntryLine[screenCol] = (uint8_t)(index >> 1);
             }
           }
         }
       }
-      if(tilesFound > 34) break; // break out of sprite-loop if max tiles found
+      if(tilesFound > maxTiles) break; // break out of sprite-loop if max tiles found
     }
   }
 }
@@ -973,6 +1116,8 @@ static void ppu_evaluateSpritesWide(Ppu* ppu, int line) {
           wideObjPixel[screenCol + e] = 0x80 + 16 * palette + pixel;
           wideObjPriority[screenCol + e] = (ppu->oam[index + 1] & 0x3000) >> 12;
           wideObjKeep[screenCol + e] = (wideKeepSprites[index >> 4] >> ((index >> 1) & 7)) & 1;
+          if(glowOn) wideObjGlow[screenCol + e] = (glowSprites[index >> 4] >> ((index >> 1) & 7)) & 1 ? (uint8_t)((index >> 1) + 1) : 0;
+          if(layersOn) wideObjEntry[screenCol + e] = (uint8_t)(index >> 1);
         }
       }
     }
@@ -1458,6 +1603,10 @@ static void interp_decode(const uint16_t* oam, const uint8_t* hi, InterpSprite* 
 // o mais perto, em qualquer entrada (a mesma entrada desempata). Sem par (o
 // desenho mudou, como na troca de pose), o sprite anda como o vizinho com par
 // mais perto (a outra parte do mesmo personagem); sem vizinho, fica onde está.
+// O casamento pelo desenho erra quando o jogo grava cada pose do personagem nos
+// mesmos tiles da VRAM (o X1 faz isso com o X): o mesmo tile vira outra parte
+// do corpo e o par fica errado. Por isso o movimento dado pelo jogo
+// (ppu_interp_set_motion) vem antes: a entrada com movimento não procura par.
 static void interp_sprites(Ppu* out, int prev, float back) {
   static InterpSprite n[128], p[128];
   interp_decode(interpOam[interpCur], interpHighOam[interpCur], n);
@@ -1467,9 +1616,19 @@ static void interp_sprites(Ppu* out, int prev, float back) {
   bool used[128] = {false};
   bool matched[128] = {false};
   int mdx[128], mdy[128];
+  const uint8_t* given = interpMotionValid[interpCur];
   for(int i = 0; i < 128; i++) {
     mdx[i] = mdy[i] = 0;
     if(!n[i].visible) continue;
+    if(given[i >> 3] & (1 << (i & 7))) {
+      matched[i] = true;
+      mdx[i] = interpMotion[interpCur][i][0];
+      mdy[i] = interpMotion[interpCur][i][1];
+      continue;
+    }
+  }
+  for(int i = 0; i < 128; i++) {
+    if(!n[i].visible || matched[i]) continue;
     int best = -1, bestD = 1 << 30;
     for(int j = 0; j < 128; j++) {
       if(used[j] || !p[j].visible || p[j].attr != n[i].attr || p[j].size != n[i].size) continue;

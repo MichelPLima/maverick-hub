@@ -36,6 +36,16 @@ void snes_frame_set_buttons(uint16_t held) {
 
 static uint32_t s_interp[PPU_WIDE_MAX_WIDTH * 239];
 static int s_interp_w, s_interp_h;
+/* Brilho: mapa de cada imagem (snes_frame_glow, snes_frame_interp_glow). */
+static bool s_glow_on;
+static uint8_t s_glow[PPU_WIDE_MAX_WIDTH * 239];
+static uint8_t s_interp_glow[PPU_WIDE_MAX_WIDTH * 239];
+/* Camadas: mapa de cada imagem (snes_frame_layers, snes_frame_interp_layers). */
+static bool s_layers_on;
+static uint8_t s_layers[PPU_WIDE_MAX_WIDTH * 239];
+static uint8_t s_interp_layers[PPU_WIDE_MAX_WIDTH * 239];
+static uint8_t s_colors[PPU_WIDE_MAX_WIDTH * 239]; /* índice da CGRAM */
+static uint8_t s_interp_colors[PPU_WIDE_MAX_WIDTH * 239];
 static int s_mask_left, s_mask_right; /* tarja das margens (snes_frame_mask_wide) */
 static SnesImageOverlay s_overlay;
 static void *s_overlay_user;
@@ -49,6 +59,42 @@ void snes_frame_set_overlay(SnesImageOverlay fn, void *user) {
   s_overlay = fn;
   s_overlay_user = user;
 }
+
+/* Mapa (do brilho ou das camadas) do último quadro desenhado, com stride = w. */
+static void extract_map(const uint8_t *map, int gw, int gh, uint8_t *glow, int w, int h) {
+  if (!map) return;
+  for (int y = 0; y < h; y++) {
+    if (y < gh && w <= gw) memcpy(glow + (size_t)y * w, map + (size_t)y * PPU_WIDE_MAX_WIDTH, (size_t)w);
+    else memset(glow + (size_t)y * w, 0, (size_t)w);
+  }
+}
+
+static void extract_glow(uint8_t *glow, int w, int h) {
+  int gw, gh;
+  const uint8_t *map = ppu_glow_map(&gw, &gh);
+  extract_map(map, gw, gh, glow, w, h);
+}
+
+static void extract_layers(uint8_t *layers, uint8_t *colors, int w, int h) {
+  int gw, gh;
+  const uint8_t *map = ppu_layer_map(&gw, &gh);
+  extract_map(map, gw, gh, layers, w, h);
+  map = ppu_color_map(&gw, &gh);
+  extract_map(map, gw, gh, colors, w, h);
+}
+
+/* A tarja do widescreen esconde os sprites: o brilho some junto (valor 0);
+ * no mapa das camadas, a tarja é SNES_LAYER_NONE. */
+static void mask_map(uint8_t *glow, int w, int h, int left, int right, uint8_t value) {
+  if (left > w) left = w;
+  if (right > w) right = w;
+  for (int y = 0; y < h; y++) {
+    memset(glow + (size_t)y * w, value, (size_t)left);
+    memset(glow + (size_t)y * w + (w - right), value, (size_t)right);
+  }
+}
+
+static void mask_glow(uint8_t *glow, int w, int h, int left, int right) { mask_map(glow, w, h, left, right, 0); }
 
 /* Imagem da PPU (ou da cópia do quadro intermediário) em RGBA. */
 static void extract_ppu(const Ppu *ppu, uint32_t *image, int *out_w, int *out_h) {
@@ -76,7 +122,39 @@ static void extract_ppu(const Ppu *ppu, uint32_t *image, int *out_w, int *out_h)
   }
 }
 
-static void extract_image(Snes *snes) { extract_ppu(snes->ppu, s_image, &s_w, &s_h); }
+static void extract_image(Snes *snes) {
+  extract_ppu(snes->ppu, s_image, &s_w, &s_h);
+  if (s_glow_on) extract_glow(s_glow, s_w, s_h);
+  if (s_layers_on) extract_layers(s_layers, s_colors, s_w, s_h);
+}
+
+void snes_frame_set_layers(bool on) {
+  if (on && !s_layers_on) memset(s_layers, 0, sizeof(s_layers));
+  s_layers_on = on;
+  ppu_layers_set_enabled(on);
+}
+
+void snes_frame_set_sprite_limit(bool on) { ppu_sprite_limit_set(on); }
+
+const uint8_t *snes_frame_layers(void) { return s_layers_on ? s_layers : NULL; }
+const uint8_t *snes_frame_interp_layers(void) { return s_layers_on ? s_interp_layers : NULL; }
+const uint8_t *snes_frame_colors(void) { return s_layers_on ? s_colors : NULL; }
+const uint8_t *snes_frame_interp_colors(void) { return s_layers_on ? s_interp_colors : NULL; }
+
+void snes_frame_set_glow(bool on) {
+  if (on && !s_glow_on) memset(s_glow, 0, sizeof(s_glow));
+  s_glow_on = on;
+  ppu_glow_set_enabled(on);
+}
+
+void snes_frame_set_glow_sprites(const uint8_t mask[16]) { ppu_glow_set_sprites(mask); }
+const uint8_t *snes_frame_glow(void) { return s_glow_on ? s_glow : NULL; }
+const uint8_t *snes_frame_interp_glow(void) { return s_glow_on ? s_interp_glow : NULL; }
+
+void snes_frame_wide_mask(int *left, int *right) {
+  *left = s_mask_left;
+  *right = s_mask_right;
+}
 
 void snes_frame_set_interp(bool on) { ppu_interp_set_enabled(on); }
 
@@ -86,8 +164,16 @@ const uint32_t *snes_frame_interp(float t, int *w, int *h) {
   Ppu *copy = ppu_interp_render(snes->ppu, t);
   if (!copy) return NULL;
   extract_ppu(copy, s_interp, &s_interp_w, &s_interp_h);
-  if (s_interp_w > 256 && (s_mask_left || s_mask_right))
+  if (s_glow_on) extract_glow(s_interp_glow, s_interp_w, s_interp_h);
+  if (s_layers_on) extract_layers(s_interp_layers, s_interp_colors, s_interp_w, s_interp_h);
+  if (s_interp_w > 256 && (s_mask_left || s_mask_right)) {
     ppu_wide_apply_mask(s_interp, s_interp_w, s_mask_left, s_mask_right);
+    if (s_glow_on) mask_glow(s_interp_glow, s_interp_w, s_interp_h, s_mask_left, s_mask_right);
+    if (s_layers_on) {
+      mask_map(s_interp_layers, s_interp_w, s_interp_h, s_mask_left, s_mask_right, SNES_LAYER_NONE);
+      mask_map(s_interp_colors, s_interp_w, s_interp_h, s_mask_left, s_mask_right, 0);
+    }
+  }
   run_overlay(s_interp, s_interp_w, s_interp_h);
   *w = s_interp_w;
   *h = s_interp_h;
@@ -113,33 +199,41 @@ static void extract_audio(Snes *snes) {
   s_last_offset = cur;
 }
 
-static SnesFrameHook s_before_render;
-static SnesFrameHook s_after_render;
-static void *s_hook_user;
+static struct {
+  SnesFrameHook before, after;
+  void *user;
+} s_hooks[SNES_FRAME_HOOK_SLOTS];
+static bool s_any_hook;
 
-void snes_frame_set_render_hooks(SnesFrameHook before_render, SnesFrameHook after_render, void *user) {
-  s_before_render = before_render;
-  s_after_render = after_render;
-  s_hook_user = user;
+void snes_frame_set_render_hooks(int slot, SnesFrameHook before_render, SnesFrameHook after_render, void *user) {
+  if (slot < 0 || slot >= SNES_FRAME_HOOK_SLOTS) return;
+  s_hooks[slot].before = before_render;
+  s_hooks[slot].after = after_render;
+  s_hooks[slot].user = user;
+  s_any_hook = false;
+  for (int i = 0; i < SNES_FRAME_HOOK_SLOTS; i++)
+    if (s_hooks[i].before || s_hooks[i].after) s_any_hook = true;
 }
 
 /* O mesmo que snes_runFrame do LakeSnes, com os ganchos entre o fim do
  * vblank (o NMI do jogo já mandou o OAM e a VRAM) e a primeira linha. */
 static void run_frame(Snes *snes) {
   while (snes->inVblank) cpu_runOpcode(snes->cpu);
-  if (s_before_render) s_before_render(s_hook_user);
+  for (int i = 0; i < SNES_FRAME_HOOK_SLOTS; i++)
+    if (s_hooks[i].before) s_hooks[i].before(s_hooks[i].user);
   uint32_t frame = snes->frames;
   while (!snes->inVblank && frame == snes->frames) cpu_runOpcode(snes->cpu);
   int catchup = (int)snes->apuCatchupCycles;
   int ran = apu_runCycles(snes->apu, catchup);
   snes->apuCatchupCycles -= (double)ran;
-  if (s_after_render) s_after_render(s_hook_user);
+  for (int i = 0; i < SNES_FRAME_HOOK_SLOTS; i++)
+    if (s_hooks[i].after) s_hooks[i].after(s_hooks[i].user);
 }
 
 void snes_frame_run(void) {
   Snes *snes = snesrecomp_get_snes();
   if (!snes) return;
-  if (s_before_render || s_after_render) run_frame(snes);
+  if (s_any_hook) run_frame(snes);
   else snes_runFrame(snes);
   /* O laço para no começo do vblank, antes do NMI: é o brilho das últimas
    * linhas desenhadas. */
@@ -161,7 +255,14 @@ uint8_t *snes_frame_high_oam(void) {
 void snes_frame_mask_wide(int left, int right) {
   s_mask_left = left > 0 ? left : 0;
   s_mask_right = right > 0 ? right : 0;
-  if (s_w > 256 && (s_mask_left || s_mask_right)) ppu_wide_apply_mask(s_image, s_w, s_mask_left, s_mask_right);
+  if (s_w > 256 && (s_mask_left || s_mask_right)) {
+    ppu_wide_apply_mask(s_image, s_w, s_mask_left, s_mask_right);
+    if (s_glow_on) mask_glow(s_glow, s_w, s_h, s_mask_left, s_mask_right);
+    if (s_layers_on) {
+      mask_map(s_layers, s_w, s_h, s_mask_left, s_mask_right, SNES_LAYER_NONE);
+      mask_map(s_colors, s_w, s_h, s_mask_left, s_mask_right, 0);
+    }
+  }
   run_overlay(s_image, s_w, s_h);
 }
 

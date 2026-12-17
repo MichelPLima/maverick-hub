@@ -51,6 +51,8 @@ typedef ptrdiff_t GLintptr;
 #define GL_RGBA8 0x8058
 #define GL_RED 0x1903
 #define GL_R8 0x8229
+#define GL_RG 0x8227
+#define GL_RG8 0x822B
 #define GL_VENDOR 0x1F00
 #define GL_RENDERER 0x1F01
 #define GL_VERSION 0x1F02
@@ -75,6 +77,9 @@ typedef ptrdiff_t GLintptr;
 #define GL_FRAMEBUFFER 0x8D40
 #define GL_COLOR_ATTACHMENT0 0x8CE0
 #define GL_FRAMEBUFFER_COMPLETE 0x8CD5
+#define GL_FRAMEBUFFER_BINDING 0x8CA6
+#define GL_ONE_MINUS_SRC_COLOR 0x0301
+#define GL_TEXTURE1 0x84C1
 
 #define MMX_GL_FUNCS(X)                                                                          \
   X(void, glGenTextures, (GLsizei n, GLuint *t))                                                 \
@@ -120,6 +125,7 @@ typedef ptrdiff_t GLintptr;
   X(void, glUniform1f, (GLint loc, GLfloat v))                                                   \
   X(void, glUniform2f, (GLint loc, GLfloat a, GLfloat b))                                        \
   X(void, glUniform4f, (GLint loc, GLfloat a, GLfloat b, GLfloat c, GLfloat d))                  \
+  X(void, glUniform4fv, (GLint loc, GLsizei n, const GLfloat *v))                               \
   X(void, glGenVertexArrays, (GLsizei n, GLuint *a))                                             \
   X(void, glDeleteVertexArrays, (GLsizei n, const GLuint *a))                                    \
   X(void, glBindVertexArray, (GLuint a))                                                         \
@@ -136,7 +142,8 @@ typedef ptrdiff_t GLintptr;
   X(void, glBindFramebuffer, (GLenum target, GLuint f))                                          \
   X(void, glFramebufferTexture2D,                                                                \
     (GLenum target, GLenum attachment, GLenum textarget, GLuint tex, GLint level))               \
-  X(GLenum, glCheckFramebufferStatus, (GLenum target))
+  X(GLenum, glCheckFramebufferStatus, (GLenum target))                                           \
+  X(void, glGetIntegerv, (GLenum pname, GLint *v))
 
 #define MMX_GL_DECLARE(ret, name, args)                                                          \
   typedef ret(MMX_GLAPI *PFN_mmx_##name) args;                                                   \
@@ -183,6 +190,7 @@ MMX_GL_FUNCS(MMX_GL_DECLARE)
 #define glUniform1f mmx_glUniform1f
 #define glUniform2f mmx_glUniform2f
 #define glUniform4f mmx_glUniform4f
+#define glUniform4fv mmx_glUniform4fv
 #define glGenVertexArrays mmx_glGenVertexArrays
 #define glDeleteVertexArrays mmx_glDeleteVertexArrays
 #define glBindVertexArray mmx_glBindVertexArray
@@ -198,6 +206,7 @@ MMX_GL_FUNCS(MMX_GL_DECLARE)
 #define glBindFramebuffer mmx_glBindFramebuffer
 #define glFramebufferTexture2D mmx_glFramebufferTexture2D
 #define glCheckFramebufferStatus mmx_glCheckFramebufferStatus
+#define glGetIntegerv mmx_glGetIntegerv
 #endif
 
 /* Carrega as funções com o contexto atual. Devolve false e escreve o nome da

@@ -399,8 +399,8 @@ void mmx1_wide_set_extra(int extra) {
   s_tiles = tiles;
   s_spawn = (extra + 31) & ~31;
   snes_frame_set_wide(extra);
-  if (extra > 0) snes_frame_set_render_hooks(hud_before_render, hud_after_render, NULL);
-  else if (s_extra_hooks) snes_frame_set_render_hooks(NULL, NULL, NULL);
+  if (extra > 0) snes_frame_set_render_hooks(SNES_FRAME_HOOK_WIDE, hud_before_render, hud_after_render, NULL);
+  else if (s_extra_hooks) snes_frame_set_render_hooks(SNES_FRAME_HOOK_WIDE, NULL, NULL, NULL);
   s_extra_hooks = extra > 0;
 }
 

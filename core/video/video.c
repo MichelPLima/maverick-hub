@@ -10,8 +10,18 @@
 #include "font_heavy.h"
 #include "gl.h"
 
-const char *const video_filter_names[] = {"nearest", "sharp", "scanlines", "crt", NULL};
+const char *const video_filter_names[] = {"nearest", "sharp", "scanlines", "crt", "smooth", NULL};
 const char *const video_aspect_names[] = {"square", "tv", "stretch", NULL};
+const char *const video_color_names[] = {"original", "tv", "vivid", NULL};
+
+/* Ajuste de cor de cada VideoColor: gama, saturação, contraste. TV: meios-tons
+ * mais escuros, como num CRT (gama ~2,5 contra os 2,2 de um monitor), e um
+ * pouco mais de saturação; Vivo: saturação e contraste maiores. */
+static const float k_grade[VIDEO_COLOR_COUNT][3] = {
+    {1.0f, 1.0f, 1.0f},
+    {1.15f, 1.08f, 1.0f},
+    {1.0f, 1.3f, 1.06f},
+};
 
 /* ---- shaders ------------------------------------------------------------ */
 
@@ -47,6 +57,15 @@ static const char *k_fs_game_common =
     "uniform vec2 u_out;\n"
     "uniform float u_curve;\n"
     "uniform float u_mask;\n"
+    "uniform vec4 u_grade;\n"
+    /* Ajuste de cor (VideoColor): gama, saturação e contraste. */
+    "vec3 grade(vec3 c) {\n"
+    "  c = pow(max(c, vec3(0.0)), vec3(u_grade.x));\n"
+    "  float l = dot(c, vec3(0.299, 0.587, 0.114));\n"
+    "  c = mix(vec3(l), c, u_grade.y);\n"
+    "  return clamp((c - 0.5) * u_grade.z + 0.5, 0.0, 1.0);\n"
+    "}\n"
+    "vec3 tex_rgb(vec2 uv) { return grade(texture(u_tex, uv).rgb); }\n"
     /* Amostra nítida: a cor do texel inteiro, interpolando só na faixa de um
      * pixel da janela em volta da borda entre dois texels (textura em LINEAR). */
     "vec3 sharp_sample(vec2 uv) {\n"
@@ -56,7 +75,7 @@ static const char *k_fs_game_common =
     "  vec2 d = fract(t) - 0.5;\n"
     "  vec2 r = 0.5 - 0.5 / s;\n"
     "  vec2 g = (d - clamp(d, -r, r)) * s;\n"
-    "  return texture(u_tex, (i + 0.5 + g) / u_src).rgb;\n"
+    "  return tex_rgb((i + 0.5 + g) / u_src);\n"
     "}\n"
     /* Só a coluna nítida, linha exata (para as scanlines). */
     "vec3 row_sample(vec2 uv, float row) {\n"
@@ -66,7 +85,7 @@ static const char *k_fs_game_common =
     "  float d = fract(t.x) - 0.5;\n"
     "  float r = 0.5 - 0.5 / s;\n"
     "  float g = (d - clamp(d, -r, r)) * s;\n"
-    "  return texture(u_tex, vec2((i + 0.5 + g) / u_src.x, (row + 0.5) / u_src.y)).rgb;\n"
+    "  return tex_rgb(vec2((i + 0.5 + g) / u_src.x, (row + 0.5) / u_src.y));\n"
     "}\n"
     "vec3 to_lin(vec3 c) { return c * c; }\n"
     "vec3 to_srgb(vec3 c) { return sqrt(max(c, vec3(0.0))); }\n"
@@ -86,7 +105,7 @@ static const char *k_fs_game_common =
     "}\n";
 
 static const char *k_fs_nearest =
-    "void main() { o_color = vec4(texture(u_tex, v_uv).rgb, 1.0); }\n";
+    "void main() { o_color = vec4(tex_rgb(v_uv), 1.0); }\n";
 
 static const char *k_fs_sharp = "void main() { o_color = vec4(sharp_sample(v_uv), 1.0); }\n";
 
@@ -105,7 +124,7 @@ static const char *k_fs_crt =
     "  vec2 uv = curve(v_uv);\n"
     "  if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) { o_color = vec4(0.0, 0.0, 0.0, 1.0); return; }\n"
     "  vec3 c = scanlines(uv);\n"
-    "  vec3 glow = to_lin(texture(u_tex, uv).rgb);\n"
+    "  vec3 glow = to_lin(tex_rgb(uv));\n"
     "  c = c * 1.45 + glow * 0.12;\n"
     "  float p = mod(floor(gl_FragCoord.x), 3.0);\n"
     "  vec3 m = p < 1.0 ? vec3(1.0, 0.72, 0.72) : p < 2.0 ? vec3(0.72, 1.0, 0.72) : vec3(0.72, 0.72, 1.0);\n"
@@ -115,10 +134,202 @@ static const char *k_fs_crt =
     "  o_color = vec4(to_srgb(c * mix(1.0, v, u_curve)), 1.0);\n"
     "}\n";
 
+/* Suavizado: os degraus de pixel viram diagonais de 45 graus. Para cada
+ * ponto da tela, o texel P em que ele cai e o canto de P mais perto (direção
+ * s). Os dois vizinhos do lado desse canto, H (na horizontal) e V (na
+ * vertical), decidem: se têm a mesma cor, diferente da de P, e cada um é
+ * diferente do vizinho do lado oposto ao outro (Ho, Vo), o canto de P é
+ * cortado por uma reta de 45 graus que passa no meio das duas bordas, e o
+ * triângulo do canto fica com a cor de H e V. A condição dos opostos guarda
+ * as linhas finas e as pontas de linhas retas (a regra é a do EPX/Scale2x,
+ * aqui com a escala livre). "Mesma cor" é a distância em YUV abaixo de um
+ * limiar, para tons quase iguais do mesmo desenho contarem juntos. A reta tem
+ * a borda suavizada na largura de um pixel da tela; fora do corte vale a
+ * amostra nítida. */
+static const char *k_fs_smooth =
+    "vec3 texel(vec2 i) { return tex_rgb((clamp(i, vec2(0.0), u_src - 1.0) + 0.5) / u_src); }\n"
+    "float cdist(vec3 a, vec3 b) {\n"
+    "  vec3 d = a - b;\n"
+    "  float y = dot(d, vec3(0.299, 0.587, 0.114));\n"
+    "  float u = dot(d, vec3(-0.169, -0.331, 0.5));\n"
+    "  float v = dot(d, vec3(0.5, -0.419, -0.081));\n"
+    "  return abs(y) + 0.5 * (abs(u) + abs(v));\n"
+    "}\n"
+    "bool same(vec3 a, vec3 b) { return cdist(a, b) < 0.08; }\n"
+    "void main() {\n"
+    "  vec2 t = v_uv * u_src;\n"
+    "  vec2 i = floor(t);\n"
+    "  vec2 f = t - i - 0.5;\n"
+    "  vec2 s = vec2(f.x < 0.0 ? -1.0 : 1.0, f.y < 0.0 ? -1.0 : 1.0);\n"
+    "  vec3 c = sharp_sample(v_uv);\n"
+    "  vec3 p = texel(i);\n"
+    "  vec3 h = texel(i + vec2(s.x, 0.0));\n"
+    "  vec3 v = texel(i + vec2(0.0, s.y));\n"
+    "  if (same(h, v) && !same(p, h) && !same(h, texel(i + vec2(0.0, -s.y))) && !same(v, texel(i + vec2(-s.x, 0.0)))) {\n"
+    /* distância à reta (texels, na diagonal) vezes pixels da tela por texel */
+    "    float k = max(u_out.x / u_src.x, 1.0);\n"
+    "    float a = clamp((dot(s, f) - 0.5) * 0.7071 * k + 0.5, 0.0, 1.0);\n"
+    "    c = mix(c, mix(h, v, 0.5), a);\n"
+    "  }\n"
+    "  o_color = vec4(c, 1.0);\n"
+    "}\n";
+
+/* Brilho (video_upload_glow). Extração: a cor do jogo vezes a máscara, numa
+ * textura do tamanho da imagem (pixels exatos, por isso texelFetch). Com
+ * u_gain.x = 1, os pixels com alfa em u_mask (video_upload_glow_color) usam a
+ * cor de lá no lugar da do jogo. */
+static const char *k_fs_glow_extract =
+    "out vec4 o_color;\n"
+    "uniform sampler2D u_tex;\n"
+    "uniform sampler2D u_tex2;\n"
+    "uniform sampler2D u_mask;\n"
+    "uniform vec4 u_gain;\n"
+    "void main() {\n"
+    "  ivec2 p = ivec2(gl_FragCoord.xy);\n"
+    "  vec3 c = texelFetch(u_tex, p, 0).rgb;\n"
+    "  if (u_gain.x > 0.5) {\n"
+    "    vec4 g = texelFetch(u_mask, p, 0);\n"
+    "    c = mix(c, g.rgb, g.a);\n"
+    "  }\n"
+    "  o_color = vec4(c * texelFetch(u_tex2, p, 0).r, 1.0);\n"
+    "}\n";
+
+/* Desfoque gaussiano numa direção. u_size: tamanho do destino; a origem é
+ * lida em LINEAR (no destino de meia resolução, isso já faz a média 2x2). */
+static const char *k_fs_glow_blur =
+    "out vec4 o_color;\n"
+    "uniform sampler2D u_tex;\n"
+    "uniform vec2 u_size;\n"
+    "uniform vec2 u_dir;\n"
+    "uniform float u_sigma;\n"
+    "void main() {\n"
+    "  vec2 uv = gl_FragCoord.xy / u_size;\n"
+    "  vec2 st = u_dir / u_size;\n"
+    "  vec3 acc = vec3(0.0);\n"
+    "  float ws = 0.0;\n"
+    "  for (int i = -12; i <= 12; i++) {\n"
+    "    float f = float(i);\n"
+    "    float w = exp(-f * f / (2.0 * u_sigma * u_sigma));\n"
+    "    acc += texture(u_tex, uv + st * f).rgb * w;\n"
+    "    ws += w;\n"
+    "  }\n"
+    "  o_color = vec4(acc / ws, 1.0);\n"
+    "}\n";
+
+/* Composição por cima do jogo, no retângulo dele: os dois halos somados; em
+ * cima do próprio sprite o halo é menor, para não apagar o desenho. Mistura
+ * "tela" (GL_ONE, GL_ONE_MINUS_SRC_COLOR). A curvatura é a do CRT. */
+static const char *k_fs_glow_composite =
+    "in vec2 v_uv;\n"
+    "out vec4 o_color;\n"
+    "uniform sampler2D u_tex;\n"
+    "uniform sampler2D u_tex2;\n"
+    "uniform sampler2D u_mask;\n"
+    "uniform float u_curve;\n"
+    "uniform vec4 u_gain;\n"
+    "void main() {\n"
+    "  vec2 uv = v_uv;\n"
+    "  if (u_curve > 0.0) {\n"
+    "    vec2 c = uv * 2.0 - 1.0;\n"
+    "    c *= 1.0 + vec2(0.035, 0.05) * (c.yx * c.yx);\n"
+    "    uv = c * 0.5 + 0.5;\n"
+    "    if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) { o_color = vec4(0.0); return; }\n"
+    "  }\n"
+    "  vec3 g = texture(u_tex, uv).rgb * u_gain.x + texture(u_tex2, uv).rgb * u_gain.y;\n"
+    "  g *= mix(1.0, u_gain.w, texture(u_mask, uv).r) * u_gain.z;\n"
+    "  o_color = vec4(g, 1.0);\n"
+    "}\n";
+
+/* Mancha de luz (rastro): v_uv em raios a partir do centro, cor do vértice
+ * com a força no alfa. Mesma mistura da composição. */
+static const char *k_fs_glow_spot =
+    "in vec2 v_uv;\n"
+    "in vec4 v_color;\n"
+    "out vec4 o_color;\n"
+    "void main() { o_color = vec4(v_color.rgb * v_color.a * exp(-dot(v_uv, v_uv)), 1.0); }\n";
+
+/* Luz no cenário (video_upload_light): a imagem do jogo com as luzes, numa
+ * textura do tamanho dela, que os filtros leem no lugar da original. u_tex2:
+ * códigos das camadas; u_mask: peso de cada código (256 x 1); u_lpos: x, y,
+ * 1/raio², força; u_lcol: cor. A luz soma ao pixel a própria cor vezes a luz
+ * (o que já é claro fica mais claro) e um pouco da cor da luz (o escuro
+ * também acende); o resultado é comprimido perto do branco para não lavar.
+ * u_emit: luz de área do cenário que brilha (a imagem emissiva desfocada, em
+ * um quarto da resolução), vezes u_sigma; u_size: tamanho da imagem.
+ * Profundidade (VideoDepth): o canal G de u_mask é o peso do fundo distante
+ * de cada código; u_depth: cor da névoa e 1 ligado. O desfoque é um binomial
+ * 3x3 que só soma vizinhos do fundo; depois tira 35% da saturação e leva 22%
+ * para a névoa. */
+static const char *k_fs_light =
+    "out vec4 o_color;\n"
+    "uniform sampler2D u_tex;\n"
+    "uniform sampler2D u_tex2;\n"
+    "uniform sampler2D u_mask;\n"
+    "uniform vec4 u_lpos[16];\n"
+    "uniform vec4 u_lcol[16];\n"
+    "uniform vec4 u_gain;\n"
+    "uniform sampler2D u_emit;\n"
+    "uniform vec2 u_size;\n"
+    "uniform float u_sigma;\n"
+    "uniform vec4 u_depth;\n"
+    "vec2 lut_at(ivec2 q) {\n"
+    "  int code = int(texelFetch(u_tex2, q, 0).r * 255.0 + 0.5);\n"
+    "  return texelFetch(u_mask, ivec2(code, 0), 0).rg;\n"
+    "}\n"
+    "void main() {\n"
+    "  ivec2 p = ivec2(gl_FragCoord.xy);\n"
+    "  vec3 c = texelFetch(u_tex, p, 0).rgb;\n"
+    "  vec2 lut = lut_at(p);\n"
+    "  float w = lut.r * u_gain.x;\n"
+    "  float dw = lut.g * u_depth.w;\n"
+    "  if (dw > 0.0) {\n"
+    "    ivec2 mx = ivec2(u_size) - 1;\n"
+    "    vec3 s = c * 4.0;\n"
+    "    float ws = 4.0;\n"
+    "    for (int j = -1; j <= 1; j++)\n"
+    "      for (int i = -1; i <= 1; i++) {\n"
+    "        if (i == 0 && j == 0) continue;\n"
+    "        ivec2 q = clamp(p + ivec2(i, j), ivec2(0), mx);\n"
+    "        if (lut_at(q).g <= 0.0) continue;\n"
+    "        float k = (i == 0 || j == 0) ? 2.0 : 1.0;\n"
+    "        s += texelFetch(u_tex, q, 0).rgb * k;\n"
+    "        ws += k;\n"
+    "      }\n"
+    "    vec3 b = s / ws;\n"
+    "    float l = dot(b, vec3(0.299, 0.587, 0.114));\n"
+    "    vec3 d = mix(mix(b, vec3(l), 0.35), u_depth.rgb, 0.22);\n"
+    "    c = mix(c, d, dw);\n"
+    "  }\n"
+    "  vec3 l = vec3(0.0);\n"
+    "  vec2 q = vec2(p) + 0.5;\n"
+    "  int n = int(u_gain.y);\n"
+    "  for (int i = 0; i < 16; i++) {\n"
+    "    if (i >= n) break;\n"
+    "    vec2 d = q - u_lpos[i].xy;\n"
+    "    float f = max(1.0 - dot(d, d) * u_lpos[i].z, 0.0);\n"
+    "    l += u_lcol[i].rgb * (f * f * u_lpos[i].w);\n"
+    "  }\n"
+    "  l += texture(u_emit, q / u_size).rgb * u_sigma;\n"
+    "  l *= w;\n"
+    "  vec3 add = (c * u_gain.z + u_gain.w) * l;\n"
+    "  o_color = vec4(c + add * (1.0 - c * 0.6), 1.0);\n"
+    "}\n";
+
 typedef struct Program {
   GLuint id;
   GLint xform, tex, src, out, curve, mask;
+  GLint tex2, size, dir, sigma, gain; /* brilho */
+  GLint grade;
+  GLint lpos, lcol, emit, depth; /* luz */
 } Program;
+
+/* Textura com framebuffer, para as passadas do brilho. */
+typedef struct Target {
+  GLuint tex, fbo;
+  int w, h;
+} Target;
+
+#define GLOW_MAX_SPOTS 1024
 
 /* ---- estado ------------------------------------------------------------- */
 
@@ -147,6 +358,34 @@ static struct {
   GLuint heavy_tex; /* fonte pesada (títulos) */
   float heavy_u, heavy_v;
   int heavy_per_row;
+  /* brilho */
+  Program glow_extract, glow_blur, glow_composite, glow_spot;
+  float glow_strength;
+  GLuint glow_mask_tex;
+  int glow_mask_w, glow_mask_h;
+  bool glow_valid; /* a máscara é da imagem enviada por último */
+  GLuint glow_color_tex; /* cores no lugar das do jogo (video_upload_glow_color) */
+  int glow_color_w, glow_color_h;
+  bool glow_color_valid;
+  Target glow_e, glow_t, glow_b1, glow_h, glow_b2;
+  /* luz no cenário */
+  Program light;
+  GLuint light_layers_tex, light_lut_tex;
+  int light_w, light_h;
+  bool light_valid; /* mapa e luzes da imagem enviada por último */
+  float light_pos[VIDEO_MAX_LIGHTS * 4], light_col[VIDEO_MAX_LIGHTS * 4];
+  int light_n;
+  float light_strength;
+  float light_depth[4]; /* névoa (rgb) e 1 com a profundidade ligada */
+  Target light_t;
+  GLuint light_emit_tex; /* máscara do que ilumina em volta (cenário que brilha) */
+  bool light_emit_valid;
+  Target light_e, light_h1, light_h2, light_q1, light_q2;
+  struct {
+    float x, y, r;
+    uint32_t rgba;
+  } spots[GLOW_MAX_SPOTS];
+  int nspots;
   int fb_w, fb_h;
   float gx, gy, gw, gh, gsx, gsy;
   Vertex *verts;
@@ -200,6 +439,16 @@ static bool link_program(Program *p, const char *const *fs_parts, int n) {
   p->out = glGetUniformLocation(p->id, "u_out");
   p->curve = glGetUniformLocation(p->id, "u_curve");
   p->mask = glGetUniformLocation(p->id, "u_mask");
+  p->tex2 = glGetUniformLocation(p->id, "u_tex2");
+  p->size = glGetUniformLocation(p->id, "u_size");
+  p->dir = glGetUniformLocation(p->id, "u_dir");
+  p->sigma = glGetUniformLocation(p->id, "u_sigma");
+  p->gain = glGetUniformLocation(p->id, "u_gain");
+  p->grade = glGetUniformLocation(p->id, "u_grade");
+  p->lpos = glGetUniformLocation(p->id, "u_lpos");
+  p->lcol = glGetUniformLocation(p->id, "u_lcol");
+  p->emit = glGetUniformLocation(p->id, "u_emit");
+  p->depth = glGetUniformLocation(p->id, "u_depth");
   return true;
 }
 
@@ -219,12 +468,22 @@ static GLuint make_texture(int w, int h, GLint ifmt, GLenum fmt, const void *dat
 bool video_init(bool gles) {
   memset(&V, 0, sizeof(V));
   V.gles = gles;
-  const char *game_fs[VIDEO_FILTER_COUNT] = {k_fs_nearest, k_fs_sharp, k_fs_scanlines, k_fs_crt};
+  const char *game_fs[VIDEO_FILTER_COUNT] = {k_fs_nearest, k_fs_sharp, k_fs_scanlines, k_fs_crt, k_fs_smooth};
   for (int i = 0; i < VIDEO_FILTER_COUNT; i++) {
     const char *parts[2] = {k_fs_game_common, game_fs[i]};
     if (!link_program(&V.game[i], parts, 2)) return false;
   }
   if (!link_program(&V.overlay, &k_fs_overlay, 1)) return false;
+  /* O brilho é opcional: sem os programas dele, o resto funciona. */
+  if (!link_program(&V.glow_extract, &k_fs_glow_extract, 1) || !link_program(&V.glow_blur, &k_fs_glow_blur, 1) ||
+      !link_program(&V.glow_composite, &k_fs_glow_composite, 1) || !link_program(&V.glow_spot, &k_fs_glow_spot, 1)) {
+    fprintf(stderr, "video: brilho indisponível\n");
+    V.glow_extract.id = 0;
+  }
+  if (!link_program(&V.light, &k_fs_light, 1)) {
+    fprintf(stderr, "video: luz no cenário indisponível\n");
+    V.light.id = 0;
+  }
 
   glGenVertexArrays(1, &V.vao);
   glBindVertexArray(V.vao);
@@ -287,7 +546,30 @@ bool video_init(bool gles) {
   return true;
 }
 
+static void target_free(Target *t) {
+  if (t->fbo) glDeleteFramebuffers(1, &t->fbo);
+  if (t->tex) glDeleteTextures(1, &t->tex);
+  memset(t, 0, sizeof(*t));
+}
+
 void video_shutdown(void) {
+  Program *glow[4] = {&V.glow_extract, &V.glow_blur, &V.glow_composite, &V.glow_spot};
+  for (int i = 0; i < 4; i++)
+    if (glow[i]->id) glDeleteProgram(glow[i]->id);
+  if (V.light.id) glDeleteProgram(V.light.id);
+  target_free(&V.light_t);
+  target_free(&V.light_e);
+  target_free(&V.light_h1);
+  target_free(&V.light_h2);
+  target_free(&V.light_q1);
+  target_free(&V.light_q2);
+  if (V.light_emit_tex) glDeleteTextures(1, &V.light_emit_tex);
+  if (V.light_layers_tex) glDeleteTextures(1, &V.light_layers_tex);
+  if (V.light_lut_tex) glDeleteTextures(1, &V.light_lut_tex);
+  Target *tg[5] = {&V.glow_e, &V.glow_t, &V.glow_b1, &V.glow_h, &V.glow_b2};
+  for (int i = 0; i < 5; i++) target_free(tg[i]);
+  if (V.glow_mask_tex) glDeleteTextures(1, &V.glow_mask_tex);
+  if (V.glow_color_tex) glDeleteTextures(1, &V.glow_color_tex);
   for (int i = 0; i < VIDEO_FILTER_COUNT; i++)
     if (V.game[i].id) glDeleteProgram(V.game[i].id);
   if (V.overlay.id) glDeleteProgram(V.overlay.id);
@@ -321,11 +603,123 @@ void video_upload_game(const uint32_t *rgba, int w, int h, int pitch) {
   }
   V.img_w = w;
   V.img_h = h;
+  V.glow_valid = false; /* a máscara (se houver) vem em seguida */
+  V.glow_color_valid = false;
+  V.light_valid = false;
+  V.nspots = 0;
   if (V.pixels)
     for (int y = 0; y < h; y++) memcpy(V.pixels + (size_t)y * w, rgba + (size_t)y * pitch, (size_t)w * 4);
   glBindTexture(GL_TEXTURE_2D, V.game_tex);
   glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
   glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, w, h, GL_RGBA, GL_UNSIGNED_BYTE, V.pixels ? V.pixels : rgba);
+}
+
+void video_set_glow_strength(float strength) { V.glow_strength = strength > 0 ? strength : 0; }
+
+void video_upload_glow(const uint8_t *mask, int w, int h, int pitch) {
+  V.glow_valid = false;
+  V.glow_color_valid = false;
+  if (!mask || w <= 0 || h <= 0 || !V.glow_extract.id) return;
+  if (w != V.glow_mask_w || h != V.glow_mask_h || !V.glow_mask_tex) {
+    if (V.glow_mask_tex) glDeleteTextures(1, &V.glow_mask_tex);
+    V.glow_mask_tex = make_texture(w, h, GL_R8, GL_RED, NULL, GL_NEAREST);
+    V.glow_mask_w = w;
+    V.glow_mask_h = h;
+  }
+  glBindTexture(GL_TEXTURE_2D, V.glow_mask_tex);
+  glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+  glPixelStorei(GL_UNPACK_ROW_LENGTH, pitch);
+  glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, w, h, GL_RED, GL_UNSIGNED_BYTE, mask);
+  glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
+  V.glow_valid = true;
+}
+
+void video_upload_glow_color(const uint32_t *rgba, int w, int h, int pitch) {
+  V.glow_color_valid = false;
+  if (!rgba || w <= 0 || h <= 0 || !V.glow_extract.id) return;
+  if (w != V.glow_color_w || h != V.glow_color_h || !V.glow_color_tex) {
+    if (V.glow_color_tex) glDeleteTextures(1, &V.glow_color_tex);
+    V.glow_color_tex = make_texture(w, h, GL_RGBA8, GL_RGBA, NULL, GL_NEAREST);
+    V.glow_color_w = w;
+    V.glow_color_h = h;
+  }
+  glBindTexture(GL_TEXTURE_2D, V.glow_color_tex);
+  glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
+  glPixelStorei(GL_UNPACK_ROW_LENGTH, pitch);
+  glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, w, h, GL_RGBA, GL_UNSIGNED_BYTE, rgba);
+  glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
+  V.glow_color_valid = true;
+}
+
+void video_upload_light(const uint8_t *layers, int w, int h, int pitch, const float weight[256],
+                        const VideoLight *lights, int n, const uint8_t *emit, float strength,
+                        const VideoDepth *depth) {
+  V.light_valid = false;
+  V.light_emit_valid = false;
+  if (n < 0) n = 0;
+  if (!layers || !weight || w <= 0 || h <= 0 || !V.light.id || strength <= 0 || (n == 0 && !emit && !depth))
+    return;
+  if (w != V.light_w || h != V.light_h || !V.light_layers_tex) {
+    if (V.light_layers_tex) glDeleteTextures(1, &V.light_layers_tex);
+    if (V.light_emit_tex) glDeleteTextures(1, &V.light_emit_tex);
+    V.light_layers_tex = make_texture(w, h, GL_R8, GL_RED, NULL, GL_NEAREST);
+    V.light_emit_tex = make_texture(w, h, GL_R8, GL_RED, NULL, GL_NEAREST);
+    V.light_w = w;
+    V.light_h = h;
+  }
+  if (emit && V.glow_extract.id) {
+    glBindTexture(GL_TEXTURE_2D, V.light_emit_tex);
+    glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+    glPixelStorei(GL_UNPACK_ROW_LENGTH, pitch);
+    glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, w, h, GL_RED, GL_UNSIGNED_BYTE, emit);
+    glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
+    V.light_emit_valid = true;
+  }
+  glBindTexture(GL_TEXTURE_2D, V.light_layers_tex);
+  glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+  glPixelStorei(GL_UNPACK_ROW_LENGTH, pitch);
+  glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, w, h, GL_RED, GL_UNSIGNED_BYTE, layers);
+  glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
+  /* R: peso da luz; G: peso do fundo distante (profundidade). */
+  uint8_t lut[256 * 2];
+  for (int i = 0; i < 256; i++) {
+    float v = weight[i] < 0 ? 0 : weight[i] > 1 ? 1 : weight[i];
+    float d = depth ? (depth->weight[i] < 0 ? 0 : depth->weight[i] > 1 ? 1 : depth->weight[i]) : 0;
+    lut[i * 2] = (uint8_t)(v * 255.0f + 0.5f);
+    lut[i * 2 + 1] = (uint8_t)(d * 255.0f + 0.5f);
+  }
+  if (!V.light_lut_tex) V.light_lut_tex = make_texture(256, 1, GL_RG8, GL_RG, NULL, GL_NEAREST);
+  glBindTexture(GL_TEXTURE_2D, V.light_lut_tex);
+  glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+  glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 256, 1, GL_RG, GL_UNSIGNED_BYTE, lut);
+  V.light_depth[0] = depth ? depth->haze[0] : 0;
+  V.light_depth[1] = depth ? depth->haze[1] : 0;
+  V.light_depth[2] = depth ? depth->haze[2] : 0;
+  V.light_depth[3] = depth ? 1.0f : 0.0f;
+  if (n > VIDEO_MAX_LIGHTS) n = VIDEO_MAX_LIGHTS;
+  for (int i = 0; i < n; i++) {
+    float r = lights[i].radius > 1 ? lights[i].radius : 1;
+    V.light_pos[i * 4 + 0] = lights[i].x;
+    V.light_pos[i * 4 + 1] = lights[i].y;
+    V.light_pos[i * 4 + 2] = 1.0f / (r * r);
+    V.light_pos[i * 4 + 3] = lights[i].power;
+    V.light_col[i * 4 + 0] = lights[i].r;
+    V.light_col[i * 4 + 1] = lights[i].g;
+    V.light_col[i * 4 + 2] = lights[i].b;
+    V.light_col[i * 4 + 3] = 0;
+  }
+  V.light_n = n;
+  V.light_strength = strength;
+  V.light_valid = true;
+}
+
+void video_glow_spot(float x, float y, float radius, uint32_t rgba) {
+  if (V.nspots >= GLOW_MAX_SPOTS || radius <= 0) return;
+  V.spots[V.nspots].x = x;
+  V.spots[V.nspots].y = y;
+  V.spots[V.nspots].r = radius;
+  V.spots[V.nspots].rgba = rgba;
+  V.nspots++;
 }
 
 const uint32_t *video_game_pixels(int *w, int *h) {
@@ -348,6 +742,8 @@ void video_game_rect(float *x, float *y, float *w, float *h, float *sx, float *s
 static void set_xform(const Program *p) {
   glUniform4f(p->xform, 2.0f / (float)V.fb_w, -2.0f / (float)V.fb_h, -1.0f, 1.0f);
 }
+
+static void draw_glow(void);
 
 static void flush(void) {
   if (!V.nverts) return;
@@ -624,6 +1020,82 @@ static void layout(void) {
   V.gsy = V.gh / ih;
 }
 
+static bool target_ensure(Target *t, int w, int h);
+static void begin_target(const Target *t, const Program *p);
+static void draw_rect(float x0, float y0, float x1, float y1, float u0, float v0, float u1, float v1);
+
+static void blur(const Target *src, const Target *dst, float dx, float dy, float sigma);
+
+/* Luz no cenário: desenha a imagem iluminada em light_t e devolve a textura
+ * que os filtros devem ler (a original, sem luz). */
+static GLuint draw_light(void) {
+  if (!V.light_valid || !V.light.id || V.light_w != V.img_w || V.light_h != V.img_h) return V.game_tex;
+  int w = V.img_w, h = V.img_h;
+  GLint prev_fbo = 0;
+  glGetIntegerv(GL_FRAMEBUFFER_BINDING, &prev_fbo);
+  bool emit = V.light_emit_valid;
+  if (emit) {
+    /* Luz de área: cor do jogo vezes a máscara, desfocada em meia e em um
+     * quarto da resolução (uns 12 px do jogo de raio). */
+    int w2 = (w + 1) / 2, h2 = (h + 1) / 2, w4 = (w + 3) / 4, h4 = (h + 3) / 4;
+    emit = target_ensure(&V.light_e, w, h) && target_ensure(&V.light_h1, w2, h2) &&
+           target_ensure(&V.light_h2, w2, h2) && target_ensure(&V.light_q1, w4, h4) &&
+           target_ensure(&V.light_q2, w4, h4);
+    if (emit) {
+      glDisable(GL_BLEND);
+      const Program *e = &V.glow_extract;
+      begin_target(&V.light_e, e);
+      glUniform1i(e->tex, 0);
+      glUniform1i(e->tex2, 1);
+      glUniform1i(e->mask, 2);
+      glUniform4f(e->gain, 0.0f, 0.0f, 0.0f, 0.0f);
+      glActiveTexture(GL_TEXTURE0 + 2);
+      glBindTexture(GL_TEXTURE_2D, V.light_emit_tex);
+      glActiveTexture(GL_TEXTURE1);
+      glBindTexture(GL_TEXTURE_2D, V.light_emit_tex);
+      glActiveTexture(GL_TEXTURE0);
+      glBindTexture(GL_TEXTURE_2D, V.game_tex);
+      draw_rect(0, 0, (float)w, (float)h, 0, 0, 1, 1);
+      blur(&V.light_e, &V.light_h1, 1, 0, 2.0f);
+      blur(&V.light_h1, &V.light_h2, 0, 1, 2.0f);
+      blur(&V.light_h2, &V.light_q1, 1, 0, 3.0f);
+      blur(&V.light_q1, &V.light_q2, 0, 1, 3.0f);
+    }
+  }
+  if (!target_ensure(&V.light_t, w, h)) {
+    glBindFramebuffer(GL_FRAMEBUFFER, (GLuint)prev_fbo);
+    glViewport(0, 0, V.fb_w, V.fb_h);
+    V.light.id = 0;
+    fprintf(stderr, "video: framebuffer da luz incompleto; luz desligada\n");
+    return V.game_tex;
+  }
+  glDisable(GL_BLEND);
+  const Program *p = &V.light;
+  begin_target(&V.light_t, p);
+  glUniform1i(p->tex, 0);
+  glUniform1i(p->tex2, 1);
+  glUniform1i(p->mask, 2);
+  glUniform4fv(p->lpos, V.light_n, V.light_pos);
+  glUniform4fv(p->lcol, V.light_n, V.light_col);
+  glUniform4f(p->gain, V.light_strength, (float)V.light_n, 0.9f, 0.07f);
+  glUniform1i(p->emit, 3);
+  glUniform2f(p->size, (float)w, (float)h);
+  glUniform1f(p->sigma, emit ? 2.2f : 0.0f);
+  glUniform4fv(p->depth, 1, V.light_depth);
+  glActiveTexture(GL_TEXTURE0 + 3);
+  glBindTexture(GL_TEXTURE_2D, emit ? V.light_q2.tex : V.white_tex);
+  glActiveTexture(GL_TEXTURE0 + 2);
+  glBindTexture(GL_TEXTURE_2D, V.light_lut_tex);
+  glActiveTexture(GL_TEXTURE1);
+  glBindTexture(GL_TEXTURE_2D, V.light_layers_tex);
+  glActiveTexture(GL_TEXTURE0);
+  glBindTexture(GL_TEXTURE_2D, V.game_tex);
+  draw_rect(0, 0, (float)w, (float)h, 0, 0, 1, 1);
+  glBindFramebuffer(GL_FRAMEBUFFER, (GLuint)prev_fbo);
+  glViewport(0, 0, V.fb_w, V.fb_h);
+  return V.light_t.tex;
+}
+
 void video_begin(int fb_w, int fb_h) {
   V.fb_w = fb_w > 0 ? fb_w : 1;
   V.fb_h = fb_h > 0 ? fb_h : 1;
@@ -637,6 +1109,7 @@ void video_begin(int fb_w, int fb_h) {
   if (!V.game_tex || !V.img_w) return;
   layout();
 
+  GLuint src_tex = draw_light();
   const Program *p = &V.game[V.set.filter];
   glUseProgram(p->id);
   set_xform(p);
@@ -644,11 +1117,15 @@ void video_begin(int fb_w, int fb_h) {
   glUniform2f(p->src, (float)V.img_w, (float)V.img_h);
   glUniform2f(p->out, V.gw, V.gh);
   if (p->curve >= 0) glUniform1f(p->curve, V.set.curvature ? 1.0f : 0.0f);
+  if (p->grade >= 0) {
+    const float *g = k_grade[V.set.color < VIDEO_COLOR_COUNT ? V.set.color : 0];
+    glUniform4f(p->grade, g[0], g[1], g[2], 0.0f);
+  }
   /* A máscara de abertura só faz sentido com uns 3 pixels da janela por
    * pixel do jogo; abaixo disso vira moiré. */
   if (p->mask >= 0) glUniform1f(p->mask, V.gsx >= 3.0f ? 1.0f : 0.0f);
   glActiveTexture(GL_TEXTURE0);
-  glBindTexture(GL_TEXTURE_2D, V.game_tex);
+  glBindTexture(GL_TEXTURE_2D, src_tex);
   GLint filter = V.set.filter == VIDEO_FILTER_NEAREST ? GL_NEAREST : GL_LINEAR;
   glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, filter);
   glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, filter);
@@ -663,6 +1140,168 @@ void video_begin(int fb_w, int fb_h) {
   glBindBuffer(GL_ARRAY_BUFFER, V.vbo);
   glBufferSubData(GL_ARRAY_BUFFER, 0, sizeof(q), q);
   glDrawArrays(GL_TRIANGLES, 0, 6);
+  draw_glow();
+}
+
+/* ---- brilho ------------------------------------------------------------- */
+
+static bool target_ensure(Target *t, int w, int h) {
+  if (t->tex && t->w == w && t->h == h) return true;
+  target_free(t);
+  t->tex = make_texture(w, h, GL_RGBA8, GL_RGBA, NULL, GL_LINEAR);
+  glGenFramebuffers(1, &t->fbo);
+  glBindFramebuffer(GL_FRAMEBUFFER, t->fbo);
+  glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, t->tex, 0);
+  bool ok = glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
+  t->w = w;
+  t->h = h;
+  return ok;
+}
+
+/* Retângulo de (x0, y0) a (x1, y1) com UV de (u0, v0) a (u1, v1), no
+ * programa em uso (com o u_xform já posto). */
+static void draw_rect(float x0, float y0, float x1, float y1, float u0, float v0, float u1, float v1) {
+  Vertex q[6] = {
+      {x0, y0, u0, v0, 0xFFFFFFFF}, {x1, y0, u1, v0, 0xFFFFFFFF}, {x0, y1, u0, v1, 0xFFFFFFFF},
+      {x1, y0, u1, v0, 0xFFFFFFFF}, {x1, y1, u1, v1, 0xFFFFFFFF}, {x0, y1, u0, v1, 0xFFFFFFFF},
+  };
+  glBindVertexArray(V.vao);
+  glBindBuffer(GL_ARRAY_BUFFER, V.vbo);
+  glBufferSubData(GL_ARRAY_BUFFER, 0, sizeof(q), q);
+  glDrawArrays(GL_TRIANGLES, 0, 6);
+}
+
+/* Passada para dentro de uma textura, em pixels dela, sem inverter y (a
+ * linha 0 da imagem fica na linha 0 da textura). */
+static void begin_target(const Target *t, const Program *p) {
+  glBindFramebuffer(GL_FRAMEBUFFER, t->fbo);
+  glViewport(0, 0, t->w, t->h);
+  glUseProgram(p->id);
+  glUniform4f(p->xform, 2.0f / (float)t->w, 2.0f / (float)t->h, -1.0f, -1.0f);
+}
+
+static void blur(const Target *src, const Target *dst, float dx, float dy, float sigma) {
+  const Program *p = &V.glow_blur;
+  begin_target(dst, p);
+  glUniform1i(p->tex, 0);
+  glUniform2f(p->size, (float)dst->w, (float)dst->h);
+  glUniform2f(p->dir, dx, dy);
+  glUniform1f(p->sigma, sigma);
+  glActiveTexture(GL_TEXTURE0);
+  glBindTexture(GL_TEXTURE_2D, src->tex);
+  draw_rect(0, 0, (float)dst->w, (float)dst->h, 0, 0, 1, 1);
+}
+
+/* Posição na tela de um ponto da imagem do jogo (u, v de 0 a 1), desfazendo
+ * a curvatura do CRT (o shader lê a imagem em curve(uv)). */
+static void glow_screen_pos(float u, float v, bool curved, float *sx, float *sy) {
+  float x = u, y = v;
+  if (curved) {
+    /* curve(s) = t: algumas iterações de ponto fixo bastam (a curva é suave). */
+    float tx = u * 2 - 1, ty = v * 2 - 1, cx = tx, cy = ty;
+    for (int i = 0; i < 4; i++) {
+      cx = tx / (1.0f + 0.035f * cy * cy);
+      cy = ty / (1.0f + 0.05f * cx * cx);
+    }
+    x = cx * 0.5f + 0.5f;
+    y = cy * 0.5f + 0.5f;
+  }
+  *sx = V.gx + x * V.gw;
+  *sy = V.gy + y * V.gh;
+}
+
+/* Brilho por cima do jogo já desenhado: os pixels marcados com a própria
+ * cor, desfocados em duas escalas, e os rastros. */
+static void draw_glow(void) {
+  if (V.glow_strength <= 0 || !V.glow_valid || !V.glow_extract.id) return;
+  int w = V.img_w, h = V.img_h;
+  if (w != V.glow_mask_w || h != V.glow_mask_h) return;
+  int w2 = (w + 1) / 2, h2 = (h + 1) / 2;
+  GLint prev_fbo = 0;
+  glGetIntegerv(GL_FRAMEBUFFER_BINDING, &prev_fbo);
+  bool ok = target_ensure(&V.glow_e, w, h) && target_ensure(&V.glow_t, w, h) && target_ensure(&V.glow_b1, w, h) &&
+            target_ensure(&V.glow_h, w2, h2) && target_ensure(&V.glow_b2, w2, h2);
+  if (!ok) {
+    glBindFramebuffer(GL_FRAMEBUFFER, (GLuint)prev_fbo);
+    glViewport(0, 0, V.fb_w, V.fb_h);
+    V.glow_extract.id = 0; /* não tenta de novo a cada quadro */
+    fprintf(stderr, "video: framebuffer do brilho incompleto; brilho desligado\n");
+    return;
+  }
+  glDisable(GL_BLEND);
+  /* 1. pixels marcados, com a própria cor */
+  const Program *p = &V.glow_extract;
+  begin_target(&V.glow_e, p);
+  glUniform1i(p->tex, 0);
+  glUniform1i(p->tex2, 1);
+  glUniform1i(p->mask, 2);
+  bool color = V.glow_color_valid && V.glow_color_w == w && V.glow_color_h == h;
+  glUniform4f(p->gain, color ? 1.0f : 0.0f, 0.0f, 0.0f, 0.0f);
+  glActiveTexture(GL_TEXTURE0 + 2);
+  glBindTexture(GL_TEXTURE_2D, color ? V.glow_color_tex : V.glow_mask_tex);
+  glActiveTexture(GL_TEXTURE1);
+  glBindTexture(GL_TEXTURE_2D, V.glow_mask_tex);
+  glActiveTexture(GL_TEXTURE0);
+  glBindTexture(GL_TEXTURE_2D, V.game_tex);
+  draw_rect(0, 0, (float)w, (float)h, 0, 0, 1, 1);
+  /* 2. halo curto (3 px do jogo) e largo (9 px, em meia resolução) */
+  blur(&V.glow_e, &V.glow_t, 1, 0, 3.0f);
+  blur(&V.glow_t, &V.glow_b1, 0, 1, 3.0f);
+  blur(&V.glow_b1, &V.glow_h, 1, 0, 4.5f);
+  blur(&V.glow_h, &V.glow_b2, 0, 1, 4.5f);
+
+  /* 3. por cima do jogo */
+  glBindFramebuffer(GL_FRAMEBUFFER, (GLuint)prev_fbo);
+  glViewport(0, 0, V.fb_w, V.fb_h);
+  glEnable(GL_BLEND);
+  glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_COLOR);
+  bool curved = V.set.filter == VIDEO_FILTER_CRT && V.set.curvature;
+  p = &V.glow_composite;
+  glUseProgram(p->id);
+  set_xform(p);
+  glUniform1i(p->tex, 0);
+  glUniform1i(p->tex2, 1);
+  glUniform1i(p->mask, 2);
+  glUniform1f(p->curve, curved ? 1.0f : 0.0f);
+  glUniform4f(p->gain, 1.1f, 1.0f, V.glow_strength, 0.35f);
+  glActiveTexture(GL_TEXTURE0 + 2);
+  glBindTexture(GL_TEXTURE_2D, V.glow_mask_tex);
+  glActiveTexture(GL_TEXTURE1);
+  glBindTexture(GL_TEXTURE_2D, V.glow_b2.tex);
+  glActiveTexture(GL_TEXTURE0);
+  glBindTexture(GL_TEXTURE_2D, V.glow_b1.tex);
+  draw_rect(V.gx, V.gy, V.gx + V.gw, V.gy + V.gh, 0, 0, 1, 1);
+
+  /* 4. rastros: quads no lote (vazio aqui, no começo do quadro), desenhados
+   * já com o programa das manchas */
+  if (V.nspots) {
+    p = &V.glow_spot;
+    glUseProgram(p->id);
+    set_xform(p);
+    float sx = V.gw / (float)w, sy = V.gh / (float)h;
+    float k = V.glow_strength;
+    V.nverts = 0;
+    for (int i = 0; i < V.nspots && V.nverts + 6 <= MAX_VERTS; i++) {
+      float cx, cy;
+      glow_screen_pos(V.spots[i].x / (float)w, V.spots[i].y / (float)h, curved, &cx, &cy);
+      float rx = V.spots[i].r * sx * 3.0f, ry = V.spots[i].r * sy * 3.0f;
+      uint32_t c = V.spots[i].rgba;
+      float a = (float)(c & 0xFF) * k;
+      uint32_t ca = to_bytes((c & 0xFFFFFF00u) | (uint32_t)(a > 255.0f ? 255 : (int)a));
+      Vertex q[6] = {
+          {cx - rx, cy - ry, -3, -3, ca}, {cx + rx, cy - ry, 3, -3, ca}, {cx - rx, cy + ry, -3, 3, ca},
+          {cx + rx, cy - ry, 3, -3, ca},  {cx + rx, cy + ry, 3, 3, ca},  {cx - rx, cy + ry, -3, 3, ca},
+      };
+      memcpy(V.verts + V.nverts, q, sizeof(q));
+      V.nverts += 6;
+    }
+    glBindVertexArray(V.vao);
+    glBindBuffer(GL_ARRAY_BUFFER, V.vbo);
+    glBufferSubData(GL_ARRAY_BUFFER, 0, (GLsizeiptr)(V.nverts * sizeof(Vertex)), V.verts);
+    glDrawArrays(GL_TRIANGLES, 0, V.nverts);
+    V.nverts = 0;
+  }
+  glDisable(GL_BLEND);
 }
 
 void video_end(void) { flush(); }

@@ -114,7 +114,8 @@ if(MMX_BUILD_GAMES)
 
   set(MMX1_SOURCES games/mmx1/src/main.c games/mmx1/src/mmx1_msu.c
     games/mmx1/src/mmx1_wide.c games/mmx1/src/mmx1_diff.c games/mmx1/src/mmx1_items.c
-    games/mmx1/src/mmx1_save.c)
+    games/mmx1/src/mmx1_save.c games/mmx1/src/mmx1_glow.c
+    games/mmx1/src/mmx1_motion.c games/mmx1/src/mmx1_scenery.c)
   if(ANDROID)
     # O SDLActivity carrega libmain.so e chama SDL_main.
     add_library(mmx1 SHARED ${MMX1_SOURCES})

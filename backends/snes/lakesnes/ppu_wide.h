@@ -46,6 +46,35 @@ void ppu_wide_set_keep(const uint8_t mask[16]);
  * linha), menos os pixels de sprites marcados em ppu_wide_set_keep. */
 void ppu_wide_apply_mask(uint32_t *image, int stride, int left, int right);
 
+/* Brilho (aprimoramentos visuais): com on, cada pixel da tela principal que
+ * vem de um sprite marcado em ppu_glow_set_sprites (entradas 0-127 do OAM, um
+ * bit cada, como em ppu_wide_set_keep) fica marcado num mapa à parte. Vale a
+ * partir da próxima linha desenhada. */
+void ppu_glow_set_enabled(bool on);
+void ppu_glow_set_sprites(const uint8_t mask[16]);
+/* Mapa do último quadro desenhado (ou do quadro intermediário de 120 fps, se
+ * foi o último): um byte por pixel, a entrada do OAM + 1 (1 a 128) se o
+ * pixel é de um sprite marcado, 0 se não, com
+ * PPU_WIDE_MAX_WIDTH bytes por linha e a mesma largura e altura de
+ * ppu_wide_image (256 sem widescreen). NULL com o brilho desligado. */
+const uint8_t *ppu_glow_map(int *width, int *height);
+
+/* Camadas (luz no cenário): com on, cada pixel da tela principal guarda de
+ * onde veio num mapa à parte, com o formato do de ppu_glow_map: 0 fundo
+ * (backdrop) ou nada, 1 a 4 os planos BG1 a BG4 (| 0x40 se o tile tem o bit
+ * de prioridade), 0x80 | entrada do OAM (0 a 127) para sprites. Vale também para o quadro intermediário de 120 fps (o
+ * mapa é o do último desenho). NULL desligado. */
+void ppu_layers_set_enabled(bool on);
+const uint8_t *ppu_layer_map(int *width, int *height);
+/* Junto com o das camadas: o índice da CGRAM de cada pixel (a cor da paleta
+ * que ele usou; 0 no fundo e com cor direta). */
+const uint8_t *ppu_color_map(int *width, int *height);
+
+/* Sprites sem limite: com false, cada linha desenha todos os sprites que a
+ * tocam (o original para em 32 sprites e 34 tiles de 8 pixels). As flags de
+ * excesso que o jogo lê em $213E seguem as do original. Padrão true. */
+void ppu_sprite_limit_set(bool on);
+
 /* 120 fps: grava os registradores de cada linha e o OAM de cada quadro. */
 #include <stdbool.h>
 struct Ppu;
@@ -55,5 +84,11 @@ void ppu_interp_set_enabled(bool on);
  * fica no pixelBuffer dela e, com widescreen, em ppu_wide_image) ou NULL se
  * ainda não há dois quadros gravados. */
 struct Ppu *ppu_interp_render(struct Ppu *ppu, float t);
+/* Quanto cada entrada do OAM do quadro que vai ser desenhado andou na tela
+ * desde o quadro anterior (motion[i] = {dx, dy}), para as entradas com o bit
+ * em valid. Chamar entre o fim do vblank e a primeira linha; vale só para
+ * esse quadro. Entradas sem o bit seguem o casamento pelo desenho. NULL
+ * apaga. */
+void ppu_interp_set_motion(const int16_t motion[128][2], const uint8_t valid[16]);
 
 #endif

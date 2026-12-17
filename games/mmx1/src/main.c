@@ -105,6 +105,8 @@ extern Snes *snesrecomp_get_snes(void);
 #include "snes_overclock.h"
 #include "mmx1_wide.h"
 #include "mmx1_diff.h"
+#include "mmx1_glow.h"
+#include "mmx1_motion.h"
 #include "snes_hooks.h"
 #include "options/options.h"
 #include "pad_script.h"
@@ -487,6 +489,7 @@ static void apply_video_options(const Options *o) {
   memset(&vs, 0, sizeof(vs));
   vs.filter = (VideoFilter)options_get_choice(o, "video.filter", video_filter_names, VIDEO_FILTER_NEAREST);
   vs.aspect = (VideoAspect)options_get_choice(o, "video.aspect", video_aspect_names, VIDEO_ASPECT_SQUARE);
+  vs.color = (VideoColor)options_get_choice(o, "video.color", video_color_names, VIDEO_COLOR_ORIGINAL);
   vs.integer_scale = options_get_bool(o, "video.integer_scale", false);
   vs.curvature = options_get_bool(o, "video.crt_curvature", false);
   video_set_settings(&vs);
@@ -526,7 +529,8 @@ static const char *const k_off_on[] = {"off", "on", NULL};
 static const char *const k_no_yes[] = {"Não", "Sim", NULL};
 static const char *const k_touch_values[] = {"auto", "on", "off", NULL};
 static const char *const k_touch_labels[] = {"Automático", "Sempre", "Nunca", NULL};
-static const char *const k_filter_labels[] = {"Original", "Nítido", "Scanlines", "CRT", NULL};
+static const char *const k_filter_labels[] = {"Original", "Nítido", "Scanlines", "CRT", "Suavizado", NULL};
+static const char *const k_color_labels[] = {"Original", "TV", "Vivo", NULL};
 static const char *const k_aspect_labels[] = {"Pixel quadrado", "TV (4:3)", "Esticar", NULL};
 static const char *const k_volume_values[] = {"0", "10", "20", "30", "40", "50", "60", "70", "80", "90", "100", NULL};
 static const char *const k_volume_labels[] = {"0%", "10%", "20%", "30%", "40%", "50%", "60%", "70%", "80%", "90%", "100%", NULL};
@@ -697,6 +701,8 @@ static const MenuItem k_menu_items[] = {
     {MENU_ITEM_HEADER, "Vídeo", NULL, NULL, NULL, 0, 0, NULL},
     {MENU_ITEM_CHOICE, "Filtro", "video.filter", video_filter_names, k_filter_labels, 0, 0, NULL},
     {MENU_ITEM_CHOICE, "Proporção", "video.aspect", video_aspect_names, k_aspect_labels, 0, 0, NULL},
+    {MENU_ITEM_CHOICE, "Cores", "video.color", video_color_names, k_color_labels, 0, 0, NULL,
+     "TV: meios-tons mais escuros, como numa TV de tubo. Vivo: cores mais fortes."},
     {MENU_ITEM_CHOICE, "Escala inteira", "video.integer_scale", k_off_on, k_no_yes, 0, 0, NULL},
     {MENU_ITEM_CHOICE, "Curvatura (CRT)", "video.crt_curvature", k_off_on, k_no_yes, 0, 0, NULL},
     {MENU_ITEM_CHOICE, "Mostrar desempenho", "video.perf_hud", k_off_on, k_no_yes, 0, 0, NULL},
@@ -712,8 +718,26 @@ static const MenuItem k_menu_items[] = {
     {MENU_ITEM_CHOICE, "120 fps", "video.interpolation", k_off_on, k_no_yes, 0, 0, NULL},
     {MENU_ITEM_CHOICE, "Sem lentidão", "mmx1.overclock", k_off_on, k_no_yes, 0, 0, NULL,
      "CPU do console mais rápida: acaba a lentidão das cenas cheias."},
+    {MENU_ITEM_CHOICE, "Sprites sem limite", "video.sprite_unlimited", k_off_on, k_no_yes, 0, 0, NULL,
+     "Mostra todos os sprites de cada linha: nada some nas cenas cheias."},
     {MENU_ITEM_CHOICE, "Salvamento automático", "mmx1.autosave", k_off_on, k_no_yes, 0, 0, NULL,
      "Grava o progresso ao pegar um item e ao vencer um chefe."},
+    /* Remaster visual: efeitos novos por cima da imagem original. */
+    {MENU_ITEM_HEADER, "Aprimoramentos visuais", NULL, NULL, NULL, 0, 0, NULL},
+    {MENU_ITEM_CHOICE, "Brilho dos tiros", "mmx1.visual.glow", mmx1_glow_values, mmx1_glow_labels, 0, 0, NULL,
+     "Os tiros do X brilham com a própria cor e deixam rastro."},
+    {MENU_ITEM_CHOICE, "Brilho dos inimigos", "mmx1.visual.glow_world", k_off_on, k_no_yes, 0, 0, NULL,
+     "Tiros dos inimigos, explosões e itens também brilham."},
+    {MENU_ITEM_CHOICE, "Aura da carga", "mmx1.visual.charge_aura", k_off_on, k_no_yes, 0, 0, NULL,
+     "Enquanto o tiro carrega, o X brilha em volta na cor da carga."},
+    {MENU_ITEM_CHOICE, "Rastro do dash", "mmx1.visual.dash_trail", k_off_on, k_no_yes, 0, 0, NULL,
+     "No dash, imagens do X ficam para trás."},
+    {MENU_ITEM_CHOICE, "Luz no cenário", "mmx1.visual.scene_light", k_off_on, k_no_yes, 0, 0, NULL,
+     "Tiros, carga e explosões iluminam o cenário em volta."},
+    {MENU_ITEM_CHOICE, "Cenário que brilha", "mmx1.visual.glow_scenery", k_off_on, k_no_yes, 0, 0, NULL,
+     "Lava, fios e luzes do cenário brilham em algumas fases."},
+    {MENU_ITEM_CHOICE, "Profundidade", "mmx1.visual.depth", k_off_on, k_no_yes, 0, 0, NULL,
+     "O fundo distante fica suave e enevoado, como se estivesse longe."},
     {MENU_ITEM_HEADER, "Mods", NULL, NULL, NULL, 0, 0, NULL},
     {MENU_ITEM_CHOICE, "Músicas", "mmx1.mods.music", g_music_values, g_music_labels, 0, 0, NULL, g_music_help},
     {MENU_ITEM_CHOICE, "Tradução", "mmx1.mods.patch", g_patch_values, g_patch_labels, 0, 0, NULL, g_patch_help},
@@ -774,9 +798,18 @@ static void apply_option(Frontend *fe, const char *key) {
   if (strcmp(key, "mmx1.widescreen.items") == 0) mmx1_items_set_enabled(options_get_bool(fe->eff, key, true));
   if (strcmp(key, "mmx1.overclock") == 0) apply_overclock(fe->eff);
   if (strcmp(key, "mmx1.autosave") == 0) mmx1_save_set_auto(options_get_bool(fe->eff, key, false));
+  if (strcmp(key, "mmx1.visual.glow") == 0) mmx1_glow_set(options_get(fe->eff, key, "off"));
+  if (strcmp(key, "mmx1.visual.glow_world") == 0) mmx1_glow_set_world(options_get_bool(fe->eff, key, false));
+  if (strcmp(key, "mmx1.visual.charge_aura") == 0) mmx1_glow_set_aura(options_get_bool(fe->eff, key, false));
+  if (strcmp(key, "mmx1.visual.dash_trail") == 0) mmx1_glow_set_trail(options_get_bool(fe->eff, key, false));
+  if (strcmp(key, "mmx1.visual.scene_light") == 0) mmx1_glow_set_light(options_get_bool(fe->eff, key, false));
+  if (strcmp(key, "mmx1.visual.glow_scenery") == 0) mmx1_glow_set_scenery(options_get_bool(fe->eff, key, false));
+  if (strcmp(key, "mmx1.visual.depth") == 0) mmx1_glow_set_depth(options_get_bool(fe->eff, key, false));
+  if (strcmp(key, "video.sprite_unlimited") == 0) snes_frame_set_sprite_limit(!options_get_bool(fe->eff, key, false));
   if (strcmp(key, "video.interpolation") == 0) {
     g_interp = options_get_bool(fe->eff, key, false);
     snes_frame_set_interp(g_interp);
+    mmx1_motion_set(g_interp);
   }
   if (strcmp(key, "mmx1.widescreen") == 0) {
     g_widescreen = options_get_bool(fe->eff, key, false);
@@ -830,6 +863,7 @@ static bool load_state_slot(void) {
   uint8_t *stale = fs_read_all(msu, &size, 16);
   mmx1_msu_after_load(stale && size >= 1 && stale[0]);
   free(stale);
+  mmx1_motion_reset();
   g_held_valid = false;
   return true;
 }
@@ -888,6 +922,18 @@ static void inject_sound(long frame) {
   }
 }
 
+/* MMX_SPRITE_LOG=1: avisa os quadros em que alguma linha passou de 32
+ * sprites ou 34 tiles (flags de $213E), onde o limite apaga sprites. */
+static void sprite_log(long frame) {
+  static int on = -1;
+  if (on < 0) on = getenv("MMX_SPRITE_LOG") != NULL;
+  if (!on) return;
+  Ppu *ppu = snesrecomp_get_snes()->ppu;
+  if (ppu->rangeOver || ppu->timeOver)
+    fprintf(stderr, "sprites: quadro %ld%s%s\n", frame, ppu->rangeOver ? " mais de 32" : "",
+            ppu->timeOver ? " mais de 34 tiles" : "");
+}
+
 /* MMX_PPU_INFO=quadro: mostra os registradores dos planos de fundo. */
 static void ppu_info(long frame) {
   const char *e = getenv("MMX_PPU_INFO");
@@ -910,6 +956,23 @@ static void ppu_info(long frame) {
     fwrite(ppu->oam, 2, 0x100, f);
     fwrite(ppu->highOam, 1, 0x20, f);
     fclose(f);
+  }
+  /* Com a luz no cenário (ou o cenário que brilha) ligada, também
+   * arquivo.maps: largura e altura (16 bits cada), o mapa das camadas e o do
+   * índice da CGRAM de cada pixel, da imagem do quadro. */
+  const uint8_t *layers = snes_frame_layers(), *colors = snes_frame_colors();
+  int w, h;
+  if (path && layers && colors && snes_frame_image(&w, &h)) {
+    char mp[1100];
+    snprintf(mp, sizeof(mp), "%s.maps", path);
+    f = fopen(mp, "wb");
+    if (f) {
+      uint16_t wh[2] = {(uint16_t)w, (uint16_t)h};
+      fwrite(wh, 2, 2, f);
+      fwrite(layers, 1, (size_t)w * h, f);
+      fwrite(colors, 1, (size_t)w * h, f);
+      fclose(f);
+    }
   }
 }
 
@@ -1587,11 +1650,24 @@ back_to_hub:
   mmx1_wide_init();
   mmx1_items_init();
   mmx1_diff_init();
+  mmx1_glow_reset();
+  mmx1_glow_init();
+  mmx1_glow_set(options_get(fe.eff, "mmx1.visual.glow", "off"));
+  mmx1_glow_set_world(options_get_bool(fe.eff, "mmx1.visual.glow_world", false));
+  mmx1_glow_set_aura(options_get_bool(fe.eff, "mmx1.visual.charge_aura", false));
+  mmx1_glow_set_trail(options_get_bool(fe.eff, "mmx1.visual.dash_trail", false));
+  mmx1_glow_set_light(options_get_bool(fe.eff, "mmx1.visual.scene_light", false));
+  mmx1_glow_set_scenery(options_get_bool(fe.eff, "mmx1.visual.glow_scenery", false));
+  mmx1_glow_set_depth(options_get_bool(fe.eff, "mmx1.visual.depth", false));
+  snes_frame_set_sprite_limit(!options_get_bool(fe.eff, "video.sprite_unlimited", false));
   pc_trace_init();
   mmx1_diff_set(options_get(fe.eff, "mmx1.difficulty", "normal"));
   g_widescreen = options_get_bool(fe.eff, "mmx1.widescreen", false);
   g_interp = options_get_bool(fe.eff, "video.interpolation", false);
   snes_frame_set_interp(g_interp || g_interp_shot_n > 0);
+  mmx1_motion_init();
+  mmx1_motion_set(g_interp || g_interp_shot_n > 0);
+  if (getenv("MMX_MOTION_OFF")) mmx1_motion_set(false); /* teste: casamento pelo desenho */
   g_wide_fixed = options_get_int(fe.eff, "mmx1.widescreen.extra", -1);
   mmx1_wide_set_bars(options_get_bool(fe.eff, "mmx1.widescreen.bars", true));
   mmx1_items_set_enabled(options_get_bool(fe.eff, "mmx1.widescreen.items", true));
@@ -1758,7 +1834,8 @@ back_to_hub:
         char *eq = strchr(kv, '=');
         if (f == frame && eq) {
           *eq = 0;
-          set_option(&fe, kv, eq + 1);
+          /* Só nesta execução: não grava no arquivo de opções do usuário. */
+          options_set(fe.eff, kv, eq + 1);
           apply_option(&fe, kv);
           fprintf(stderr, "teste: quadro %ld: %s = %s\n", frame, kv, eq + 1);
         }
@@ -1779,6 +1856,7 @@ back_to_hub:
       mmx1_wide_bars(&bl, &br);
       snes_frame_mask_wide(bl, br);
     }
+    mmx1_glow_after_frame();
     if (g_compare && !snes_compare_after_frame()) break;
     frame++;
     frames_run++;
@@ -1806,6 +1884,7 @@ back_to_hub:
     if (obj_trace) trace_objects(frame);
     g_trace_frame = frame + 1;
     ppu_info(frame);
+    sprite_log(frame);
     dump_ram(frame);
     for (int i = 0; i < g_save_state_n; i++)
       if (g_save_states[i].frame == frame && !snesrecomp_save_state(g_save_states[i].path)) {
@@ -1855,6 +1934,7 @@ back_to_hub:
         if (first_of_image) {
           int w = 0, h = 0;
           const uint32_t *img = NULL;
+          Mmx1GlowImage glow_img = MMX1_GLOW_CURRENT;
           if (!twice) {
             img = snes_frame_image(&w, &h);
           } else if (!second_half) {
@@ -1863,6 +1943,7 @@ back_to_hub:
               img = held;
               w = held_w;
               h = held_h;
+              glow_img = MMX1_GLOW_PREVIOUS;
             } else {
               img = snes_frame_image(&w, &h);
             }
@@ -1870,9 +1951,12 @@ back_to_hub:
             Uint64 it0 = SDL_GetPerformanceCounter();
             img = g_held_valid ? snes_frame_interp(0.5f, &w, &h) : NULL;
             g_perf_interp += SDL_GetPerformanceCounter() - it0;
-            if (!img) img = snes_frame_image(&w, &h); /* sem par: já o quadro novo */
+            if (img) glow_img = MMX1_GLOW_MIDDLE;
+            else img = snes_frame_image(&w, &h); /* sem par: já o quadro novo */
           }
+          img = mmx1_glow_image(glow_img, img, w, h);
           video_upload_game(img, w, h, w);
+          mmx1_glow_present(glow_img, w, h);
         }
         int fw, fh;
         host_drawable_size(&fw, &fh);

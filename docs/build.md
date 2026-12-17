@@ -56,8 +56,9 @@ O arquivo fica na pasta de dados do usuário (`%APPDATA%\maverick-hub\maverick-h
 
 | Chave | Valores (padrão primeiro) | O que faz |
 |---|---|---|
-| `video.filter` | nearest, sharp, scanlines, crt | filtro da imagem |
+| `video.filter` | nearest, sharp, scanlines, crt, smooth | filtro da imagem; smooth (Suavizado) transforma os degraus de pixel em diagonais de 45 graus, com a regra descrita em `k_fs_smooth` (core/video/video.c) |
 | `video.aspect` | square, tv, stretch | pixel quadrado, TV 4:3 ou esticar |
+| `video.color` | original, tv, vivid | ajuste de cor da imagem do jogo, em todos os filtros: TV (meios-tons mais escuros, como numa TV de tubo) e Vivo (saturação e contraste maiores); menu Vídeo > Cores |
 | `video.integer_scale` | off, on | escala inteira |
 | `video.crt_curvature` | off, on | curvatura no filtro CRT |
 | `video.fullscreen` | off, on | tela cheia |
@@ -73,7 +74,15 @@ O arquivo fica na pasta de dados do usuário (`%APPDATA%\maverick-hub\maverick-h
 | `mmx1.widescreen.items` | on, off | itens da fase que faltam pegar (coração, sub-tanque, armadura) na margem direita; menu Melhorias > Itens da fase |
 | `ui.language` | auto, pt, en, es | idioma do hub e dos menus (auto: o do sistema; fora dos três, inglês) |
 | `mmx1.overclock` | on, off | sem lentidão: CPU emulada 3x mais rápida em relação à PPU (ver `docs/context/mmx1-lentidao.md`); menu Melhorias > Sem lentidão |
+| `video.sprite_unlimited` | off, on | a PPU desenha todos os sprites de cada linha, sem o limite de 32 sprites e 34 tiles; o jogo lê as mesmas flags de excesso ($213E); menu Melhorias > Sprites sem limite |
 | `mmx1.autosave` | off, on | salvamento automático do progresso (o que a senha guarda) ao pegar um item e ao vencer um chefe, com um disquete no canto da tela; o menu "Carregar jogo salvo" volta à seleção de fases com ele (ver `docs/context/mmx1-salvamento.md`); menu Melhorias > Salvamento automático |
+| `mmx1.visual.glow` | off, soft, normal, strong | brilho dos tiros do X: halo com a cor do tiro e rastro curto, só na imagem (ver `docs/context/mmx1-brilho.md`); menu Aprimoramentos visuais > Brilho dos tiros |
+| `mmx1.visual.glow_world` | off, on | brilho também nos tiros dos inimigos, nas explosões e nos itens; menu Aprimoramentos visuais > Brilho dos inimigos |
+| `mmx1.visual.charge_aura` | off, on | aura em volta do X na cor da carga, enquanto o tiro carrega; menu Aprimoramentos visuais > Aura da carga |
+| `mmx1.visual.dash_trail` | off, on | imagens do X que ficam para trás no dash; menu Aprimoramentos visuais > Rastro do dash |
+| `mmx1.visual.scene_light` | off, on | tiros, carga e explosões iluminam o cenário em volta; menu Aprimoramentos visuais > Luz no cenário |
+| `mmx1.visual.glow_scenery` | off, on | lava, fios e luzes do cenário brilham (catálogo por fase em `games/mmx1/src/mmx1_scenery.c`, ver `docs/context/mmx1-brilho.md`); menu Aprimoramentos visuais > Cenário que brilha |
+| `mmx1.visual.depth` | off, on | o fundo distante (BG2) fica desfocado, menos saturado e enevoado na cor média dele; menu Aprimoramentos visuais > Profundidade |
 | `mmx1.difficulty` | very_easy, easy, normal, hard, nightmare | dificuldade (ver `docs/context/mmx1-dificuldade.md`) |
 | `mmx1.mods.music` | off, msu1, `<id do mod>` | pacote MSU-1 (Mods > Músicas; ver `docs/context/mods.md`) |
 | `mmx1.mods.patch` | off, `<id do mod>` | tradução ou hack .ips/.bps (Mods > Tradução), aplicada ao abrir o jogo |
@@ -104,7 +113,7 @@ Opções:
 - `--window-shot N:arquivo.png`: grava a janela inteira no quadro N, com filtro, HUD e menu.
 - `--interp-shot N:arquivo.png`: grava o quadro intermediário do 120 fps entre N-1 e N (funciona headless).
 - `--perf`: a cada 600 quadros, escreve o tempo médio da emulação, do quadro do meio (120 fps), da espera na troca de buffers e do quadro inteiro.
-- `--option-at "quadro:chave=valor[,...]"` (ou `MMX_OPTION_AT`): muda uma opção no quadro dado, pelo mesmo caminho do menu (testes de ligar e desligar no meio do jogo; funciona no Android pelos argumentos do `am start`).
+- `--option-at "quadro:chave=valor[,...]"` (ou `MMX_OPTION_AT`): muda uma opção no quadro dado, pelo mesmo caminho do menu, só nesta execução (não grava no arquivo de opções do usuário; até 17/12/2026 gravava). Cada item leva o próprio quadro: `5600:a=off,5600:b=off`. Testes de ligar e desligar no meio do jogo; funciona no Android pelos argumentos do `am start`.
 - `--options arquivo` e `--set chave=valor`: ver "Opções".
 
 Variáveis de depuração do mmx1:
@@ -114,7 +123,7 @@ Variáveis de depuração do mmx1:
 - `MMX_SOUND_INJECT="quadro:cmd:param,..."`: põe comandos na fila de som.
 - `MMX_RAM_DUMP="N:pasta"`: grava WRAM (128 KiB), OAM (512) e a tabela alta do OAM (32) a cada N quadros.
 - `MMX_RAM_POKE="quadro:endereço:valor,..."`: escreve bytes na WRAM depois do quadro (hexa).
-- `MMX_PPU_INFO=quadro`: mostra o modo e os registradores dos planos de fundo e dos sprites. Com `MMX_PPU_DUMP=arquivo`, grava nesse quadro a VRAM, a CGRAM, o OAM e o OAM alto, crus.
+- `MMX_PPU_INFO=quadro`: mostra o modo e os registradores dos planos de fundo e dos sprites. Com `MMX_PPU_DUMP=arquivo`, grava nesse quadro a VRAM, a CGRAM, o OAM e o OAM alto, crus. Com a luz no cenário ou o cenário que brilha ligados, grava também `arquivo.maps`: largura e altura (16 bits cada), o mapa das camadas da imagem (0 fundo, 1 a 4 BG1 a BG4, mais 0x40 nos tiles com prioridade, 0x80 | entrada do OAM, 5 tarja) e o índice da CGRAM de cada pixel.
 - `MMX_AUDIO_CAPTURE=arquivo.wav`: no headless, grava o áudio mixado.
 - `MMX_HUB_TEST=arquivo.png` e `MMX_MENU_TEST=1`: capturas do hub e do menu para testes (`MMX_MENU_TEST=N` põe o cursor no item N do menu do jogo; negativo conta do fim). `MMX_HUB_OPTIONS_TEST=N` abre as opções do jogo no hub com o cursor no item N; `MMX_HUB_NOTICE="texto"` põe um recado no rodapé delas.
 - `MMX_HUB_AUTOPLAY=N`: o hub começa o jogo sozinho N vezes (com a ROM já guardada nas opções); `MMX_TO_HUB_AT=quadro` faz "Voltar ao hub" nesse quadro. Juntos testam a ida e a volta.
@@ -122,6 +131,9 @@ Variáveis de depuração do mmx1:
 - `MMX_SAVE_PATH=arquivo` e `MMX_STATE_DIR=pasta/`: lugar do salvamento automático e do save state (testes). Em headless, sem elas, os dois ficam desligados, para não mexer nos do usuário. `MMX_SAVE_LOAD=1` (headless) carrega o salvamento no boot. `MMX_STATE_AT="s:N,l:M,g:K"` salva o estado depois do quadro N, carrega depois do M e carrega o jogo salvo depois do K.
 - `MMX_RAM_HOLD="endereço:valor,..."`: escreve os bytes na WRAM depois de cada quadro (vida infinita para testes de trajeto: `0BCF:10`). Com `MMX_RAM_HOLD_UNTIL=N`, só até o quadro N.
 - `MMX_PC_TRACE="BBAAAA,..."`: escreve no stderr o quadro, o PC e A, X e Y cada vez que a CPU emulada passa por um desses endereços (só o que roda no interpretador; com `--recomp on` a rotina precisa estar excluída).
+- `MMX_SPRITE_LOG=1`: escreve os quadros em que alguma linha passou de 32 sprites ou 34 tiles (as flags de $213E), onde o limite da PPU apaga sprites.
+- `MMX_MOTION_OFF=1`: o quadro do meio do 120 fps volta a casar os sprites só pelo desenho, sem o movimento dado pelo jogo (docs/context/mmx1-120fps.md).
+- `MMX_GLOW_OBJS="1428-1628,1928-1D08:02"`: com o brilho dos tiros ligado, faz brilhar só os objetos dessas faixas de endereço (com `:tipo`, só os de +$0A igual), para descobrir o que é cada fila. `MMX_GLOW_LOG=1` escreve no stderr cada objeto desenhado por $80D6A7 (endereço, tipo e +$0B); junto com `MMX_PC_TRACE=80D6A7` dá o quadro.
 - `MMX_OBJ_TRACE=arquivo`: registra o nascimento e o fim dos objetos (posição em relação à câmera e id) e as mudanças de vida do X (`vidaX`) e dos inimigos (`vidaI`).
 
 Senhas: `python -I games/mmx1/scripts/password_pad.py 844121764423` gera o trajeto que digita a senha (as instruções estão no começo do script). 8441 2176 4423 leva à seleção de fases com os oito chefes vencidos.
