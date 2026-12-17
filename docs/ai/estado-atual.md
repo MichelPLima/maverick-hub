@@ -212,7 +212,7 @@ As cinco decisões técnicas de 14/12/2026 estão na seção "Decisões técnica
 
 ## Próximo passo
 
-0. Câmera nas descidas e subidas com widescreen (Chill Penguin) corrigida, sem commit; APK de 17/12, 09:30 instalado no Odin. Falta o usuário conferir no trecho do print e seguir jogando.
+0. Câmera nas descidas e subidas com widescreen (Chill Penguin) corrigida (commit a0a1f4a, no GitHub, junto com o segundo retorno do Armored Armadillo); APK de 17/12, 09:30 instalado no Odin. Falta o usuário conferir no trecho do print e seguir jogando.
    Segundo retorno da fase do Armored Armadillo corrigido (ver Feito), sem commit; APK de 17:52 instalado no Odin. Falta o usuário testar no Odin (itens 2, 3 e 4) e dizer se a lentidão depois do menu era do jogo ou do som.
    Commit 70fc6d3 e APK instalado no Odin em 16/12/2026, 15:30. O usuário vai jogar o X1 até o final (rumo à v0.9 beta): esperar o relato e corrigir o que quebrar. Conferir nele o salvamento automático com um item de verdade (disquete e "Carregar jogo salvo"), as salas de chefe e o último passeio de carrinho com "Sem lentidão".
    Retorno do Odin da fase do Armored Armadillo: correções feitas no desktop (ver Feito), APK gerado; falta instalar no Odin (com o aval do usuário) e ele conferir, com "Sem lentidão" ligado, o último passeio de carrinho, que não foi medido aqui. Depois, seguir jogando até o fim.
