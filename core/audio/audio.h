@@ -45,6 +45,11 @@ void audio_set_volume(int percent);
 /* Silencia sem perder a posição (menu aberto). */
 void audio_set_paused(bool paused);
 
+/* Depois de uma pausa sem amostras (menu aberto), completa o anel com
+ * silêncio até o alvo. Sem isso o anel volta vazio e o controle de taxa
+ * passa segundos tocando até 2% mais devagar (som arrastado) até enchê-lo. */
+void audio_resync(void);
+
 #ifdef __cplusplus
 }
 #endif

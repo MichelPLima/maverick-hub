@@ -121,6 +121,7 @@ Variáveis de depuração do mmx1:
 - `MMX_OVERCLOCK=N`: com `mmx1.overclock = on`, troca o fator do overclock (testes).
 - `MMX_SAVE_PATH=arquivo` e `MMX_STATE_DIR=pasta/`: lugar do salvamento automático e do save state (testes). Em headless, sem elas, os dois ficam desligados, para não mexer nos do usuário. `MMX_SAVE_LOAD=1` (headless) carrega o salvamento no boot. `MMX_STATE_AT="s:N,l:M,g:K"` salva o estado depois do quadro N, carrega depois do M e carrega o jogo salvo depois do K.
 - `MMX_RAM_HOLD="endereço:valor,..."`: escreve os bytes na WRAM depois de cada quadro (vida infinita para testes de trajeto: `0BCF:10`). Com `MMX_RAM_HOLD_UNTIL=N`, só até o quadro N.
+- `MMX_PC_TRACE="BBAAAA,..."`: escreve no stderr o quadro, o PC e A, X e Y cada vez que a CPU emulada passa por um desses endereços (só o que roda no interpretador; com `--recomp on` a rotina precisa estar excluída).
 - `MMX_OBJ_TRACE=arquivo`: registra o nascimento e o fim dos objetos (posição em relação à câmera e id) e as mudanças de vida do X (`vidaX`) e dos inimigos (`vidaI`).
 
 Senhas: `python -I games/mmx1/scripts/password_pad.py 844121764423` gera o trajeto que digita a senha (as instruções estão no começo do script). 8441 2176 4423 leva à seleção de fases com os oito chefes vencidos.

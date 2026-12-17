@@ -931,6 +931,28 @@ static void hold_ram(long frame) {
   }
 }
 
+/* MMX_PC_TRACE="BBAAAA,...": escreve no stderr o quadro, o PC e A, X e Y
+ * cada vez que a CPU emulada passa por um desses endereços (ganchos de PC;
+ * não pega o que roda recompilado). Depuração: achar quem escreve um
+ * endereço da RAM. */
+static long g_trace_frame;
+
+static bool on_pc_trace(SnesHookCpu *c, void *u) {
+  fprintf(stderr, "pc_trace %ld $%06X A=%04X X=%04X Y=%04X\n", g_trace_frame, (unsigned)(uintptr_t)u,
+          snes_hook_a(c), snes_hook_x(c), snes_hook_y(c));
+  return false;
+}
+
+static void pc_trace_init(void) {
+  const char *spec = getenv("MMX_PC_TRACE");
+  while (spec && *spec) {
+    unsigned long addr = strtoul(spec, NULL, 16);
+    snes_hooks_add((uint32_t)addr, on_pc_trace, (void *)(uintptr_t)addr);
+    spec = strchr(spec, ',');
+    if (spec) spec++;
+  }
+}
+
 /* MMX_OBJ_TRACE=arquivo: registra cada objeto das filas de inimigos ($0E68,
  * 15 x $40) e de itens ($1628, 16 x $30) que surge ou some, com o x na tela
  * (x - $1E4D), e as mudanças de vida do X ($0BCF) e dos inimigos (+$27).
@@ -1565,6 +1587,7 @@ back_to_hub:
   mmx1_wide_init();
   mmx1_items_init();
   mmx1_diff_init();
+  pc_trace_init();
   mmx1_diff_set(options_get(fe.eff, "mmx1.difficulty", "normal"));
   g_widescreen = options_get_bool(fe.eff, "mmx1.widescreen", false);
   g_interp = options_get_bool(fe.eff, "video.interpolation", false);
@@ -1627,7 +1650,7 @@ back_to_hub:
   long frames_run = 0; /* desde o início do processo (variáveis do snesrecomp) */
   snes_pad_script_set_frame((int)frame);
   int status = 0;
-  bool running = true, to_hub = false;
+  bool running = true, to_hub = false, menu_was_open = false;
   g_held_valid = false;
   fe.menu_open = false;
   while (running) {
@@ -1705,6 +1728,7 @@ back_to_hub:
     }
     if (!running) break;
     if (fe.menu_open) { /* jogo parado: só redesenha o último quadro com o menu */
+      menu_was_open = true;
       int fw, fh;
       host_drawable_size(&fw, &fh);
       video_begin(fw, fh);
@@ -1714,6 +1738,10 @@ back_to_hub:
       host_present();
       host_wait_frame(SNES_FRAME_RATE);
       continue;
+    }
+    if (menu_was_open) { /* o som parou com o menu: o anel volta no nível certo */
+      menu_was_open = false;
+      audio_resync();
     }
 
     /* Testes: --option-at "quadro:chave=valor[,...]" (ou MMX_OPTION_AT) muda
@@ -1776,6 +1804,7 @@ back_to_hub:
     if (ram_poke) poke_ram(frame);
     if (ram_hold) hold_ram(frame);
     if (obj_trace) trace_objects(frame);
+    g_trace_frame = frame + 1;
     ppu_info(frame);
     dump_ram(frame);
     for (int i = 0; i < g_save_state_n; i++)

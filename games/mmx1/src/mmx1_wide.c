@@ -2,6 +2,7 @@
 #include "mmx1_wide.h"
 
 #include <stddef.h>
+#include <stdlib.h>
 #include <stdint.h>
 #include <string.h>
 
@@ -22,14 +23,26 @@
 #define RAM_CAM_DRAWN 0x00B4 /* câmera X que o NMI manda para o BG1 */
 #define RAM_MODE 0x00D1      /* 0 título e menus, 2 da seleção de fases em diante, 128 demonstração */
 #define LOCK_WINDOW 64       /* limites até 64 px um do outro: trava de cena */
-#define RAM_SUBMODE 0x00D2   /* com $D1 = 2: 0 seleção, 2 apresentação do chefe, 4 jogando */
+#define RAM_SUBMODE 0x00D2   /* com $D1 = 2: 0 seleção, 2 apresentação do chefe, 4 jogando, $0A game over (senha) */
 #define RAM_STAGE_STATE 0x00D3 /* com $D2 = 4: 0 e 2 READY, 4 jogando, 6 morte, 8 chefe vencido, $0A saída */
 #define RAM_STAGE_STEP 0x00D4  /* com $D3 = $0A: 2 teletransporte, 4 escurecimento e tela da arma nova */
 #define STAGE_EXIT 0x0A
 #define RAM_BOSS_BAR 0x1F0E  /* objeto do chefe cuja barra de vida está na tela; 0 sem barra */
+#define RAM_ITEMS 0x1628     /* fila de itens: 16 x $30 (+0 vivo, +5 x, +$0A id) */
+#define ITEM_DOOR 7          /* porta (sala do chefe): ocupa de x - 8 a x + 24 */
+#define RAM_STAGE 0x1F7A     /* fase: 0 introdução, 1-8 chefes (ordem das armas), 9+ Sigma */
 #define RAM_MENU 0x1F24      /* não zero: tela de pausa (armas) por cima da fase; o jogo para os objetos ($80910D) */
 #define HOOK_STREAM_CHECK 0x80B5ED  /* BEQ depois de ver se a câmera cruzou uma coluna */
 #define STREAM_CONTINUE 0x80B5F2    /* segue para as linhas */
+/* Fila de cópias para a VRAM ($7EF000, índice em $00A5), descarregada no NMI
+ * ($80B9F3). Se o índice passa de $0800 o NMI fica num laço sem fim
+ * ($80BA45: CMP #$0800; BCS *) e o jogo trava (tela preta). O original chega
+ * a $0280 (duas linhas de cada camada no READY); as cargas a mais do
+ * widescreen precisam caber no que sobra. */
+#define RAM_VRAM_QUEUE 0x00A5
+#define VRAM_QUEUE_MAX 0x0800
+#define COLUMN_COST 0x88 /* coluna de 16 px: 2 x (4 + 64) */
+#define ROW_COST 0xA0    /* linha de 288 px: 2 linhas de tiles em 2 telas do tilemap */
 #define ROW_ENTRY 0x80B668         /* carrega uma linha de 288 px a partir de x = $00 */
 #define HOOK_ROW_RETURN 0x80B66F   /* RTS dela */
 /* Surgimento dos inimigos, por colunas de 32 px. */
@@ -40,6 +53,11 @@
 /* Peça de sprite: x + 16 < $10F (A = x + 16, x relativo à tela). */
 #define HOOK_GFX_EVENT 0x83FDE1    /* CMP $00,x: o X passou do evento de carga de gráficos? (A = posição do X) */
 #define GFX_EVENT_AXIS_X 5         /* X = 5: compara o x ($0BAD com +$05 do evento); 8 seria o y */
+/* Gatilho de câmera (objeto $81F6AB): muda os limites da câmera quando o X
+ * entra na caixa dele. Em $81F722 ele se apaga se a caixa está fora de
+ * câmera - 64 a câmera + 320 (no eixo x). */
+#define HOOK_CAM_TRIGGER_LEFT 0x81F72B  /* STA $08 (A = câmera - 64) */
+#define HOOK_CAM_TRIGGER_RIGHT 0x81F731 /* STA $06 (A = câmera + 320) */
 #define HOOK_SPRITE_X 0x80D7AB     /* CMP #$010F */
 #define SPRITE_X_YES 0x80D7B0
 #define SEC_RTS 0x808B15           /* SEC; RTS: devolve "fora da tela" */
@@ -54,9 +72,23 @@ static int s_tiles;      /* o mesmo, em múltiplos de 16 (metatile) */
 static int s_spawn;      /* o mesmo, em múltiplos de 32 (coluna de inimigos e folga do "na tela?") */
 static int s_row_seg;    /* linha extra em andamento (0 = a original) */
 static uint16_t s_row_x; /* x da linha original */
-/* Depois de ligar ou alargar, a margem nova ainda não foi carregada: a
- * primeira coluna nova de cada lado carrega a margem inteira. */
-static bool s_fill[2][2]; /* [BG1/BG2][esquerda/direita] */
+/* Depois de ligar ou alargar, a margem nova ainda não foi carregada: ela é
+ * carregada aos poucos, no começo da carga de cada camada (on_stream_check). */
+static bool s_fill[2][2];     /* [BG1/BG2][esquerda/direita] */
+static int s_fill_done[2][2]; /* pixels da margem já carregados a partir da beira da tela */
+/* Câmera de cada camada na carga anterior, para ver saltos (teleporte), e
+ * em que quadro foi. */
+static bool s_cam_known[2];
+static uint16_t s_cam_last[2][2]; /* [camada][x/y] */
+static uint32_t s_cam_frame[2];
+#define CAMERA_JUMP 64
+#define CAMERA_JUMP_GAP 8 /* quadros entre duas cargas da camada, no máximo */
+/* $0B9E soma 1 em todo quadro (8 bits), inclusive na montagem da fase, em
+ * que as cargas não rodam. Lido a cada quadro desenhado e em cada carga e
+ * acumulado em 32 bits. */
+#define RAM_FRAME 0x0B9E
+static uint32_t s_frames;
+static uint8_t s_frame_byte;
 static uint16_t s_col_queue[16];
 static int s_col_n;
 static uint32_t s_col_return; /* para onde ir depois da fila, se fomos nós que a começamos */
@@ -74,20 +106,40 @@ static void set_ram16(unsigned addr, uint16_t v) {
 
 static int layer_index(void) { return ram16(RAM_LAYER) == 0x5800 ? 1 : 0; }
 
+static uint32_t frame_now(void) {
+  uint8_t v = snes_frame_wram()[RAM_FRAME];
+  s_frames += (uint8_t)(v - s_frame_byte);
+  s_frame_byte = v;
+  return s_frames;
+}
+
+/* Tela da arma nova no fim da fase ($D3 = $0A, $D4 >= 4): o jogo monta essa
+ * tela de 256 px com o carregador de linhas da fase. As cargas a mais do
+ * widescreen gravavam colunas do mapa (vazias) no meio dela: uma faixa preta
+ * de 16 px cortava o X (relato do Odin, 16/12/2026). Ali não há margem para
+ * carregar (as margens são pretas). */
+static bool stage_exit_screen(void) {
+  const uint8_t *r = snes_frame_wram();
+  return r[RAM_MODE] == 2 && r[RAM_SUBMODE] == 4 && r[RAM_STAGE_STATE] == STAGE_EXIT && r[RAM_STAGE_STEP] >= 4;
+}
+
 /* Coluna nova numa borda: x0 é a da tela original; carrega a do widescreen
- * (x0 deslocado de E) e, se a margem ainda não foi preenchida, as do meio. */
+ * (x0 deslocado de E). As do meio da margem, se ainda faltam, ficam para
+ * on_stream_check. */
 static bool on_column(SnesHookCpu *c, int side) {
-  if (s_extra <= 0) return false;
+  if (s_extra <= 0 || stage_exit_screen()) return false;
   uint16_t x0 = snes_hook_a(c);
   int dir = side ? 1 : -1;
   snes_hook_set_a(c, (uint16_t)(x0 + dir * s_tiles));
-  int layer = layer_index();
-  if (s_fill[layer][side]) {
-    s_fill[layer][side] = false;
-    s_col_n = 0;
-    for (int d = 0; d < s_tiles && s_col_n < 8; d += 16) s_col_queue[s_col_n++] = (uint16_t)(x0 + dir * d);
-  }
   return false;
+}
+
+/* Quanto ainda cabe na fila da VRAM neste quadro, deixando lugar para o que o
+ * jogo ainda pode pôr nela depois desta camada: a coluna e uma linha (com as
+ * duas extras) de cada camada que falta, mais as entradas pequenas ($10). */
+static int vram_queue_room(int layer) {
+  int reserve = (layer == 0 ? 2 : 1) * (COLUMN_COST + 3 * ROW_COST) + 0x80;
+  return VRAM_QUEUE_MAX - reserve - (int)ram16(RAM_VRAM_QUEUE);
 }
 
 static bool on_column_left(SnesHookCpu *c, void *u) { (void)u; return on_column(c, 0); }
@@ -109,18 +161,57 @@ static bool on_column_return(SnesHookCpu *c, void *u) {
 }
 
 /* A cada quadro, na carga de cada camada: se uma margem ainda não foi
- * preenchida, carrega as colunas dela (um lado por quadro) pelo mesmo
- * carregador de colunas do jogo, e volta para o fluxo normal. */
+ * preenchida, carrega as colunas dela pelo mesmo carregador de colunas do
+ * jogo, só as que cabem na fila da VRAM (o resto fica para os quadros
+ * seguintes), e volta para o fluxo normal. Carregar a margem inteira de uma
+ * vez (6 colunas por camada) junto com as linhas do primeiro quadro de
+ * rolagem passava de $0800 e travava o jogo (checkpoint 2 do Armored
+ * Armadillo, 16/12/2026). Num quadro em que a câmera cruzou uma coluna
+ * (A diferente de $00, ver $80B5FE) a coluna do jogo vem primeiro: a carga
+ * da margem espera o próximo quadro. */
 static bool on_stream_check(SnesHookCpu *c, void *u) {
   (void)u;
-  if (s_extra <= 0 || s_col_n > 0 || s_col_return) return false;
+  if (s_extra <= 0 || s_col_n > 0 || s_col_return || stage_exit_screen()) return false;
   int layer = layer_index();
+  /* Salto da câmera (a queda para a seção de baixo na fase do Armored
+   * Armadillo vai de x 7936 a 256): o jogo não recarrega nada, porque no
+   * tilemap de 512 px as duas posições caem no mesmo lugar e as duas telas de
+   * 256 px são escuras. As margens ficavam com os tiles da área de antes até
+   * as linhas novas as cobrirem (relato do Odin, 16/12/2026). Recarrega a
+   * margem da camada inteira. Só vale se a carga da camada rodou poucos
+   * quadros antes: as cargas param enquanto o jogo monta a fase e o READY,
+   * e ele mesmo põe a tela no tilemap; na primeira carga depois disso as
+   * câmeras parecem saltar (na fase 1, BG2 de 0,256 para 8,591), e
+   * recarregar a margem dali punha no céu um bloco azul de linhas que o
+   * jogo nunca carrega daquele ponto. A câmera anterior que o jogo guarda
+   * ($1FA7) não serve: nos dois casos ele a iguala à nova. */
+  uint16_t cx = ram16(RAM_CAM_X), cy = ram16(RAM_CAM_Y);
+  uint32_t now = frame_now();
+  if (s_cam_known[layer] && now - s_cam_frame[layer] <= CAMERA_JUMP_GAP &&
+      (abs((int16_t)(cx - s_cam_last[layer][0])) > CAMERA_JUMP ||
+       abs((int16_t)(cy - s_cam_last[layer][1])) > CAMERA_JUMP)) {
+    s_fill[layer][0] = s_fill[layer][1] = true;
+    s_fill_done[layer][0] = s_fill_done[layer][1] = 0;
+  }
+  s_cam_known[layer] = true;
+  s_cam_frame[layer] = now;
+  s_cam_last[layer][0] = cx;
+  s_cam_last[layer][1] = cy;
+  if (snes_hook_a(c) != ram16(0x0000)) return false;
   int side = s_fill[layer][1] ? 1 : s_fill[layer][0] ? 0 : -1;
   if (side < 0) return false;
-  s_fill[layer][side] = false;
+  int fit = vram_queue_room(layer) / COLUMN_COST;
+  if (fit <= 0) return false;
   uint16_t cam = ram16(RAM_CAM_X);
-  for (int d = 0; d < s_tiles + 16 && s_col_n < 16; d += 16)
+  int d = s_fill_done[layer][side];
+  for (; d < s_tiles + 16 && s_col_n < fit && s_col_n < 16; d += 16)
     s_col_queue[s_col_n++] = side ? (uint16_t)(cam + 256 + d) : (uint16_t)(cam - 16 - d);
+  if (d >= s_tiles + 16) {
+    s_fill[layer][side] = false;
+    s_fill_done[layer][side] = 0;
+  } else {
+    s_fill_done[layer][side] = d;
+  }
   set_ram16(0x0002, ram16(RAM_CAM_Y));
   set_ram16(0x0000, s_col_queue[--s_col_n]);
   s_col_return = STREAM_CONTINUE;
@@ -135,15 +226,29 @@ static bool on_row_entry(SnesHookCpu *c, void *u) {
   return false;
 }
 
-/* A linha original cobre x .. x+287. Com widescreen, roda a mesma rotina mais
- * duas vezes: uma começando E pixels antes e outra terminando E pixels
- * depois da tela. */
+/* A linha original cobre 18 metatiles a partir de x & ~15 (x = câmera): a
+ * tela de 256 px mais um metatile, para a câmera no meio de um. Com
+ * widescreen, roda a mesma rotina mais duas vezes: uma começando E pixels
+ * antes da tela e outra terminando um metatile depois de E. Sem esse
+ * metatile, com a câmera parada em x & 15 >= 10, a última coluna da direita
+ * não recebia as linhas novas quando a câmera subia ou descia: um pedaço
+ * velho de 16 px ficava ali e depois rolava para o meio da tela (terra sobre
+ * o trilho na fase do Armored Armadillo, relato do Odin, 16/12/2026). Se a
+ * fila da VRAM não tem lugar, as extras não rodam e a margem da camada é
+ * recarregada por colunas nos quadros seguintes. */
 static bool on_row_return(SnesHookCpu *c, void *u) {
   (void)u;
-  if (s_extra <= 0) return false;
+  if (s_extra <= 0 || (s_row_seg == 0 && stage_exit_screen())) return false;
+  int layer = layer_index();
+  int room = VRAM_QUEUE_MAX - (layer == 0 ? COLUMN_COST + 3 * ROW_COST : 0) - 0x80 - (int)ram16(RAM_VRAM_QUEUE);
+  if (s_row_seg < 2 && room < ROW_COST) {
+    s_fill[layer][0] = s_fill[layer][1] = true;
+    s_fill_done[layer][0] = s_fill_done[layer][1] = 0;
+    s_row_seg = 2;
+  }
   if (s_row_seg < 2) {
     s_row_seg++;
-    int x = s_row_seg == 1 ? (int)s_row_x - s_tiles : (int)s_row_x + 256 + s_tiles - 288;
+    int x = s_row_seg == 1 ? (int)s_row_x - s_tiles : (int)s_row_x + 256 + s_tiles + 16 - 288;
     if (x < 0) x = 0;
     set_ram16(0x0000, (uint16_t)x);
     snes_hook_jump(c, ROW_ENTRY);
@@ -194,6 +299,17 @@ static bool on_spawn_right(SnesHookCpu *c, void *u) { (void)u; return add_to_a(c
 static bool on_spawn_row_x(SnesHookCpu *c, void *u) { (void)u; return add_to_a(c, -s_spawn); }
 static bool on_spawn_row_n(SnesHookCpu *c, void *u) { (void)u; return add_to_a(c, 2 * s_spawn / 32); }
 
+/* Gatilhos de câmera (os que fazem a câmera descer ou subir para a seção
+ * seguinte): surgem pela lista da fase como os inimigos, S px antes, e se
+ * apagam se a caixa deles fica fora de câmera - 64 a câmera + 320. Surgindo
+ * em câmera + 256 + S, o gatilho se apagava no mesmo quadro e a câmera não
+ * acompanhava o X (fase do Chill Penguin: o X caía para fora da tela e
+ * morria, ou subia para fora dela; relato do Odin de 16/12/2026). A janela
+ * aceita S a mais de cada lado. No primeiro gancho A vira câmera - 64 - S; o
+ * jogo soma $180 a isso, e o segundo põe mais 2S. */
+static bool on_cam_trigger_left(SnesHookCpu *c, void *u) { (void)u; return add_to_a(c, -s_spawn); }
+static bool on_cam_trigger_right(SnesHookCpu *c, void *u) { (void)u; return add_to_a(c, 2 * s_spawn); }
+
 /* Eventos de carga de gráficos (fila do tipo 2, id 21 a 23, $83FD7B):
  * disparam quando o X cruza o x do evento, e os inimigos dali em diante
  * recebem a base de tiles ao nascer. Como os inimigos surgem S px antes, o
@@ -224,6 +340,8 @@ void mmx1_wide_reset(void) {
   s_col_n = 0;
   s_col_return = 0;
   memset(s_fill, 0, sizeof(s_fill));
+  memset(s_fill_done, 0, sizeof(s_fill_done));
+  memset(s_cam_known, 0, sizeof(s_cam_known));
 }
 
 void mmx1_wide_init(void) {
@@ -241,6 +359,8 @@ void mmx1_wide_init(void) {
   snes_hooks_add(HOOK_SPAWN_ROW_X, on_spawn_row_x, NULL);
   snes_hooks_add(HOOK_SPAWN_ROW_N, on_spawn_row_n, NULL);
   snes_hooks_add(HOOK_GFX_EVENT, on_gfx_event, NULL);
+  snes_hooks_add(HOOK_CAM_TRIGGER_LEFT, on_cam_trigger_left, NULL);
+  snes_hooks_add(HOOK_CAM_TRIGGER_RIGHT, on_cam_trigger_right, NULL);
   for (size_t i = 0; i < sizeof(k_onscreen) / sizeof(k_onscreen[0]); i++)
     snes_hooks_add(k_onscreen[i].cmp, on_onscreen, (void *)&k_onscreen[i]);
 }
@@ -249,8 +369,10 @@ void mmx1_wide_set_extra(int extra) {
   if (extra < 0) extra = 0;
   if (extra > 96) extra = 96;
   int tiles = (extra + 15) & ~15;
-  if (tiles > s_tiles)
+  if (tiles > s_tiles) {
     for (int l = 0; l < 2; l++) s_fill[l][0] = s_fill[l][1] = true;
+    memset(s_fill_done, 0, sizeof(s_fill_done));
+  }
   s_extra = extra;
   s_tiles = tiles;
   s_spawn = (extra + 31) & ~31;
@@ -306,9 +428,10 @@ static void move_range(uint16_t *oam, uint8_t *high, uint8_t *keep, int first, i
  * seleção, apresentação do chefe, tela de pausa, tela da arma nova no fim da
  * fase) as telas são de 256 pixels. */
 static bool playing(const uint8_t *ram) {
-  if (ram[RAM_MODE] == 2 && ram[RAM_SUBMODE] >= 4 && ram[RAM_STAGE_STATE] == STAGE_EXIT && ram[RAM_STAGE_STEP] >= 4)
-    return false;
-  return ((ram[RAM_MODE] == 2 && ram[RAM_SUBMODE] >= 4) || ram[RAM_MODE] == 128) && !ram[RAM_MENU];
+  if (stage_exit_screen()) return false;
+  /* Só $D2 = 4: depois de um game over a tela de senha vem com $D2 = $0A e
+   * mostrava o fundo verde dela nas margens. */
+  return ((ram[RAM_MODE] == 2 && ram[RAM_SUBMODE] == 4) || ram[RAM_MODE] == 128) && !ram[RAM_MENU];
 }
 
 /* Câmera presa num ponto ou numa janela estreita (trava de cena, como a da
@@ -320,14 +443,32 @@ static bool locked_room(const uint8_t *ram) {
          ram[RAM_BOSS_BAR] || ram[RAM_BOSS_BAR + 1];
 }
 
+/* Sala do chefe: barra de vida do chefe na tela, ou câmera travada no ponto
+ * da sala do chefe da fase (antes da barra aparecer). Outras salas travadas
+ * não contam: na queda para a seção de baixo da fase do Armored Armadillo
+ * (câmera presa em x 256) o espelho copiava para a margem uma coluna do BG2
+ * que no 4:3 fica escondida atrás do BG1 (água azul na margem esquerda,
+ * relato do Odin de 16/12/2026). Ali a margem mostra o mapa como é. */
+static const uint16_t k_boss_room_x[9] = {
+    0xFFFF, 7424, 7936, 5120, 7680, 6656, 7424, 0xFFFF /* Boomer Kuwanger: fase vertical, x sempre 0 */, 7680,
+};
+
+static bool boss_room(const uint8_t *ram) {
+  if (ram[RAM_BOSS_BAR] || ram[RAM_BOSS_BAR + 1]) return true;
+  if (!locked_room(ram)) return false;
+  uint8_t stage = ram[RAM_STAGE];
+  return stage < 9 && ram16(RAM_CAM_MIN_X) == k_boss_room_x[stage];
+}
+
 static void hud_before_render(void *user) {
   (void)user;
+  frame_now();
   /* Onde o mapa acaba dentro da margem (sala do chefe), o cenário vizinho
-   * continua em espelho em vez do preto. Só nas salas travadas: numa fase
+   * continua em espelho em vez do preto. Só nas salas de chefe: numa fase
    * que rola, uma coluna de buraco pode não ter tile no mapa da frente, e lá
    * a tarja já cobre o que passa dos limites. */
   const uint8_t *ram = snes_frame_wram();
-  ppu_wide_set_fill(playing(ram) && locked_room(ram));
+  ppu_wide_set_fill(playing(ram) && boss_room(ram));
   s_moved.count = 0;
   uint8_t keep[16] = {0};
   int e = ppu_wide_get_extra();
@@ -356,6 +497,27 @@ static void hud_after_render(void *user) {
 }
 
 void mmx1_wide_set_hud_edge(bool on) { s_hud_edge = on; }
+
+/* Corredor antes do chefe: sala travada com uma porta em cada beira. O 4:3
+ * mostra metade de cada porta; além da folha de fora ficam as salas
+ * vizinhas, com os gráficos de outro trecho (lixo: céu e mata no corredor do
+ * Armored Armadillo, relato do Odin de 16/12/2026). A tarja começa na beira
+ * de fora de cada porta: as duas folhas aparecem inteiras e o corredor fica
+ * fechado. Com porta só de um lado (sala do chefe, onde a porta de entrada
+ * some depois de fechar) não há tarja: a margem não mudaria de repente. */
+static void door_bars(const uint8_t *ram, int cam, int e, int *left, int *right) {
+  int l = -1, r = -1;
+  for (int i = 0; i < 16; i++) {
+    const uint8_t *o = ram + RAM_ITEMS + i * 0x30;
+    if (!o[0] || o[0x0A] != ITEM_DOOR) continue;
+    int sx = (o[5] | (o[6] << 8)) - cam;
+    if (sx - 8 > -e && sx - 8 < 40) l = sx - 8 + e;
+    else if (sx + 24 > 216 && sx + 24 < 256 + e) r = 256 + e - (sx + 24);
+  }
+  if (l < 0 || r < 0) return;
+  if (l > *left) *left = l > e ? e : l;
+  if (r > *right) *right = r > e ? e : r;
+}
 
 void mmx1_wide_bars(int *left, int *right) {
   *left = *right = 0;
@@ -393,6 +555,7 @@ void mmx1_wide_bars(int *left, int *right) {
    * preto. */
   if (locked_room(ram)) {
     *left = cam - e < 0 ? (e - cam > e ? e : e - cam) : 0;
+    door_bars(ram, cam, e, left, right);
     return;
   }
   int l = min - (cam - e), r = cam + e - max;

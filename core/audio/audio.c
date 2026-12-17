@@ -131,6 +131,20 @@ void audio_set_volume(int percent) { A.volume = percent < 0 ? 0 : percent > 100 
 
 void audio_set_paused(bool paused) { A.paused = paused; }
 
+void audio_resync(void) {
+  if (!A.dev) return;
+  SDL_LockAudioDevice(A.dev);
+  uint32_t fill = A.wr - A.rd;
+  if (fill < (uint32_t)A.target) {
+    for (uint32_t i = fill; i < (uint32_t)A.target; i++) {
+      uint32_t k = (A.rd + i) & (RING_FRAMES - 1);
+      A.ring[k * 2] = A.ring[k * 2 + 1] = 0;
+    }
+    A.wr = A.rd + (uint32_t)A.target;
+  }
+  SDL_UnlockAudioDevice(A.dev);
+}
+
 /* Hermite cúbica entre h1 e h2. */
 static float cubic(float h0, float h1, float h2, float h3, float t) {
   float c0 = h1, c1 = 0.5f * (h2 - h0), c2 = h0 - 2.5f * h1 + 2.0f * h2 - 0.5f * h3,

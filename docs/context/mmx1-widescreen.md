@@ -26,13 +26,14 @@ Os endereços são da ROM USA Rev 1. Todas as rotinas que os contêm estão em
 | Onde | Rotina | O que o original faz | Com widescreen |
 |---|---|---|---|
 | $80B625 / $80B636 | $80B620 | coluna nova do tilemap (16 px) em câmera ou câmera+256, ao cruzar 8 px | desloca E (arredondado para 16) para fora |
-| $80B668 / $80B66F | $80B668 | linha nova do tilemap: 18 metatiles (288 px) a partir de x = $00 | roda de novo começando E antes e terminando E depois da tela (o RTS em $80B66F volta para $80B668) |
+| $80B668 / $80B66F | $80B668 | linha nova do tilemap: 18 metatiles (288 px) a partir de x = $00 & ~15 (x = câmera) | roda de novo começando E antes e terminando um metatile depois de E (o RTS em $80B66F volta para $80B668); ver "Linhas e a última coluna" |
 | $80B667 | $80B660 | RTS do carregador de coluna | fila de colunas extras (margem nova) |
-| $80B5ED | $80B5D0 e $80B5DE | "a câmera cruzou uma coluna?" | ao ligar ou alargar, carrega a margem inteira (um lado por quadro) e volta para $80B5F2 |
+| $80B5ED | $80B5D0 e $80B5DE | "a câmera cruzou uma coluna?" | ao ligar ou alargar, ou num salto da câmera, carrega a margem (as colunas que cabem na fila) e volta para $80B5F2 |
 | $80DC65 / $80DC7F | $80DC36 | coluna de surgimento dos inimigos em câmera - 32 (esquerda) ou câmera + 256 (direita) | desloca S para fora |
 | $80DCC1 / $80DCC6 | $80DCDB | rolagem vertical: 10 colunas a partir de câmera - 32 | começa S antes e cobre 2S/32 colunas a mais |
 | ver abaixo | seis rotinas | "objeto na tela?" | aceita S a mais de cada lado |
 | $80D7AB | $80D76A | peça de sprite descartada se x + 16 >= $10F | aceita de -16-E a 255+E; fora disso desvia para SEC/RTS em $808B15 |
+| $81F72B / $81F731 | $81F722 | gatilho de câmera se apaga se a caixa sai de câmera - 64 a câmera + 320 | aceita S a mais de cada lado (ver "Gatilhos de câmera") |
 
 As camadas: $1FA1 = endereço do tilemap em carga ($5000 BG1, $5800 BG2),
 $1FA3/$1FA5 = câmera dela, preenchidos por $80BA53 (BG1) e $80BA8A (BG2). A
@@ -74,6 +75,32 @@ margem visível. Nas oito fases sobraram três nascimentos na margem, todos de
 objetos criados por outros objetos (fase 4, id 42 em -49; fase 6, id 69 em
 276), e fins na margem que são legítimos (morto pelo jogador, ou saindo por
 baixo da tela).
+
+## Gatilhos de câmera
+
+Relato do Odin (16/12/2026, fase do Chill Penguin): onde a fase desce ou sobe
+para outra seção, a câmera não acompanhava com o widescreen; descendo, o X
+saía por baixo da tela e morria como num buraco; subindo, sumia por cima.
+
+Os limites da câmera da seção ($1E5E/$1E60 em x, $1E68/$1E6E em y, que a
+rotina da câmera em $80DDDB leva aos poucos para $1E56-$1E5C; nesse código a
+página direta é $1E48) mudam por objetos gatilho ($81F6AB). Cada um tem uma
+caixa (tabela por fase em $E4E2, banco do objeto: x direito, x esquerdo, y de
+baixo, y de cima e a lista de valores a gravar, via $ECD0) e, enquanto o X
+está dentro dela, grava os limites novos. Os gatilhos surgem pela lista da
+fase, como os inimigos, e em $81F722 se apagam ($828387) se a caixa sai de
+câmera - 64 a câmera + 320 em x (ou em y). Essa checagem não segue o padrão
+das seis de "objeto na tela?": surgindo S px além da beira, o gatilho se
+apagava no mesmo quadro, e a coluna dele já tinha passado.
+
+Os ganchos em $81F72B (A = câmera - 64, vira câmera - 64 - S) e $81F731
+(câmera + 320 - S, vira câmera + 320 + S) alargam a janela em x. Em y nada
+muda: o surgimento por linhas não é deslocado. Achado com uma vigia de
+escrita no $1E6F (no stage8.pad sem widescreen o alvo de baixo vai de 1024
+para 1280 em x ~1575; com widescreen ficava 1024 e o X morria em y 1280).
+Conferido nos oito stageN.pad com `MMX_PC_TRACE=81F6DA,81F76D` (nascimento e
+fim de cada gatilho): com o widescreen nenhum gatilho some no quadro em que
+nasce. A caixa só age com o X dentro, então viver mais tempo não muda nada.
 
 ## Gráficos dos inimigos
 
@@ -127,8 +154,12 @@ a regra de "todos os planos vazios" a margem ficava com a água lisa, sem a
 parede. Os sprites ficam onde estão. Antes do x = 0 do mapa a tarja continua
 pintando de preto.
 
-O X1 só liga o preenchimento jogando e numa sala travada (`locked_room`:
-janela da câmera de até 64 px ou barra de vida de chefe na tela, $1F0E). Numa
+O X1 só liga o preenchimento jogando e na sala do chefe (`boss_room`: barra
+de vida de chefe na tela, $1F0E, ou sala travada cujo limite esquerdo $1E56 é
+o da sala do chefe daquela fase, `k_boss_room_x`). Antes valia para qualquer
+sala travada: na vala do segundo robô de perfuração do Armored Armadillo (uma
+sala travada no meio da fase) a margem virava espelho e mostrava água e pedra
+onde a pedra devia ir até em cima (relato do Odin, 16/12/2026). Numa
 fase que rola, uma coluna de buraco pode não ter tile no plano da frente e
 seria tomada por fim do mapa; lá a tarja já cobre o que passa dos limites.
 Conferido nas oito fases (começo de cada uma, três quadros): onde havia
@@ -174,12 +205,97 @@ fase também somem com $D3 = $0A. Conferido do estado
 scratch/states/armadillo_dead_6800.sav (chefe vencido com a vida dele posta
 em 1 por `MMX_RAM_POKE`).
 
+Segundo relato do Odin (16/12/2026): na tela "YOU GET", uma faixa preta de
+16 px cortava o X ao meio. O jogo monta essa tela com o carregador de linhas
+da fase ($80B668), e a segunda linha extra do widescreen gravava colunas
+vazias do mapa nas colunas 42 e 43 do BG1 (x 80 a 95 da tela, com a rolagem
+em 256). Com $D3 = $0A e $D4 >= 4 as cargas a mais (linhas, colunas e
+margem) não rodam mais (`stage_exit_screen`).
+
+## Game over
+
+Na tela de senha depois de um game over, $D2 = $0A (não 4), com $D1 = 2. A
+regra antiga ($D2 >= 4) contava como jogo e as margens mostravam o fundo
+verde da tela de senha. Agora só $D2 = 4 é jogo.
+
 ## Tela de pausa
 
 Com $1F24 diferente de zero (tela de armas por cima da fase; o jogo para os
 objetos em $80910D e $809A91) as margens ficam pretas, como fora da fase.
 Antes a esquerda saía preta e a direita mostrava o fundo verde da tela de
 pausa, que continua além dos 256 px.
+
+## Fila de cópias para a VRAM
+
+O carregador de colunas e o de linhas não escrevem na VRAM: põem as cópias
+numa fila em $7EF000 (índice em $00A5: cabeçalho de 4 bytes e os tiles), que
+o NMI descarrega por DMA ($80B9F3). Se o índice passa de $0800, o NMI fica
+preso num laço sem fim ($80BA45: `CMP #$0800; BCS *`) e o jogo trava (tela
+preta; logo depois a RAM vira lixo). Uma coluna de 16 px custa $88; uma linha
+de 288 px, $A0. O original chega a $0280 (duas linhas de cada camada no
+READY); com o widescreen, as linhas extras triplicam isso para $0780.
+
+No checkpoint 2 da fase do Armored Armadillo (corredor do chefe), a primeira
+rolagem depois do READY carregava a margem inteira das duas camadas (6
+colunas cada) junto com as linhas e passava de $0800: o jogo travava. Agora
+toda carga a mais tem orçamento (`vram_queue_room`): a margem é carregada só
+com as colunas que cabem, deixando lugar para a coluna e a linha (com as
+extras) das camadas que ainda vão carregar no quadro, e o resto fica para os
+quadros seguintes; num quadro em que a câmera cruzou uma coluna, a coluna do
+jogo vem primeiro. Se uma linha extra não cabe, ela não roda e a margem da
+camada é recarregada por colunas. Medido nas oito fases (stageN.pad) e na
+introdução: só a carga inicial da margem é dividida (5 colunas e mais 1 no
+BG1, 4 e mais 2 no BG2); nenhuma linha extra é cortada.
+
+## Salto da câmera
+
+Na queda para a seção de baixo do Armored Armadillo a câmera vai de x 7936,
+y 1581 para 256, 2053 num quadro. O jogo não recarrega nada: no tilemap de
+512 px as duas posições caem no mesmo lugar e as duas telas de 256 px são
+escuras, mas as margens ficavam com os tiles da área de antes até as linhas
+novas as cobrirem. Num salto de mais de 64 px (`CAMERA_JUMP`) em x ou y da
+camada, `on_stream_check` recarrega a margem dela inteira, pelas colunas, com
+o mesmo orçamento da fila. Reproduzido com scratch/ws5/arm/s5120.sav
+segurando direita (queda no quadro 5225).
+
+Só conta como salto se a carga daquela camada rodou até 8 quadros antes. As
+cargas param enquanto o jogo monta a fase e mostra o READY (ele mesmo põe a
+tela no tilemap), e na primeira carga depois disso as câmeras parecem
+saltar: na fase 1, o BG2 vai de 0,256 para 8,591. Recarregar a margem dali
+punha no céu um bloco azul de 80 px, com linhas que o jogo nunca carrega
+daquele ponto (ele deixa tile 0). Os quadros vêm de $0B9E, que soma 1 em todo
+quadro (8 bits, acumulado em 32 bits a cada quadro desenhado e a cada
+carga). A câmera anterior que o jogo guarda para a camada ($1FA7/$1FA9) não
+serve para isso: na queda e na montagem da fase ele a iguala à nova.
+
+## Linhas e a última coluna
+
+A linha original carrega 18 metatiles a partir de câmera & ~15: a tela e mais
+um metatile, que cobre a câmera parada no meio de um. A segunda linha extra
+terminava em câmera & ~15 + 336, e a tela larga (E = 71) vai até câmera +
+326: com câmera & 15 >= 10 a última coluna de 16 px da direita ficava fora.
+As colunas carregam a altura inteira do tilemap (256 px), então isso só
+aparece se a câmera sobe ou desce mais de uns 32 px parada nessa posição: as
+linhas novas não chegavam àquela coluna, o pedaço velho (16 px de largura)
+ficava e depois rolava para o meio da tela (terra sobre o trilho no Armored
+Armadillo, relato do Odin, 16/12/2026). Agora a segunda linha extra vai um
+metatile além de E. Para conferir: rodar o mesmo trajeto com extra 71 e 96
+(o surgimento é o mesmo, S = 96) e comparar o tilemap na área visível do 71
+(scratch/ws5/stale/check.py, com um despejo da VRAM por quadro que não fica
+no código).
+
+## Corredor antes do chefe
+
+Relato do Odin (16/12/2026): no corredor entre as duas portas, as margens
+mostravam céu e cachoeira de um lado e mata do outro. O corredor é uma sala
+travada (min = max), em que o mapa continua dos lados, mas além das portas
+ficam as salas vizinhas, com gráficos de outro trecho. As portas são objetos
+da fila de itens ($1628, id 7) e cada uma ocupa de x - 8 a x + 24; o 4:3
+mostra metade de cada. Com uma porta em cada beira da sala travada, a tarja
+começa na beira de fora de cada porta (`door_bars`): as duas folhas aparecem
+inteiras e o corredor fica fechado. Na sala do chefe só há a porta de entrada,
+que some depois de fechar, e lá não há tarja (a margem não muda de repente).
+Conferido com scratch/states/armadillo_cp2.sav segurando direita até a luta.
 
 ## Efeitos no jogo
 
