@@ -102,6 +102,27 @@ Conferido nos oito stageN.pad com `MMX_PC_TRACE=81F6DA,81F76D` (nascimento e
 fim de cada gatilho): com o widescreen nenhum gatilho some no quadro em que
 nasce. A caixa só age com o X dentro, então viver mais tempo não muda nada.
 
+## BG2 fixo (nuvens do Storm Eagle)
+
+Relato do Odin (17/12/2026): na fase do Storm Eagle, uma faixa do céu
+"bugava" junto com a passagem das nuvens, e no começo da luta havia um pedaço
+de cenário solto. A câmera do BG2 tem modos ($1E89, índice da tabela
+$80DF08, rotina $80DEDB). No modo 12 a rotina é só um RTS: a fase move as
+nuvens por conta própria (a câmera do BG2 anda e às vezes dá a volta) e o BG2
+é um mapa fixo posto inteiro de uma vez; o jogo nunca carrega colunas nem
+linhas do mapa da fase nele (conferido com `MMX_PC_TRACE` em $80B5D0,
+$80B5DE, $80B660 e $80B668: só há cargas entre $B5D0 e $B5DE, as do BG1).
+As cargas a mais do widescreen (salto de câmera, margem, colunas e linhas)
+gravavam no BG2 pedaços de outra parte do mapa (pista, grama, escuro), que
+ondulavam com as nuvens, inclusive no meio da tela. Com $1E89 = 12 nada é
+carregado no BG2 (`layer_static`): o mapa fixo dá a volta e cobre as margens.
+
+Conferido com estados nos checkpoints 1 e 2 da fase 5 feitos sem widescreen
+(scratch/states/eagle_cp1_no.sav e eagle_cp2_no.sav, quadro 4780; os
+_ws.sav foram feitos com ele ligado e já têm lixo no tilemap): a subida com
+as nuvens e a arena até a luta ficam sem lixo, e no começo da luta a área de
+256 px é igual à do original.
+
 ## Gráficos dos inimigos
 
 Os gráficos dos inimigos de cada trecho são carregados por eventos da lista
@@ -186,9 +207,12 @@ segurando direita com vida e invencibilidade presas (`MMX_RAM_HOLD`):
 O Flame Mammoth e o Storm Eagle passam da janela de 64 px e ficavam com a
 margem direita preta (tarja dos limites) quando a câmera chegava ao máximo;
 por isso a barra de vida do chefe ($1F0E diferente de zero) também conta
-como sala travada. Na arena do Storm Eagle, as manchas preta, verde e cinza
-no alto são do original: aparecem iguais no 4:3 do mesmo quadro
-(`--option-at` desligando o widescreen). O Boomer Kuwanger não foi alcançado
+como sala travada. As manchas preta, verde e cinza no alto da arena do
+Storm Eagle não eram do original, ao contrário do que foi anotado antes:
+apareciam também no 4:3 porque o teste desligou o widescreen no meio do jogo
+(`--option-at`), com o lixo já gravado no tilemap. Ver "BG2 fixo" abaixo.
+Para conferir se algo é do original, use uma partida (ou um save state) que
+nunca ligou o widescreen. O Boomer Kuwanger não foi alcançado
 nos testes (o truque do checkpoint não funciona na fase vertical), mas a
 câmera dele não rola na horizontal. A introdução não tem barra de chefe (a
 cena do Vile é uma trava com janela 0). As fases do Sigma não foram vistas.
@@ -296,6 +320,18 @@ começa na beira de fora de cada porta (`door_bars`): as duas folhas aparecem
 inteiras e o corredor fica fechado. Na sala do chefe só há a porta de entrada,
 que some depois de fechar, e lá não há tarja (a margem não muda de repente).
 Conferido com scratch/states/armadillo_cp2.sav segurando direita até a luta.
+
+Relato do Odin (17/12/2026, corredor do Chill Penguin): "porta duplicada",
+com o cenário de fora além das portas. Entrando pela porta (e não
+renascendo no checkpoint dentro do corredor, como no teste do Armadillo), a
+porta de trás só é objeto enquanto fecha (16 px mais para dentro); depois
+vira cenário e o objeto some, e com uma porta só a tarja não era posta.
+Agora `door_bars` lembra a porta vista em cada beira enquanto os limites da
+câmera forem os mesmos, e a beira de fora de cada porta sai dos limites
+(min - 16 e max + 272); enquanto a porta fecha, vale a maior das duas.
+Conferido com scratch/states/penguin_corridor_door.sav (X levado por RAM até
+antes da porta, a partir do checkpoint 1) e penguin_cp2.sav. As duas folhas
+de cada porta continuam aparecendo: é a porta inteira do mapa.
 
 ## Efeitos no jogo
 

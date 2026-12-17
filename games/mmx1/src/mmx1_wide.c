@@ -92,6 +92,8 @@ static uint8_t s_frame_byte;
 static uint16_t s_col_queue[16];
 static int s_col_n;
 static uint32_t s_col_return; /* para onde ir depois da fila, se fomos nós que a começamos */
+static bool s_door[2];          /* porta vista em cada beira da sala travada (door_bars) */
+static uint16_t s_door_room[2]; /* limites da câmera dessa sala */
 
 static uint16_t ram16(unsigned addr) {
   const uint8_t *r = snes_frame_wram();
@@ -105,6 +107,21 @@ static void set_ram16(unsigned addr, uint16_t v) {
 }
 
 static int layer_index(void) { return ram16(RAM_LAYER) == 0x5800 ? 1 : 0; }
+
+/* Modo da câmera do BG2 ($1E89, índice da tabela $80DF08; rotina em
+ * $80DEDB). No 12 a rotina é só um RTS: a fase move o BG2 por conta própria
+ * (as nuvens da fase do Storm Eagle) e ele é um mapa fixo, posto inteiro de
+ * uma vez; o jogo nunca carrega colunas nem linhas do mapa da fase nele. As
+ * cargas a mais do widescreen gravavam ali pedaços de outra parte do mapa
+ * (pista, grama, escuro), que ondulavam com as nuvens no meio da tela (relato
+ * do Odin, 17/12/2026). Nesse modo o widescreen não carrega nada no BG2: o
+ * mapa fixo dá a volta e já cobre as margens. */
+#define RAM_BG2_MODE 0x1E89
+#define BG2_MODE_STAGE 12
+
+static bool layer_static(int layer) {
+  return layer == 1 && snes_frame_wram()[RAM_BG2_MODE] == BG2_MODE_STAGE;
+}
 
 static uint32_t frame_now(void) {
   uint8_t v = snes_frame_wram()[RAM_FRAME];
@@ -127,7 +144,7 @@ static bool stage_exit_screen(void) {
  * (x0 deslocado de E). As do meio da margem, se ainda faltam, ficam para
  * on_stream_check. */
 static bool on_column(SnesHookCpu *c, int side) {
-  if (s_extra <= 0 || stage_exit_screen()) return false;
+  if (s_extra <= 0 || stage_exit_screen() || layer_static(layer_index())) return false;
   uint16_t x0 = snes_hook_a(c);
   int dir = side ? 1 : -1;
   snes_hook_set_a(c, (uint16_t)(x0 + dir * s_tiles));
@@ -173,6 +190,10 @@ static bool on_stream_check(SnesHookCpu *c, void *u) {
   (void)u;
   if (s_extra <= 0 || s_col_n > 0 || s_col_return || stage_exit_screen()) return false;
   int layer = layer_index();
+  if (layer_static(layer)) {
+    s_cam_known[layer] = false;
+    return false;
+  }
   /* Salto da câmera (a queda para a seção de baixo na fase do Armored
    * Armadillo vai de x 7936 a 256): o jogo não recarrega nada, porque no
    * tilemap de 512 px as duas posições caem no mesmo lugar e as duas telas de
@@ -238,7 +259,7 @@ static bool on_row_entry(SnesHookCpu *c, void *u) {
  * recarregada por colunas nos quadros seguintes. */
 static bool on_row_return(SnesHookCpu *c, void *u) {
   (void)u;
-  if (s_extra <= 0 || (s_row_seg == 0 && stage_exit_screen())) return false;
+  if (s_extra <= 0 || (s_row_seg == 0 && (stage_exit_screen() || layer_static(layer_index())))) return false;
   int layer = layer_index();
   int room = VRAM_QUEUE_MAX - (layer == 0 ? COLUMN_COST + 3 * ROW_COST : 0) - 0x80 - (int)ram16(RAM_VRAM_QUEUE);
   if (s_row_seg < 2 && room < ROW_COST) {
@@ -342,6 +363,7 @@ void mmx1_wide_reset(void) {
   memset(s_fill, 0, sizeof(s_fill));
   memset(s_fill_done, 0, sizeof(s_fill_done));
   memset(s_cam_known, 0, sizeof(s_cam_known));
+  s_door[0] = s_door[1] = false;
 }
 
 void mmx1_wide_init(void) {
@@ -505,16 +527,40 @@ void mmx1_wide_set_hud_edge(bool on) { s_hud_edge = on; }
  * de fora de cada porta: as duas folhas aparecem inteiras e o corredor fica
  * fechado. Com porta só de um lado (sala do chefe, onde a porta de entrada
  * some depois de fechar) não há tarja: a margem não mudaria de repente. */
+/* Porta vista em cada beira da sala travada atual e os limites da câmera
+ * dessa sala. Entrando pela porta, a de trás só é objeto enquanto fecha
+ * (deslocada 16 px para dentro): depois vira cenário e o objeto some
+ * (corredor do Chill Penguin, relato do Odin de 17/12/2026; no teste do
+ * Armadillo o X renascia dentro do corredor, com as duas portas vivas). Ela
+ * vale enquanto os limites forem os mesmos. A beira de fora de cada porta sai
+ * dos limites: a porta tem 32 px e a tela de 256 mostra metade dela, então a
+ * da esquerda começa em min - 16 e a da direita acaba em max + 256 + 16. */
+
 static void door_bars(const uint8_t *ram, int cam, int e, int *left, int *right) {
+  int min = ram16(RAM_CAM_MIN_X), max = ram16(RAM_CAM_MAX_X);
+  if (s_door_room[0] != min || s_door_room[1] != max) {
+    s_door[0] = s_door[1] = false;
+    s_door_room[0] = (uint16_t)min;
+    s_door_room[1] = (uint16_t)max;
+  }
+  /* Com a porta ainda objeto (fechando), a beira de fora vem dela. */
   int l = -1, r = -1;
   for (int i = 0; i < 16; i++) {
     const uint8_t *o = ram + RAM_ITEMS + i * 0x30;
     if (!o[0] || o[0x0A] != ITEM_DOOR) continue;
     int sx = (o[5] | (o[6] << 8)) - cam;
-    if (sx - 8 > -e && sx - 8 < 40) l = sx - 8 + e;
-    else if (sx + 24 > 216 && sx + 24 < 256 + e) r = 256 + e - (sx + 24);
+    if (sx - 8 > -e && sx - 8 < 40) {
+      s_door[0] = true;
+      l = sx - 8 + e;
+    } else if (sx + 24 > 216 && sx + 24 < 256 + e) {
+      s_door[1] = true;
+      r = 256 + e - (sx + 24);
+    }
   }
-  if (l < 0 || r < 0) return;
+  if (!s_door[0] || !s_door[1]) return;
+  int gl = (min - 16) - (cam - e), gr = (cam + 256 + e) - (max + 256 + 16);
+  if (gl > l) l = gl;
+  if (gr > r) r = gr;
   if (l > *left) *left = l > e ? e : l;
   if (r > *right) *right = r > e ? e : r;
 }
