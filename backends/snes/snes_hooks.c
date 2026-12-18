@@ -59,6 +59,7 @@ void snes_hooks_install(void) {
 uint16_t snes_hook_a(const SnesHookCpu *c) { return ((const Cpu *)c)->a; }
 uint16_t snes_hook_x(const SnesHookCpu *c) { return ((const Cpu *)c)->x; }
 uint16_t snes_hook_y(const SnesHookCpu *c) { return ((const Cpu *)c)->y; }
+uint16_t snes_hook_dp(const SnesHookCpu *c) { return ((const Cpu *)c)->dp; }
 
 void snes_hook_set_a8(SnesHookCpu *c, uint8_t v) {
   Cpu *cpu = (Cpu *)c;

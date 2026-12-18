@@ -75,7 +75,7 @@ O arquivo fica na pasta de dados do usuário (`%APPDATA%\maverick-hub\maverick-h
 | `ui.language` | auto, pt, en, es | idioma do hub e dos menus (auto: o do sistema; fora dos três, inglês) |
 | `mmx1.overclock` | on, off | sem lentidão: CPU emulada 3x mais rápida em relação à PPU (ver `docs/context/mmx1-lentidao.md`); menu Melhorias > Sem lentidão |
 | `video.sprite_unlimited` | off, on | a PPU desenha todos os sprites de cada linha, sem o limite de 32 sprites e 34 tiles; o jogo lê as mesmas flags de excesso ($213E); menu Melhorias > Sprites sem limite |
-| `mmx1.autosave` | off, on | salvamento automático do progresso (o que a senha guarda) ao pegar um item e ao vencer um chefe, com um disquete no canto da tela; o menu "Carregar jogo salvo" volta à seleção de fases com ele (ver `docs/context/mmx1-salvamento.md`); menu Melhorias > Salvamento automático |
+| `mmx1.autosave` | off, on | salvamento automático do progresso (o que a senha guarda) ao pegar um item e ao vencer um chefe, com um disquete no canto da tela; o menu "Carregar jogo salvo" volta à seleção de fases com ele, e ao abrir o jogo com um salvamento ele pergunta se carrega (ver `docs/context/mmx1-salvamento.md`); menu Melhorias > Salvamento automático |
 | `mmx1.visual.glow` | off, soft, normal, strong | brilho dos tiros do X: halo com a cor do tiro e rastro curto, só na imagem (ver `docs/context/mmx1-brilho.md`); menu Aprimoramentos visuais > Brilho dos tiros |
 | `mmx1.visual.glow_world` | off, on | brilho também nos tiros dos inimigos, nas explosões e nos itens; menu Aprimoramentos visuais > Brilho dos inimigos |
 | `mmx1.visual.charge_aura` | off, on | aura em volta do X na cor da carga, enquanto o tiro carrega; menu Aprimoramentos visuais > Aura da carga |

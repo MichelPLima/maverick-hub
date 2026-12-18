@@ -72,7 +72,9 @@ static uint8_t wideObjKeep[PPU_WIDE_MAX_WIDTH];
 static uint8_t wideKeep[239 * PPU_WIDE_MAX_WIDTH]; // pixel da imagem larga é de um sprite marcado
 // preenchimento do vazio: margens além destas colunas (da tela) repetem em espelho o cenário vizinho
 #define WIDE_FILL_PERIOD 16
-static bool wideFillOn = false;
+static bool wideFillOn = false; // algum lado
+static bool wideFillOnLeft = false, wideFillOnRight = false;
+static int wideFillLimitLeft = 0, wideFillLimitRight = 256; // ppu_wide_set_fill_limits
 static int wideFillLeft[4]; // por plano de fundo: x < left lê o espelho de left..left+15
 static int wideFillRight[4]; // x >= right lê o espelho de right-16..right-1
 static int wideFillLeftPeriod[4]; // faixa do espelho da esquerda (WIDE_FILL_PERIOD ou a beira do mapa inteira)
@@ -83,6 +85,8 @@ static bool wideEdgeOn[4];
 static int wideEdgeCam[4];
 static int wideEdgeStart[4];
 static int wideEdgeEnd[4]; // < 0: sem fim
+static int wideEdgeSkipLeft[4], wideEdgeSkipRight[4]; // ppu_wide_set_map_edge_skip
+static int wideFillLeftSkip[4], wideFillRightSkip[4]; // o salto do quadro (só nas beiras do mapa)
 // de onde ppu_getPixel tira os sprites: buffers do original ou os largos
 static const uint8_t* curObjPixel;
 static const uint8_t* curObjPriority;
@@ -114,7 +118,20 @@ void ppu_wide_set_extra(int extra) {
 }
 
 void ppu_wide_set_fill(bool on) {
-  wideFillOn = on;
+  ppu_wide_set_fill_sides(on, on);
+}
+
+void ppu_wide_set_fill_sides(bool left, bool right) {
+  wideFillOnLeft = left;
+  wideFillOnRight = right;
+  wideFillOn = left || right;
+  wideFillLimitLeft = 0;
+  wideFillLimitRight = 256;
+}
+
+void ppu_wide_set_fill_limits(int left, int right) {
+  wideFillLimitLeft = left > 0 ? 0 : left;
+  wideFillLimitRight = right < 256 ? 256 : right;
 }
 
 void ppu_wide_set_map_edges(int layer, bool on, int cam, int start, int end) {
@@ -123,6 +140,12 @@ void ppu_wide_set_map_edges(int layer, bool on, int cam, int start, int end) {
   wideEdgeCam[layer] = cam;
   wideEdgeStart[layer] = start;
   wideEdgeEnd[layer] = end;
+}
+
+void ppu_wide_set_map_edge_skip(int layer, int left, int right) {
+  if(layer < 0 || layer >= 4) return;
+  wideEdgeSkipLeft[layer] = left < 0 ? 0 : left;
+  wideEdgeSkipRight[layer] = right < 0 ? 0 : right;
 }
 
 void ppu_wide_fill_edges(int layer, int* left, int* right) {
@@ -532,6 +555,8 @@ static void ppu_wideFindFill(Ppu* ppu) {
     wideFillRight[layer] = 256 + PPU_WIDE_MAX_EXTRA;
     wideFillLeftPeriod[layer] = WIDE_FILL_PERIOD;
     wideFillRightPeriod[layer] = WIDE_FILL_PERIOD;
+    wideFillLeftSkip[layer] = 0;
+    wideFillRightSkip[layer] = 0;
   }
   if(e <= 0 || ppu->forcedBlank || ppu->mode >= 5) return;
   // Beiras do mapa: x do mapa = x da tela + rolagem. A rolagem tem 10 bits;
@@ -560,10 +585,12 @@ static void ppu_wideFindFill(Ppu* ppu) {
     if(left > -e && left <= 0) {
       wideFillLeft[layer] = left;
       wideFillLeftPeriod[layer] = WIDE_EDGE_PERIOD;
+      wideFillLeftSkip[layer] = wideEdgeSkipLeft[layer];
     }
     if(right >= 256 && right < 256 + e) {
       wideFillRight[layer] = right;
       wideFillRightPeriod[layer] = WIDE_EDGE_PERIOD;
+      wideFillRightSkip[layer] = wideEdgeSkipRight[layer];
     }
   }
   if(!wideFillOn) return;
@@ -571,21 +598,25 @@ static void ppu_wideFindFill(Ppu* ppu) {
   for(int i = 0; i < layerCountPerMode[actMode]; i++) {
     int layer = layersPerMode[actMode][i];
     if(layer >= 4 || !ppu->layer[layer].mainScreenEnabled) continue;
-    if(wideFillRight[layer] == 256 + PPU_WIDE_MAX_EXTRA) {
+    if(wideFillOnRight && wideFillRight[layer] == 256 + PPU_WIDE_MAX_EXTRA) {
+      int from = wideFillLimitRight - 8 < 256 ? 256 : wideFillLimitRight - 8;
       for(int x = 256; x < 256 + e; x += 8) {
+        if(x + 7 < from) continue;
         if(ppu_wideColumnVoid(ppu, layer, x) && ppu_wideColumnVoid(ppu, layer, x + 7)) {
           int r = x;
-          while(r > 256 && ppu_wideColumnVoid(ppu, layer, r - 1)) r--;
+          while(r > from && ppu_wideColumnVoid(ppu, layer, r - 1)) r--;
           wideFillRight[layer] = r;
           break;
         }
       }
     }
-    if(wideFillLeft[layer] == -PPU_WIDE_MAX_EXTRA - 1) {
+    if(wideFillOnLeft && wideFillLeft[layer] == -PPU_WIDE_MAX_EXTRA - 1) {
+      int upto = wideFillLimitLeft + 8 > 0 ? 0 : wideFillLimitLeft + 8;
       for(int x = -8; x >= -e; x -= 8) {
+        if(x + 8 > upto) continue;
         if(ppu_wideColumnVoid(ppu, layer, x) && ppu_wideColumnVoid(ppu, layer, x + 7)) {
           int l = x + 8;
-          while(l < 0 && ppu_wideColumnVoid(ppu, layer, l)) l++;
+          while(l < upto && ppu_wideColumnVoid(ppu, layer, l)) l++;
           wideFillLeft[layer] = l;
           break;
         }
@@ -600,12 +631,12 @@ static int ppu_wideFillX(int layer, int x) {
   if(x >= right) {
     int p = wideFillRightPeriod[layer];
     int m = (x - right) % (2 * p);
-    return m < p ? right - 1 - m : right - 2 * p + m;
+    return m < p ? right - 1 - wideFillRightSkip[layer] - m : right - 2 * p + m;
   }
   if(x < left) {
     int p = wideFillLeftPeriod[layer];
     int m = (left - 1 - x) % (2 * p);
-    return m < p ? left + m : left + 2 * p - 1 - m;
+    return m < p ? left + wideFillLeftSkip[layer] + m : left + 2 * p - 1 - m;
   }
   return x;
 }

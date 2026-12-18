@@ -59,6 +59,27 @@ aparece uns 130 quadros depois do reinício (a tela de copyright passa).
 Conferido do boot e no meio da fase do Armored Armadillo, com widescreen e
 sem lentidão ligados.
 
+### Pergunta no começo do jogo
+
+Pedido do usuário em 18/12/2026. Com o salvamento automático ligado e um
+arquivo válido, ao abrir o jogo (pelo hub ou pela linha de comando) aparece
+"Jogo salvo encontrado", antes do primeiro quadro, por cima do hub:
+"Carregar jogo salvo" (o rodapé resume o arquivo: chefes de 8, corações,
+sub-tanques e peças da armadura, por `mmx1_save_summary`) ou "Começar do
+início". Voltar (B, Esc) também começa do início; nada é apagado (o arquivo
+só é trocado, com o .bak, quando o jogo novo gravar). Carregar faz o mesmo
+que o menu de pausa (`load_saved_game`), logo no boot.
+
+Não aparece em execuções de teste que dependem do boot (`--load-state`,
+`--pad`, `--shot`, `--window-shot`, `--exit-frame`, `MMX_MENU_TEST`,
+`MMX_STATE_AT`, `SNESRECOMP_PAD_SCRIPT`). `MMX_SAVE_ASK_TEST=arquivo.png`
+força a pergunta, captura a janela e começa do início; com `:load` no fim,
+carrega.
+
+No menu de pausa, "Continuar" virou "Voltar ao jogo" (com a explicação
+"Fecha o menu e o jogo segue de onde parou."): o usuário achou que era um
+jeito de continuar o jogo salvo.
+
 ## Save state
 
 Menu de pausa, "Salvar estado" e "Carregar estado", e F5 e F8 no teclado.

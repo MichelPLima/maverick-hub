@@ -38,6 +38,7 @@ void snes_hooks_install(void);
 uint16_t snes_hook_a(const SnesHookCpu *c);
 uint16_t snes_hook_x(const SnesHookCpu *c);
 uint16_t snes_hook_y(const SnesHookCpu *c);
+uint16_t snes_hook_dp(const SnesHookCpu *c); /* página direta (D) */
 void snes_hook_set_a8(SnesHookCpu *c, uint8_t v); /* só o byte baixo */
 void snes_hook_set_a(SnesHookCpu *c, uint16_t v);  /* os 16 bits */
 void snes_hook_set_y(SnesHookCpu *c, uint16_t v);

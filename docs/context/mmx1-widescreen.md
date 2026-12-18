@@ -76,6 +76,36 @@ objetos criados por outros objetos (fase 4, id 42 em -49; fase 6, id 69 em
 276), e fins na margem que são legítimos (morto pelo jogador, ou saindo por
 baixo da tela).
 
+### Inimigos que mexem no mapa ao nascer
+
+Relato do Odin (18/12/2026, Spark Mandrill): um pilar barrava o caminho no
+chão, depois do poço (x ~2905, y ~900), e o vídeo da fase não tem esse
+pilar. É a porta da arena do subchefe: o inimigo id 3 (x 3200, y 832), no
+primeiro estado ($01 = 0, $02 = 0, $84:AE5D), chama $84:8000 (troca blocos
+do mapa da fase em $7E:2000 e no tilemap) e ergue o pilar em três passos,
+com o som $20. No 4:3 ele só nasce com a câmera em 2944 (coluna de
+câmera + 256), com o X já dentro da arena; surgindo S px antes, nascia com o
+X do lado de fora, e o pilar trancava o X fora (no 4:3 o pilar também barra).
+Achado com `SMK_WATCH_WRAM=472A` (escrita do bloco $C6 em $84:80C6).
+
+Gancho em $80D544 (`JMP ($F8DD,x)` da atualização dos inimigos, X = id * 2,
+D = objeto; `snes_hook_dp` é novo nos ganchos): os ids da lista, ainda no
+primeiro estado, não rodam (desvio para o RTS em $80D506) enquanto a posição
+de nascimento estiver fora da faixa em que o 4:3 os criaria (colunas de
+câmera - 32 a câmera + 288, linhas de câmera - 32 a câmera + 272, câmera do
+surgimento em $1E4D/$1E50). Esperando, o objeto não aparece. Lista: ids 3,
+20, 65 e 100, os que chamam $84:8000 ou $84:8011 no primeiro estado (lidos
+no código de cada id da tabela $80:F8DD; outros chamam em estados
+seguintes, com o X perto). $80D530 está em [recomp.exclude] (gen refeito,
+411 rotinas; comparador por quadro sem divergências na intro, nos menus e
+nas oito fases).
+
+Conferido no estado scratch/pilar/odin.sav com o mapa e o id 3 de volta ao
+começo (`MMX_RAM_POKE`): o X passa pelo lugar do pilar, a câmera entra na
+arena e o pilar sobe atrás dele com a câmera em 2945, como no 4:3.
+Comparação com o executável anterior (scratch/fill_reg/ab.sh, 187 capturas):
+nenhuma diferença.
+
 ## Gatilhos de câmera
 
 Relato do Odin (16/12/2026, fase do Chill Penguin): onde a fase desce ou sobe
@@ -158,8 +188,9 @@ ela ficava "toda bugada". O evento que carrega os gráficos do chefe disparava
 S px antes, com a porta ainda fechando, e os tiles dela (sprite do meio da
 porta) eram trocados pelos do chefe. Conferido com o estado
 scratch/states/armadillo_cp2.sav (checkpoint 2 da fase, segurando direita).
-A porta com duas folhas na margem não é defeito: no mapa cada porta tem 32 px
-e o 4:3 só mostra metade, a da beira da tela.
+A porta com duas folhas na margem não era defeito (no mapa cada porta tem 32
+px e o 4:3 só mostra metade, a da beira da tela); desde 18/12/2026 a tarja
+do corredor esconde a folha de fora ("Corredor antes do chefe").
 
 ### Gráficos antes do evento (cápsula do Flame Mammoth)
 
@@ -271,6 +302,46 @@ Conferido nas oito fases (começo de cada uma, três quadros): onde havia
 faixas escuras no 4:3 largo, elas são do mapa e não mudam com o
 preenchimento.
 
+### Fim do mapa no limite da câmera (fora da sala do chefe)
+
+Relato do Odin (18/12/2026, Launch Octopus, limite direito 6144, câmera
+nele): a margem direita era tarja; sem ela, só a água lisa do BG2 (o BG1
+acaba no limite, tile 0). O preenchimento agora pode ser ligado por lado
+(`ppu_wide_set_fill_sides`, novo no fork do PPU). O X1 liga o lado em que a
+margem passa do limite da câmera (sala que rola; não na sala do começo, que
+tem o espelho, nem em sala travada). Se o BG1 fica vazio desde o limite (até
+8 px depois), `mmx1_wide_bars` não põe a tarja desse lado e a parede continua
+em espelho (faixas de 16 px, os outros planos como são). Se há outra coisa
+além do limite, a tarja continua. A varredura só aceita colunas vazias a
+partir do limite (`ppu_wide_set_fill_limits`, x da tela de min - câmera e
+max + 256 - câmera, com 8 px de folga): um buraco do mapa entre a beira da
+tela e o limite (poço com céu) é mapa de verdade e não vira espelho (risco
+apontado pela sessão do espelho do começo; com a trava, as capturas ficaram
+iguais). Nas oito fases e na introdução (150
+capturas, a cada 300 quadros) só a fase 8 muda, em 7200 e 7500 (parede de
+canos à direita, antes tarja). Estado: scratch/octo_fundo/odin.sav;
+andando para longe do limite e voltando, com 120 fps, sem quadro com a
+margem preta.
+
+### Sala estreita (poço do Spark Mandrill)
+
+Relato do Odin (18/12/2026, Spark Mandrill, câmera em x 2816 com os dois
+limites iguais, y entre 512 e 768): sala travada não tem tarja, e as
+margens mostravam outros trechos do mapa. À esquerda, um recorte roxo no
+meio do bloco verde; à direita, o corredor seguinte, que parecia uma porta
+por onde o X não passava (no 4:3 a parede direita também barra; o caminho é
+para cima, pulando na parede). Agora `narrow_room` (limites iguais num
+múltiplo de 256, fora da sala do chefe, do começo e do fim do mapa e do
+corredor com porta nas duas beiras) liga as beiras do BG1 em min e
+max + 256, e as duas margens mostram o poço refletido. O fim do mapa fica de
+fora porque na torre do fim do Boomer (x 1536) o lado esquerdo é a mesma
+torre, cenário de verdade; com a regra ali, ela aparecia duas vezes. A
+trava da abelha na introdução (janela de 30 e de 4 px) não cai na regra.
+Conferido: estado scratch/mandrill/odin.sav (andando, subindo pela parede e
+com o quadro do meio do 120 fps); comparação com o executável anterior nas
+oito fases, na introdução, em cinco estados de corredor e sala de chefe e
+nos estados do Boomer e do Octopus (187 capturas): só o poço muda.
+
 ## Começo da fase: espelho
 
 Pedido do usuário (18/12/2026): no começo de cada fase a margem esquerda
@@ -299,6 +370,18 @@ mapa). Agora ela mostra o começo da fase refletido, como nas salas de chefe.
   vazio não pegava. A escada da parede da direita aparece refletida na margem
   (é cenário; o X não chega lá).
 - A tarja da esquerda não é posta nessas salas (`mmx1_wide_bars`).
+- Fim do mapa à direita (`map_end_room`, tabela `k_map_end_x` por fase, só o
+  Boomer Kuwanger conferido: 1792, 7 telas). Numa sala cujo limite direito
+  $1E58 + 256 chega ao fim do mapa, o BG1 (e o BG2, fora do modo 12) espelha
+  dali para fora e a tarja da direita não é posta. Relato do Odin de
+  18/12/2026: na parte de fora da fase do Boomer (plataforma vermelha com o
+  céu; limites 1280 a 1536) a margem direita era preta. Sem a tarja ela
+  continuava preta: o mapa acaba ali, em tiles pretos. Sem sala de começo, o
+  começo passado ao PPU fica bem longe (-0x100000), para não espelhar antes
+  do limite esquerdo no meio da fase. Estado: scratch/boomer_dir/odin.sav
+  (salvo no Odin). Conferido andando para a esquerda e voltando (a margem
+  passa do mapa de verdade ao espelho) e no começo da fase (stage7.pad,
+  imagens iguais às de antes).
 
 Conferido nas oito fases e na introdução (stageN.pad e intro.pad, quadros
 da chegada até a câmera passar da margem), no quadro do meio do 120 fps
@@ -306,6 +389,21 @@ da chegada até a câmera passar da margem), no quadro do meio do 120 fps
 (penguin_cp1), que continua com a tarja. Só muda a imagem (ctest 5/5).
 
 ## Salas de chefe nas oito fases
+
+Lado da porta (relato do Odin de 18/12/2026, sala do Boomer Kuwanger): à
+esquerda do limite da câmera ficavam o corredor e a folha de fora da porta de
+entrada (a porta, que depois de fechar é cenário, parecia dobrada). O usuário
+escolheu a sala refletida ali (entre tarja preta e reflexo). Na sala do chefe
+(`boss_room`) o BG1 tem beira do mapa no limite esquerdo ($1E56) e o reflexo
+pula a folha de dentro (`ppu_wide_set_map_edge_skip`, 16 px, novo no fork do
+PPU): o 4:3 mostra a folha de dentro e a margem, a parede da sala. Enquanto a
+porta ainda é objeto (fechando), ela é desenhada com a regra do 4:3 (só a
+folha de dentro). A direita continua com o preenchimento ou, no Boomer, com o
+fim do mapa. Conferido entrando nas salas do Chill Penguin (penguin_cp2) e do
+Armored Armadillo (armadillo_cp2) segurando direita; corredores e começo do
+Boomer iguais aos de antes. A sala do Boomer não foi conferida no PC (falta
+um estado ali); a do Boomer só conta como sala do chefe com a barra de vida
+na tela.
 
 Conferido em 16/12/2026 (porta, lado direito e margens), com estados no
 checkpoint 2 de cada fase (`$1F81`, ver docs/context/mmx1-lentidao.md) e o X
@@ -455,6 +553,14 @@ câmera forem os mesmos, e a beira de fora de cada porta sai dos limites
 Conferido com scratch/states/penguin_corridor_door.sav (X levado por RAM até
 antes da porta, a partir do checkpoint 1) e penguin_cp2.sav. As duas folhas
 de cada porta continuam aparecendo: é a porta inteira do mapa.
+
+Relato do Odin (18/12/2026, corredor do Boomer Kuwanger): as duas folhas de
+cada porta ("duas portinhas") ficavam feias; o usuário pediu para tirar. A
+tarja agora começa onde o 4:3 acaba, no meio de cada porta (min e max + 256):
+só a folha de dentro aparece, como no original, e as margens do corredor
+ficam pretas. A porta fechando (objeto 16 px para dentro) tem a beira de fora
+nesse mesmo ponto. Conferido com armadillo_cp2, penguin_cp2,
+penguin_corridor_door e chameleon_corridor_6000.
 
 ## Efeitos no jogo
 

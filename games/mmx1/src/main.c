@@ -748,7 +748,8 @@ static const MenuItem k_menu_items[] = {
     {MENU_ITEM_HEADER, "Controle", NULL, NULL, NULL, 0, 0, NULL},
     {MENU_ITEM_CHOICE, "Controle na tela", "input.touch", k_touch_values, k_touch_labels, 0, 0, NULL},
     {MENU_ITEM_HEADER, "", NULL, NULL, NULL, 0, 0, NULL},
-    {MENU_ITEM_ACTION, "Continuar", NULL, NULL, NULL, 0, ACTION_RESUME, NULL},
+    {MENU_ITEM_ACTION, "Voltar ao jogo", NULL, NULL, NULL, 0, ACTION_RESUME, NULL,
+     "Fecha o menu e o jogo segue de onde parou."},
     {MENU_ITEM_ACTION, "Salvar estado", NULL, NULL, NULL, 0, ACTION_SAVE_STATE, NULL,
      "Guarda o momento exato do jogo (F5 no teclado)."},
     {MENU_ITEM_ACTION, "Carregar estado", NULL, NULL, NULL, 0, ACTION_LOAD_STATE, NULL,
@@ -1162,7 +1163,7 @@ static HubGame k_hub_games[] = {
 static Hub g_hub;
 
 /* Opções do jogo abertas pela engrenagem do hub, antes de jogar: as mesmas
- * do menu do jogo, trocando "Continuar" e "Sair do jogo" por "Voltar". */
+ * do menu do jogo, trocando "Voltar ao jogo" e "Sair do jogo" por "Voltar". */
 #define MENU_ITEM_COUNT (int)(sizeof(k_menu_items) / sizeof(k_menu_items[0]))
 static MenuItem k_hub_menu_items[MENU_ITEM_COUNT + 4];
 static int hub_menu_items(void) {
@@ -1388,6 +1389,71 @@ static bool run_hub(Frontend *fe, const char *x1_rom_toml) {
     if (hub_test) {
       write_window_shot(getenv("MMX_HUB_TEST"), fw, fh);
       return false;
+    }
+    host_present();
+    host_wait_frame(60.0);
+  }
+}
+
+/* Começo do jogo com um jogo salvo (salvamento automático ligado): pergunta
+ * se carrega o salvamento ou começa do início, por cima do hub. Voltar
+ * (B, Esc) começa do início, que não apaga nada. */
+enum { START_NEW, START_LOAD, START_QUIT };
+static int ask_saved_game(Frontend *fe, bool from_hub) {
+  Mmx1SaveSummary sv;
+  if (!mmx1_save_summary(&sv)) return START_NEW;
+  static char summary[160];
+  snprintf(summary, sizeof(summary), tr("%d de 8 chefes, %d corações, %d sub-tanques, %d peças da armadura."),
+           sv.bosses, sv.hearts, sv.tanks, sv.armor);
+  MenuItem items[2] = {
+      {MENU_ITEM_ACTION, "Carregar jogo salvo", NULL, NULL, NULL, 0, ACTION_LOAD_SAVE, NULL, summary},
+      {MENU_ITEM_ACTION, "Começar do início", NULL, NULL, NULL, 0, ACTION_RESUME, NULL,
+       "Vai para o título. O salvamento só é trocado quando o jogo novo salvar."},
+  };
+  Menu m;
+  memset(&m, 0, sizeof(m));
+  m.title = "Jogo salvo encontrado";
+  m.items = items;
+  m.count = 2;
+  menu_reset(&m);
+  for (;;) {
+    touch_set_context(TOUCH_CONTEXT_MENU);
+    InputAction actions[32];
+    int n = host_poll(actions, 32);
+    for (int i = 0; i < n; i++) {
+      if (actions[i] == INPUT_ACTION_QUIT) return START_QUIT;
+      if (actions[i] == INPUT_ACTION_FULLSCREEN) {
+        host_set_fullscreen(!host_is_fullscreen());
+        set_option(fe, "video.fullscreen", host_is_fullscreen() ? "on" : "off");
+        continue;
+      }
+      MenuResult r;
+      if (actions[i] == INPUT_ACTION_POINTER) {
+        float px, py;
+        int pw, ph;
+        touch_pointer(&px, &py);
+        host_drawable_size(&pw, &ph);
+        r = menu_pointer(&m, px, py, fe->eff, pw, ph);
+      } else {
+        r = menu_handle(&m, actions[i], fe->eff);
+      }
+      if (r.event == MENU_EVENT_ACTION) return r.action == ACTION_LOAD_SAVE ? START_LOAD : START_NEW;
+      if (r.event == MENU_EVENT_BACK) return START_NEW;
+    }
+    int fw, fh;
+    host_drawable_size(&fw, &fh);
+    video_begin(fw, fh);
+    if (from_hub) hub_draw(&g_hub, fe->eff, fw, fh);
+    menu_draw(&m, fe->eff, fw, fh);
+    touch_draw(fw, fh);
+    video_end();
+    if (getenv("MMX_SAVE_ASK_TEST")) { /* testes: captura e escolhe (valor "arquivo.png:load" carrega) */
+      char path[1100];
+      snprintf(path, sizeof(path), "%s", getenv("MMX_SAVE_ASK_TEST"));
+      char *load = strstr(path, ":load");
+      if (load) *load = 0;
+      write_window_shot(path, fw, fh);
+      return load ? START_LOAD : START_NEW;
     }
     host_present();
     host_wait_frame(60.0);
@@ -1735,7 +1801,21 @@ back_to_hub:
   bool running = true, to_hub = false, menu_was_open = false;
   g_held_valid = false;
   fe.menu_open = false;
+  {
+    /* Jogo salvo no começo: só com o salvamento automático ligado e sem nada
+     * de teste que dependa do boot (MMX_SAVE_ASK_TEST força a pergunta). */
+    bool test_run = g_load_state || menu_test || legacy_pad || snes_pad_script_count() > 0 || g_shot_n ||
+                    g_window_shot_n || g_interp_shot_n || g_exit_frame >= 0 || getenv("MMX_STATE_AT");
+    bool ask = options_get_bool(fe.eff, "mmx1.autosave", false) && !test_run;
+    if (!headless && g_states_ok && (ask || getenv("MMX_SAVE_ASK_TEST")) && mmx1_save_exists()) {
+      int choice = ask_saved_game(&fe, from_hub);
+      if (choice == START_QUIT) running = false;
+      if (choice == START_LOAD) load_saved_game();
+    }
+  }
+  long frames_since_menu = -1; /* log de quadro lento: quadros desde que o menu fechou */
   while (running) {
+    Uint64 lt_start = SDL_GetPerformanceCounter();
     touch_set_context(fe.menu_open ? TOUCH_CONTEXT_MENU : TOUCH_CONTEXT_GAME);
     InputAction actions[32];
     int n = host_poll(actions, 32);
@@ -1782,6 +1862,7 @@ back_to_hub:
       case INPUT_ACTION_MENU:
       case INPUT_ACTION_PAUSE:
         if (!headless) {
+          fprintf(stderr, "menu: aberto no quadro %ld\n", frame);
           fe.menu_open = true;
           fe.menu.notice = NULL;
           menu_reset(&fe.menu);
@@ -1819,11 +1900,17 @@ back_to_hub:
       video_end();
       host_present();
       host_wait_frame(SNES_FRAME_RATE);
+      {
+        double ms = (double)(SDL_GetPerformanceCounter() - lt_start) * 1000.0 / (double)SDL_GetPerformanceFrequency();
+        if (ms > 100.0) fprintf(stderr, "lento: menu aberto, volta de %.0f ms\n", ms);
+      }
       continue;
     }
     if (menu_was_open) { /* o som parou com o menu: o anel volta no nível certo */
       menu_was_open = false;
       audio_resync();
+      frames_since_menu = 0;
+      fprintf(stderr, "menu: fechado no quadro %ld\n", frame);
     }
 
     /* Testes: --option-at "quadro:chave=valor[,...]" (ou MMX_OPTION_AT) muda
@@ -1863,6 +1950,7 @@ back_to_hub:
       snes_frame_mask_wide(bl, br);
     }
     mmx1_glow_after_frame();
+    Uint64 lt_glow = SDL_GetPerformanceCounter();
     if (g_compare && !snes_compare_after_frame()) break;
     frame++;
     frames_run++;
@@ -1918,6 +2006,7 @@ back_to_hub:
         const uint32_t *img = snes_frame_interp(0.5f, &w, &h);
         if (img) snes_write_png(g_interp_shots[i].path, img, w, h);
       }
+    Uint64 lt_present = SDL_GetPerformanceCounter();
     if (!headless) {
       /* Ritmo: numa tela múltipla de 60 Hz com vsync (k atualizações por
        * quadro), cada quadro vai k vezes e a troca de buffers dá o ritmo; nas
@@ -2001,6 +2090,26 @@ back_to_hub:
       }
     }
     perf_hud_frame((double)(perf_t1 - perf_t0) * 1000.0 / (double)SDL_GetPerformanceFrequency());
+    {
+      /* Quadro lento (mais de 100 ms): onde foi o tempo, para o log do sistema. */
+      Uint64 lt_end = SDL_GetPerformanceCounter();
+      double f = 1000.0 / (double)SDL_GetPerformanceFrequency();
+      if ((double)(lt_end - lt_start) * f > 100.0)
+        fprintf(stderr,
+                "lento: quadro %ld: %.0f ms (entrada %.0f, emulação %.0f, brilho %.0f, depois %.0f, tela %.0f), quadros desde o menu %ld\n",
+                frame, (double)(lt_end - lt_start) * f, (double)(perf_t0 - lt_start) * f,
+                (double)(perf_t1 - perf_t0) * f, (double)(lt_glow - perf_t1) * f, (double)(lt_present - lt_glow) * f,
+                (double)(lt_end - lt_present) * f, frames_since_menu);
+      /* Nos 10 s depois de fechar o menu: tempo de cada 60 quadros. */
+      static Uint64 since_t;
+      if (frames_since_menu == 0) since_t = lt_start;
+      if (frames_since_menu >= 0 && frames_since_menu < 600 && frames_since_menu % 60 == 59) {
+        fprintf(stderr, "depois do menu: quadros %ld a %ld em %.0f ms\n", frames_since_menu - 59, frames_since_menu,
+                (double)(lt_end - since_t) * f);
+        since_t = lt_end;
+      }
+      if (frames_since_menu >= 0 && ++frames_since_menu > 3600) frames_since_menu = -1;
+    }
     if (g_perf) {
       static Uint64 emu_sum, frame_sum, last;
       static int count;

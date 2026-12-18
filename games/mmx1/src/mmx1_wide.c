@@ -30,6 +30,7 @@
 #define RAM_BOSS_BAR 0x1F0E  /* objeto do chefe cuja barra de vida está na tela; 0 sem barra */
 #define RAM_ITEMS 0x1628     /* fila de itens: 16 x $30 (+0 vivo, +5 x, +$0A id) */
 #define ITEM_DOOR 7          /* porta (sala do chefe): ocupa de x - 8 a x + 24 */
+#define DOOR_LEAF 16         /* uma folha da porta (a porta tem duas) */
 #define RAM_STAGE 0x1F7A     /* fase: 0 introdução, 1-8 chefes (ordem das armas), 9+ Sigma */
 #define RAM_MENU 0x1F24      /* não zero: tela de pausa (armas) por cima da fase; o jogo para os objetos ($80910D) */
 #define HOOK_STREAM_CHECK 0x80B5ED  /* BEQ depois de ver se a câmera cruzou uma coluna */
@@ -58,6 +59,12 @@
  * câmera - 64 a câmera + 320 (no eixo x). */
 #define HOOK_CAM_TRIGGER_LEFT 0x81F72B  /* STA $08 (A = câmera - 64) */
 #define HOOK_CAM_TRIGGER_RIGHT 0x81F731 /* STA $06 (A = câmera + 320) */
+/* Atualização de um inimigo ($80D530, D = objeto): JMP ($F8DD,x) com X = id * 2.
+ * $80D506 é um RTS do mesmo banco: volta para o laço sem rodar o objeto. */
+#define HOOK_ENEMY_UPDATE 0x80D544
+#define ENEMY_UPDATE_SKIP 0x80D506
+#define RAM_SPAWN_CAM_X 0x1E4D /* câmera que o surgimento usa ($80DC36) */
+#define RAM_SPAWN_CAM_Y 0x1E50
 #define HOOK_SPRITE_X 0x80D7AB     /* CMP #$010F */
 #define SPRITE_X_YES 0x80D7B0
 #define SEC_RTS 0x808B15           /* SEC; RTS: devolve "fora da tela" */
@@ -395,6 +402,35 @@ static bool on_spawn_row_n(SnesHookCpu *c, void *u) { (void)u; return add_to_a(c
 static bool on_cam_trigger_left(SnesHookCpu *c, void *u) { (void)u; return add_to_a(c, -s_spawn); }
 static bool on_cam_trigger_right(SnesHookCpu *c, void *u) { (void)u; return add_to_a(c, 2 * s_spawn); }
 
+/* Inimigos que mexem no mapa ao nascer: o primeiro estado ($01 = 0, $02 = 0)
+ * chama $84:8000 (troca blocos do mapa da fase na WRAM e no tilemap). O id 3
+ * (x 3200 na fase do Spark Mandrill) ergue um pilar do chão para fechar a
+ * arena do subchefe atrás do X; surgindo S px antes, ele nascia com o X ainda
+ * do lado de fora, e o pilar trancava o X fora da arena (relato do Odin de
+ * 18/12/2026, no 4:3 o pilar também barra). Os outros três da lista fazem a
+ * mesma chamada no primeiro estado (achados lendo o código de cada id na
+ * tabela $80:F8DD). Esses objetos esperam, sem rodar e sem aparecer, até a
+ * posição de nascimento entrar na faixa em que o 4:3 os criaria: colunas de
+ * câmera - 32 a câmera + 288 e linhas de câmera - 32 a câmera + 272 ($80DC36). */
+static const uint8_t k_map_writer_ids[] = {3, 20, 65, 100};
+
+static bool on_enemy_update(SnesHookCpu *c, void *u) {
+  (void)u;
+  if (s_extra <= 0) return false;
+  unsigned id = snes_hook_x(c) >> 1, obj = snes_hook_dp(c);
+  bool writer = false;
+  for (size_t i = 0; i < sizeof(k_map_writer_ids); i++) writer |= id == k_map_writer_ids[i];
+  if (!writer || obj < ENEMY_FIRST || obj >= ENEMY_END) return false;
+  const uint8_t *ram = snes_frame_wram();
+  if (ram[obj + 1] != 0 || ram[obj + 2] != 0) return false;
+  int x = ram16(obj + 5), y = ram16(obj + 8);
+  int cx = ram16(RAM_SPAWN_CAM_X), cy = ram16(RAM_SPAWN_CAM_Y);
+  bool in = x >= ((cx - 32) & ~31) && x < ((cx + 256) & ~31) + 32 && y >= cy - 32 && y < cy + 272;
+  if (in) return false;
+  snes_hook_jump(c, ENEMY_UPDATE_SKIP);
+  return true;
+}
+
 /* Eventos de carga de gráficos (fila do tipo 2, id 21 a 23, $83FD7B):
  * disparam quando o X cruza o x do evento, e os inimigos dali em diante
  * recebem a base de tiles ao nascer. Como os inimigos surgem S px antes, o
@@ -486,11 +522,22 @@ static void give_gfx(uint8_t *r, uint16_t obj, uint8_t g) {
   r[obj + OBJ_PALETTE] = r[RAM_GFX_PALETTE + g];
 }
 
+static bool boss_room(const uint8_t *ram);
+
 static bool on_draw_object(SnesHookCpu *c, void *u) {
   (void)u;
   s_draw_hidden = false;
-  if (s_extra <= 0 || !s_gfx_track) return false;
+  if (s_extra <= 0) return false;
   uint16_t obj = snes_hook_x(c);
+  /* Porta da sala do chefe: só a folha de dentro, como no 4:3 (com a folha de
+   * fora na margem a porta parecia dobrada, relato do Odin de 18/12/2026); a
+   * margem mostra a sala refletida (hud_before_render). */
+  if (obj >= RAM_ITEMS && obj < RAM_ITEMS + 16 * 0x30 && (obj - RAM_ITEMS) % 0x30 == 0) {
+    const uint8_t *r = snes_frame_wram();
+    if (r[obj] && r[obj + 0x0A] == ITEM_DOOR && playing(r) && boss_room(r)) s_draw_hidden = true;
+    return false;
+  }
+  if (!s_gfx_track) return false;
   if (obj < ENEMY_FIRST || obj >= ENEMY_END || (obj - ENEMY_FIRST) % ENEMY_SIZE) return false;
   uint8_t *r = snes_frame_wram();
   int n = (obj - ENEMY_FIRST) / ENEMY_SIZE;
@@ -588,6 +635,7 @@ void mmx1_wide_init(void) {
   snes_hooks_add(HOOK_GFX_LOAD, on_gfx_load, NULL);
   snes_hooks_add(HOOK_CAM_TRIGGER_LEFT, on_cam_trigger_left, NULL);
   snes_hooks_add(HOOK_CAM_TRIGGER_RIGHT, on_cam_trigger_right, NULL);
+  snes_hooks_add(HOOK_ENEMY_UPDATE, on_enemy_update, NULL);
   for (size_t i = 0; i < sizeof(k_onscreen) / sizeof(k_onscreen[0]); i++)
     snes_hooks_add(k_onscreen[i].cmp, on_onscreen, (void *)&k_onscreen[i]);
 }
@@ -699,6 +747,39 @@ static bool map_start_room(const uint8_t *ram) {
   return min < MAP_START_MAX && min <= max;
 }
 
+/* Fim do mapa à direita, por fase (-1: não conferido). Depois dele o mapa
+ * acaba em tiles pretos (não tile 0, e o preenchimento por vazio não pega).
+ * Boomer Kuwanger: 7 telas; a sala de fora (limite direito 1536, plataforma
+ * vermelha com o céu) mostrava uma tarja à direita (relato do Odin de
+ * 18/12/2026). Numa sala cujo limite direito chega ao fim do mapa, a margem
+ * direita mostra o fim da fase em espelho, como o começo. */
+static const int16_t k_map_end_x[9] = {-1, -1, -1, -1, -1, -1, -1, 1792, -1};
+static int map_end_room(const uint8_t *ram) {
+  uint8_t stage = ram[RAM_STAGE];
+  if (stage >= 9 || k_map_end_x[stage] < 0) return -1;
+  return ram16(RAM_CAM_MAX_X) + 256 == k_map_end_x[stage] ? k_map_end_x[stage] : -1;
+}
+
+/* Sala estreita: a sala tem a largura da tela (limites iguais, num múltiplo
+ * de 256), como o poço vertical da fase do Spark Mandrill em x 2816 (relato
+ * do Odin de 18/12/2026: à esquerda um recorte de outro trecho, à direita o
+ * corredor seguinte, que parecia uma porta por onde o X não passava). Sala
+ * travada não tem tarja (a trava da abelha na introdução mostra o mapa de
+ * verdade dos lados; lá a janela é de 30 e 4 px, fora de múltiplos de 256);
+ * aqui os lados são outros trechos, e a margem mostra a sala em espelho,
+ * como a sala do chefe. Fora: sala do chefe, começo e fim do mapa (na torre
+ * do fim do Boomer, x 1536, o lado esquerdo é a mesma torre, cenário de
+ * verdade) e o corredor do chefe (porta nas duas beiras, com a tarja de
+ * door_bars). */
+static bool narrow_room(const uint8_t *ram) {
+  int min = ram16(RAM_CAM_MIN_X), max = ram16(RAM_CAM_MAX_X);
+  if (min != max || (min & 0xFF) || boss_room(ram) || map_start_room(ram) ||
+      map_end_room(ram) >= 0)
+    return false;
+  bool corridor = s_door[0] && s_door[1] && s_door_room[0] == min && s_door_room[1] == max;
+  return !corridor;
+}
+
 static void hud_before_render(void *user) {
   (void)user;
   frame_now();
@@ -709,7 +790,25 @@ static void hud_before_render(void *user) {
   const uint8_t *ram = snes_frame_wram();
   scan_enemy_slots(ram);
   if (ram[RAM_BG2_MODE] != BG2_MODE_STAGE || !playing(ram)) s_stage_streams = false;
-  ppu_wide_set_fill(playing(ram) && boss_room(ram));
+  /* Fora da sala do chefe, o preenchimento liga só do lado em que a margem
+   * passa do limite da câmera (lá a tarja cobriria): se o BG1 fica vazio
+   * desde o limite (o mapa acabou ali, nessa altura), a parede continua em
+   * espelho e mmx1_wide_bars não põe a tarja. Relato do Odin de 18/12/2026:
+   * Launch Octopus, limite direito 6144, água lisa (BG1 vazio) depois dele. */
+  {
+    bool boss_fill = playing(ram) && boss_room(ram);
+    bool fill_l = boss_fill, fill_r = boss_fill;
+    int e = ppu_wide_get_extra(), cam = ram16(RAM_CAM_DRAWN);
+    if (playing(ram) && e > 0 && !locked_room(ram)) {
+      fill_l = fill_l || (cam - e < (int)ram16(RAM_CAM_MIN_X) && !map_start_room(ram));
+      fill_r = fill_r || cam + e > (int)ram16(RAM_CAM_MAX_X);
+    }
+    ppu_wide_set_fill_sides(fill_l, fill_r);
+    /* Fora da sala do chefe, só depois do limite: um buraco do mapa entre a
+     * beira da tela e o limite (poço com céu) é mapa de verdade. */
+    if (!boss_fill)
+      ppu_wide_set_fill_limits((int)ram16(RAM_CAM_MIN_X) - cam, (int)ram16(RAM_CAM_MAX_X) + 256 - cam);
+  }
   /* Começo da fase (map_start_room: o começo de cada fase e a do Boomer
    * Kuwanger inteira): antes do limite esquerdo da câmera o BG1 e o BG2
    * continuam em espelho, em vez da tarja. O BG2 começa no x = 0 dele, mas
@@ -719,9 +818,25 @@ static void hud_before_render(void *user) {
    * em x 0): à direita da tela de 256 o tilemap tem tiles pretos, e o fim da
    * tela também vira espelho. */
   bool start = playing(ram) && map_start_room(ram);
-  int end = start && locked_room(ram) ? ram16(RAM_CAM_MAX_X) + 256 : -1;
-  ppu_wide_set_map_edges(0, start, ram16(RAM_CAM_DRAWN), ram16(RAM_CAM_MIN_X), end);
-  ppu_wide_set_map_edges(1, start && ram[RAM_BG2_MODE] != BG2_MODE_STAGE, ram16(RAM_BG2_CAM_X), 0, -1);
+  int end = start && locked_room(ram) ? ram16(RAM_CAM_MAX_X) + 256 : playing(ram) ? map_end_room(ram) : -1;
+  /* Sala do chefe: à esquerda do limite ficam o corredor e a folha de fora
+   * da porta de entrada (a porta parecia dobrada, relato do Odin de
+   * 18/12/2026). O usuário escolheu a sala refletida ali, a partir do limite
+   * esquerdo da câmera (o 4:3 mostra a folha de dentro). A direita continua
+   * com o preenchimento (ou o fim do mapa). */
+  bool boss = playing(ram) && boss_room(ram);
+  bool narrow = playing(ram) && narrow_room(ram);
+  if (narrow) end = ram16(RAM_CAM_MAX_X) + 256;
+  bool edges = start || end >= 0 || boss || narrow;
+  /* Sem começo: ele fica longe, fora da margem (o BG2 não passa da beira do
+   * BG1 e acaba no mesmo ponto da tela). */
+  const int far = -0x100000;
+  int left_x = start || boss || narrow ? ram16(RAM_CAM_MIN_X) : far;
+  ppu_wide_set_map_edges(0, edges, ram16(RAM_CAM_DRAWN), left_x, end);
+  /* Na sala do chefe o reflexo pula a folha de dentro da porta (16 px), que
+   * refletida virava uma segunda folha: a margem mostra a parede da sala. */
+  ppu_wide_set_map_edge_skip(0, boss && !start ? DOOR_LEAF : 0, 0);
+  ppu_wide_set_map_edges(1, edges && ram[RAM_BG2_MODE] != BG2_MODE_STAGE, ram16(RAM_BG2_CAM_X), start ? 0 : far, -1);
   s_moved.count = 0;
   uint8_t keep[16] = {0};
   int e = ppu_wide_get_extra();
@@ -754,18 +869,20 @@ void mmx1_wide_set_hud_edge(bool on) { s_hud_edge = on; }
 /* Corredor antes do chefe: sala travada com uma porta em cada beira. O 4:3
  * mostra metade de cada porta; além da folha de fora ficam as salas
  * vizinhas, com os gráficos de outro trecho (lixo: céu e mata no corredor do
- * Armored Armadillo, relato do Odin de 16/12/2026). A tarja começa na beira
- * de fora de cada porta: as duas folhas aparecem inteiras e o corredor fica
- * fechado. Com porta só de um lado (sala do chefe, onde a porta de entrada
+ * Armored Armadillo, relato do Odin de 16/12/2026). A tarja começa onde o 4:3
+ * acaba, no meio de cada porta: só a folha de dentro aparece, como no
+ * original (com as duas folhas inteiras, a porta parecia dobrada: "duas
+ * portinhas muito feinhas", relato do Odin de 18/12/2026). Com porta só de um lado (sala do chefe, onde a porta de entrada
  * some depois de fechar) não há tarja: a margem não mudaria de repente. */
 /* Porta vista em cada beira da sala travada atual e os limites da câmera
  * dessa sala. Entrando pela porta, a de trás só é objeto enquanto fecha
  * (deslocada 16 px para dentro): depois vira cenário e o objeto some
  * (corredor do Chill Penguin, relato do Odin de 17/12/2026; no teste do
  * Armadillo o X renascia dentro do corredor, com as duas portas vivas). Ela
- * vale enquanto os limites forem os mesmos. A beira de fora de cada porta sai
- * dos limites: a porta tem 32 px e a tela de 256 mostra metade dela, então a
- * da esquerda começa em min - 16 e a da direita acaba em max + 256 + 16. */
+ * vale enquanto os limites forem os mesmos. O meio de cada porta sai dos
+ * limites: a porta tem 32 px e a tela de 256 mostra metade dela, então a
+ * tarja da esquerda acaba em min e a da direita começa em max + 256. Enquanto
+ * a porta fecha (objeto 16 px para dentro), a beira de fora dela é a mesma. */
 
 static void door_bars(const uint8_t *ram, int cam, int e, int *left, int *right) {
   int min = ram16(RAM_CAM_MIN_X), max = ram16(RAM_CAM_MAX_X);
@@ -789,7 +906,7 @@ static void door_bars(const uint8_t *ram, int cam, int e, int *left, int *right)
     }
   }
   if (!s_door[0] || !s_door[1]) return;
-  int gl = (min - 16) - (cam - e), gr = (cam + 256 + e) - (max + 256 + 16);
+  int gl = min - (cam - e), gr = (cam + 256 + e) - (max + 256);
   if (gl > l) l = gl;
   if (gr > r) r = gr;
   if (l > *left) *left = l > e ? e : l;
@@ -837,8 +954,17 @@ void mmx1_wide_bars(int *left, int *right) {
     return;
   }
   /* No começo da fase (map_start_room) a margem antes do limite esquerdo é o
-   * começo do mapa em espelho (hud_before_render), sem tarja. */
-  int l = start ? 0 : min - (cam - e), r = cam + e - max;
+   * começo do mapa em espelho (hud_before_render), sem tarja; no fim do mapa
+   * (map_end_room), a da direita. */
+  int l = start ? 0 : min - (cam - e), r = map_end_room(ram) >= 0 ? 0 : cam + e - max;
+  {
+    /* BG1 vazio desde o limite: a margem é o espelho da parede
+     * (hud_before_render liga o preenchimento desse lado), sem tarja. */
+    int fl, fr;
+    ppu_wide_fill_edges(0, &fl, &fr);
+    if (r > 0 && fr <= max + 256 - cam + 8) r = 0;
+    if (l > 0 && fl >= min - cam - 8) l = 0;
+  }
   *left = l < 0 ? 0 : l > e ? e : l;
   *right = r < 0 ? 0 : r > e ? e : r;
 }

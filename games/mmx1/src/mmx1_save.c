@@ -173,6 +173,22 @@ bool mmx1_save_exists(void) {
   return s_path[0] && load_file(&p);
 }
 
+static int bits(unsigned v) {
+  int n = 0;
+  for (; v; v >>= 1) n += v & 1;
+  return n;
+}
+
+bool mmx1_save_summary(Mmx1SaveSummary *out) {
+  Progress p;
+  if (!s_path[0] || !load_file(&p)) return false;
+  out->bosses = bits(p.bosses);
+  out->hearts = bits(p.hearts);
+  out->tanks = bits(p.upgrades >> 4);
+  out->armor = bits(p.upgrades & 0x0F);
+  return true;
+}
+
 bool mmx1_save_after_frame(void) {
   const uint8_t *r = snes_frame_wram();
   if (!r) return false;

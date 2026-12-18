@@ -25,6 +25,15 @@ int ppu_wide_get_extra(void);
  * buraco também pode não ter tile). */
 #include <stdbool.h>
 void ppu_wide_set_fill(bool on);
+/* O mesmo, por lado: left nas colunas da margem esquerda, right nas da
+ * direita (ppu_wide_set_fill liga ou desliga os dois). */
+void ppu_wide_set_fill_sides(bool left, bool right);
+/* Onde o vazio pode começar, em x da tela de 256: à esquerda, só colunas que
+ * acabam até left + 8; à direita, só a partir de right - 8 (o limite da
+ * câmera, para um buraco entre a beira da tela e o limite não virar
+ * espelho). ppu_wide_set_fill e ppu_wide_set_fill_sides voltam ao padrão
+ * (0 e 256, a beira da tela). */
+void ppu_wide_set_fill_limits(int left, int right);
 /* Beiras do mapa: com on, no plano layer (0-3), o que fica antes do x start
  * do mapa (e depois do x end, se end >= 0) é desenhado com o espelho do lado
  * de dentro (a imagem refletida na beira, sem faixas), em vez do resto do
@@ -33,6 +42,12 @@ void ppu_wide_set_fill(bool on);
  * bits. Um plano ligado depois de outro (de número maior) não passa das
  * beiras do primeiro. Vale a partir do próximo quadro. */
 void ppu_wide_set_map_edges(int layer, bool on, int cam, int start, int end);
+/* Salto do espelho das beiras do mapa no plano layer: o reflexo na beira
+ * esquerda (start) lê a partir de left px para dentro dela, e o da direita
+ * (end), right px para dentro, pulando o que fica junto da beira (a folha
+ * da porta da sala do chefe, que refletida parecia uma porta dobrada). 0 é
+ * o espelho exato. Vale a partir do próximo quadro. */
+void ppu_wide_set_map_edge_skip(int layer, int left, int right);
 /* Onde o vazio do plano layer começou no último quadro desenhado, em x da
  * tela: left < -extra e right >= 256 + extra quando não há. */
 void ppu_wide_fill_edges(int layer, int *left, int *right);

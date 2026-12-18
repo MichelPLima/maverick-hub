@@ -24,6 +24,13 @@
 void mmx1_save_init(const char *path);
 void mmx1_save_set_auto(bool on);
 bool mmx1_save_exists(void);
+/* O que o arquivo guarda, contado para mostrar: chefes vencidos (0 a 8),
+ * corações (0 a 8), sub-tanques (0 a 4) e peças da armadura (0 a 4). false
+ * se não há arquivo válido. */
+typedef struct Mmx1SaveSummary {
+  int bosses, hearts, tanks, armor;
+} Mmx1SaveSummary;
+bool mmx1_save_summary(Mmx1SaveSummary *out);
 /* Depois de cada quadro. Devolve true se gravou agora. */
 bool mmx1_save_after_frame(void);
 /* Lê o arquivo e arma o carregamento; quem chama reinicia o console em
