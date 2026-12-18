@@ -25,6 +25,14 @@ int ppu_wide_get_extra(void);
  * buraco também pode não ter tile). */
 #include <stdbool.h>
 void ppu_wide_set_fill(bool on);
+/* Beiras do mapa: com on, no plano layer (0-3), o que fica antes do x start
+ * do mapa (e depois do x end, se end >= 0) é desenhado com o espelho do lado
+ * de dentro (a imagem refletida na beira, sem faixas), em vez do resto do
+ * tilemap. cam é a câmera do jogo para esse plano (x do mapa na beira
+ * esquerda da tela de 256), usada só para os bits de cima da rolagem de 10
+ * bits. Um plano ligado depois de outro (de número maior) não passa das
+ * beiras do primeiro. Vale a partir do próximo quadro. */
+void ppu_wide_set_map_edges(int layer, bool on, int cam, int start, int end);
 /* Onde o vazio do plano layer começou no último quadro desenhado, em x da
  * tela: left < -extra e right >= 256 + extra quando não há. */
 void ppu_wide_fill_edges(int layer, int *left, int *right);

@@ -112,9 +112,23 @@ typedef struct VideoDepth {
   float weight[256];
   float haze[3]; /* 0 a 1 */
 } VideoDepth;
+/* Sombra (opcional): os pixels com caster[código] > 0 (o personagem)
+ * projetam uma silhueta suave, deslocada de (dx, dy) pixels da imagem, sobre
+ * os pixels com receiver[código] > 0 (o cenário), que escurecem na proporção
+ * strength x receiver; a luz das lâmpadas também é cortada ali. Só dentro de
+ * box (x0, y0, x1, y1), a área do personagem mais o deslocamento. Roda antes
+ * da luz. */
+#define VIDEO_MAX_SHADOWS 3
+typedef struct VideoShadow {
+  float caster[256];
+  float receiver[256];
+  int n;
+  float dx[VIDEO_MAX_SHADOWS], dy[VIDEO_MAX_SHADOWS], strength[VIDEO_MAX_SHADOWS];
+  float box[4];
+} VideoShadow;
 void video_upload_light(const uint8_t *layers, int w, int h, int pitch, const float weight[256],
                         const VideoLight *lights, int n, const uint8_t *emit, float strength,
-                        const VideoDepth *depth);
+                        const VideoDepth *depth, const VideoShadow *shadow);
 
 /* Limpa a tela e desenha o jogo no framebuffer de fb_w x fb_h pixels. */
 void video_begin(int fb_w, int fb_h);

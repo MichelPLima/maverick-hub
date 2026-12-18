@@ -83,6 +83,7 @@ O arquivo fica na pasta de dados do usuário (`%APPDATA%\maverick-hub\maverick-h
 | `mmx1.visual.scene_light` | off, on | tiros, carga e explosões iluminam o cenário em volta; menu Aprimoramentos visuais > Luz no cenário |
 | `mmx1.visual.glow_scenery` | off, on | lava, fios e luzes do cenário brilham (catálogo por fase em `games/mmx1/src/mmx1_scenery.c`, ver `docs/context/mmx1-brilho.md`); menu Aprimoramentos visuais > Cenário que brilha |
 | `mmx1.visual.depth` | off, on | o fundo distante (BG2) fica desfocado, menos saturado e enevoado na cor média dele; menu Aprimoramentos visuais > Profundidade |
+| `mmx1.visual.x_shadow` | off, on | tiros, carga e explosões perto do X projetam a sombra dele no terreno próximo (BG1 e BG3), do lado oposto à luz; menu Aprimoramentos visuais > Sombra do X |
 | `mmx1.difficulty` | very_easy, easy, normal, hard, nightmare | dificuldade (ver `docs/context/mmx1-dificuldade.md`) |
 | `mmx1.mods.music` | off, msu1, `<id do mod>` | pacote MSU-1 (Mods > Músicas; ver `docs/context/mods.md`) |
 | `mmx1.mods.patch` | off, `<id do mod>` | tradução ou hack .ips/.bps (Mods > Tradução), aplicada ao abrir o jogo |

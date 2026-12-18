@@ -195,7 +195,12 @@ static void overlay(uint32_t *image, int w, int h, int brightness, void *user) {
   for (size_t i = 0; i < sizeof(k_palette) / sizeof(k_palette[0]); i++)
     lut[(unsigned char)k_palette[i].ch] = color_rgba(&k_palette[i], brightness);
   int x0 = w - BOX_RIGHT - BOX_W + 1;
-  for (int i = 0; i < n; i++) draw_box(image, w, x0, BOX_TOP + i * (BOX_H + BOX_GAP), missing[i], lut);
+  for (int i = 0; i < n; i++) {
+    draw_box(image, w, x0, BOX_TOP + i * (BOX_H + BOX_GAP), missing[i], lut);
+    /* Os emblemas não são do jogo: a profundidade desfocava o de cima do
+     * fundo distante (relato do Odin, 18/12/2026). */
+    snes_frame_overlay_claim(x0, BOX_TOP + i * (BOX_H + BOX_GAP), BOX_W, BOX_H);
+  }
 }
 
 void mmx1_items_init(void) { snes_frame_set_overlay(overlay, NULL); }

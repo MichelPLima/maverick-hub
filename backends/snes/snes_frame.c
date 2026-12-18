@@ -51,8 +51,33 @@ static SnesImageOverlay s_overlay;
 static void *s_overlay_user;
 static int s_brightness; /* brilho mestre no fim do último quadro (0 com forced blank) */
 
-static void run_overlay(uint32_t *image, int w, int h) {
-  if (s_overlay && w > 256) s_overlay(image, w, h, s_brightness, s_overlay_user);
+/* Mapas da imagem em que o desenho por cima está rodando (snes_frame_overlay_claim). */
+static uint8_t *s_overlay_glow, *s_overlay_layers, *s_overlay_colors;
+static int s_overlay_w, s_overlay_h;
+
+static void run_overlay(uint32_t *image, int w, int h, uint8_t *glow, uint8_t *layers, uint8_t *colors) {
+  if (!s_overlay || w <= 256) return;
+  s_overlay_glow = s_glow_on ? glow : NULL;
+  s_overlay_layers = s_layers_on ? layers : NULL;
+  s_overlay_colors = s_layers_on ? colors : NULL;
+  s_overlay_w = w;
+  s_overlay_h = h;
+  s_overlay(image, w, h, s_brightness, s_overlay_user);
+  s_overlay_glow = s_overlay_layers = s_overlay_colors = NULL;
+}
+
+void snes_frame_overlay_claim(int x, int y, int w, int h) {
+  if (x < 0) w += x, x = 0;
+  if (y < 0) h += y, y = 0;
+  if (x + w > s_overlay_w) w = s_overlay_w - x;
+  if (y + h > s_overlay_h) h = s_overlay_h - y;
+  if (w <= 0 || h <= 0) return;
+  for (int r = y; r < y + h; r++) {
+    size_t p = (size_t)r * s_overlay_w + x;
+    if (s_overlay_glow) memset(s_overlay_glow + p, 0, (size_t)w);
+    if (s_overlay_layers) memset(s_overlay_layers + p, SNES_LAYER_NONE, (size_t)w);
+    if (s_overlay_colors) memset(s_overlay_colors + p, 0, (size_t)w);
+  }
 }
 
 void snes_frame_set_overlay(SnesImageOverlay fn, void *user) {
@@ -174,7 +199,7 @@ const uint32_t *snes_frame_interp(float t, int *w, int *h) {
       mask_map(s_interp_colors, s_interp_w, s_interp_h, s_mask_left, s_mask_right, 0);
     }
   }
-  run_overlay(s_interp, s_interp_w, s_interp_h);
+  run_overlay(s_interp, s_interp_w, s_interp_h, s_interp_glow, s_interp_layers, s_interp_colors);
   *w = s_interp_w;
   *h = s_interp_h;
   return s_interp;
@@ -263,7 +288,7 @@ void snes_frame_mask_wide(int left, int right) {
       mask_map(s_colors, s_w, s_h, s_mask_left, s_mask_right, 0);
     }
   }
-  run_overlay(s_image, s_w, s_h);
+  run_overlay(s_image, s_w, s_h, s_glow, s_layers, s_colors);
 }
 
 uint8_t *snes_frame_wram(void) {

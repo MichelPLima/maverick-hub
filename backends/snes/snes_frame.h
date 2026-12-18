@@ -52,6 +52,11 @@ void snes_frame_wide_mask(int *left, int *right);
  * para o desenho acompanhar os fades do jogo. NULL desliga. */
 typedef void (*SnesImageOverlay)(uint32_t *image, int width, int height, int brightness, void *user);
 void snes_frame_set_overlay(SnesImageOverlay fn, void *user);
+/* Chamado de dentro do desenho por cima: a área (em pixels da imagem) deixa
+ * de ser do jogo nos mapas do brilho e das camadas (SNES_LAYER_NONE, cor 0),
+ * como a tarja, para os efeitos (profundidade, luz, brilho) não mexerem no
+ * desenho. Fora do desenho por cima não faz nada. */
+void snes_frame_overlay_claim(int x, int y, int w, int h);
 
 /* Imagem do último quadro: RGBA (bytes R,G,B,A), 256 de largura (ou
  * 256 + 2 * extra com widescreen) e 224 ou 239 de altura (overscan). */

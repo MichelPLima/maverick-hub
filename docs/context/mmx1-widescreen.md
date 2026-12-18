@@ -161,6 +161,90 @@ scratch/states/armadillo_cp2.sav (checkpoint 2 da fase, segurando direita).
 A porta com duas folhas na margem não é defeito: no mapa cada porta tem 32 px
 e o 4:3 só mostra metade, a da beira da tela.
 
+### Gráficos antes do evento (cápsula do Flame Mammoth)
+
+Relato do Odin (18/12/2026): da beirada do poço na fase do Flame Mammoth, a
+cápsula do braço aparecia "toda quebrada" na margem direita. Ela fica atrás
+da parede, numa sala aonde se chega por cima; a câmera não passa de 2040 ali
+e o 4:3 nunca a mostra desse ponto. Com o surgimento S px antes ela nasce
+(fila 3, id 77, grupo 37), mas o evento que carrega o grupo dela é da sala
+dela e não dispara. O inimigo recebe ao nascer ($82827D) a base +$18 =
+$7F8200[g] e a paleta +$11 = $7F8300[g], com g no segundo byte de
+$86:A5E4 + (id - 1) * 2. A tabela não diz se o grupo está na VRAM: base 0 é
+válida (um grupo no tile $100 grava 0, como o 69 na fase 4), e um grupo de
+outra fase deixa o valor dele.
+
+Por isso as cargas são acompanhadas. A rotina de carga de um grupo
+($80B15B, `STA $7F8200,X` em $80B22D com X = g e A = tile) saiu do código
+gerado (`[recomp.exclude]`, gen refeito com 412 rotinas) e tem um gancho:
+
+- a primeira carga do READY ($D1 = 2, $D2 = 4, $D3 < 4: começo da fase ou
+  volta depois da morte) zera a lista; cada carga marca o grupo com um
+  número de ordem e guarda a base e a paleta que estavam na tabela;
+- uma varredura por quadro (antes do desenho da PPU) vê quem nasceu em cada
+  vaga da fila 3. O inimigo pode nascer quadros antes de ser desenhado (a
+  cápsula nasce fora da área dos sprites), então a decisão fica para o
+  primeiro desenho ($80D6A7);
+- no primeiro desenho, se o grupo não carregou desde o READY e o inimigo
+  ainda tem a base e a paleta da tabela, as peças dele que cairiam na margem
+  são descartadas no gancho de $80D7AB (só o que o 4:3 mostraria). Quando o
+  grupo carrega, ele recebe a base e a paleta como se nascesse naquela hora
+  (só se não trocou a base). Se o grupo carregou entre o nascimento e o
+  primeiro desenho, recebe na hora;
+- inimigo que troca a base ou a paleta logo depois do init não é tocado (id
+  45 na fase 8: grupo 75 nunca carregado, paleta própria);
+- sem ter visto o READY (boot direto num save state, ou depois de carregar
+  um estado: `mmx1_wide_after_load`) nada é tocado.
+
+Uma primeira versão tratava "base 0" como "não carregado" e escondia na
+margem inimigos normais das fases 2, 3, 4 e 8 e da introdução. Com a regra
+atual, nos trajetos `stage1.pad` a `stage8.pad` e no intro.pad com widescreen
+nada é escondido; na beirada do Flame Mammoth só a cápsula. A correção depois
+da carga não foi vista acontecer (nenhum trajeto leva à sala da cápsula).
+Para testar: do scratch/states/stagesel_3114.sav, scratch/odin18/cap_full.pad
+com `MMX_RAM_HOLD="0BCF:10"` e `MMX_RAM_POKE="3120:1F99:00,3120:1F9C:00,4250:0BAD:6C,4250:0BAE:07,4250:0BB0:40,4250:0BB1:02"`,
+quadro 4790.
+
+## Modo 12 que carrega o BG2 (navio do Launch Octopus)
+
+Relato do Odin (18/12/2026): na máquina do fim da fase do Launch Octopus, um
+barco "todo quebrado" na margem direita. É o navio da superfície, no BG2 em
+modo 12 ($1E89). Diferente do Storm Eagle, aqui o jogo carrega o BG2 pelos
+carregadores de colunas e linhas de sempre (entradas $81 e $80 da fila da
+VRAM com destino em $5800-$5FFF, vistas com `MMX_RAM_DUMP` em $7EF000), só
+na largura do 4:3. Como "modo 12 = mapa fixo" (`layer_static`) desligava as
+cargas a mais no BG2, a margem guardava o que sobrou: na superfície o navio
+acabava num corte reto, com um toco verde solto, e lá embaixo, na máquina,
+ficavam pedaços velhos do navio.
+
+Agora o BG2 em modo 12 só é fixo enquanto o jogo não carregou nada nele
+(`s_stage_streams`, marcado nos ganchos das colunas e das linhas do próprio
+jogo, só jogando: a apresentação do chefe também usa o modo 12 e carrega o
+BG2). A marca se apaga a cada quadro fora do modo 12 ou fora da fase. Ao
+deixar de ser fixo, a margem da camada é recarregada (`s_was_static`): a
+câmera dela pode ter saltado sem que `s_cam_known` visse. No Storm Eagle (do
+eagle_cp1_no e do eagle_cp2_no, andando até a luta) o jogo nunca carrega o
+BG2 e nada muda. Estados: scratch/states/octopus_machine_ws_9100.sav (X na
+máquina, com widescreen) e octopus_ship_43_9200.sav (4:3, superfície).
+
+Uma primeira correção (a PPU sem repetir o BG2 na vertical na margem, no fork)
+escondia o sintoma da máquina; com a causa corrigida ela não mudava nenhum
+pixel nas cenas conferidas e saiu.
+
+## Colunas da fila e o $02
+
+Visto em 18/12/2026: no começo da fase do Launch Octopus, com widescreen, um
+bloco azul liso aparecia no céu (BG2) quando o jogo saía do READY e depois
+rolava até o meio da tela. A fila de colunas do widescreen
+(`on_stream_check`: preencher a margem, ou recarregar depois de um salto)
+chama o carregador de colunas ($80B660) várias vezes seguidas, com $00 = x e
+$02 = y. O carregador usa $02 como rascunho e não o devolve: só a primeira
+coluna de cada lado saía certa, e as outras vinham de 256 px mais abaixo no
+mapa (água lisa). Agora o y fica guardado (`s_col_y`) e volta a $02 antes de
+cada coluna. Vale para o BG1 também (salto da câmera do Armored Armadillo).
+Conferido forçando o preenchimento do BG2 no meio do começo da fase: antes o
+bloco, depois o céu certo.
+
 ## Fim do mapa: preenchimento
 
 Relato do Odin (16/12/2026): na sala do Armored Armadillo, no fim da fase, a
@@ -186,6 +270,40 @@ seria tomada por fim do mapa; lá a tarja já cobre o que passa dos limites.
 Conferido nas oito fases (começo de cada uma, três quadros): onde havia
 faixas escuras no 4:3 largo, elas são do mapa e não mudam com o
 preenchimento.
+
+## Começo da fase: espelho
+
+Pedido do usuário (18/12/2026): no começo de cada fase a margem esquerda
+era uma tarja preta (o que fica antes do limite esquerdo da câmera é fora do
+mapa). Agora ela mostra o começo da fase refletido, como nas salas de chefe.
+
+- `map_start_room` (games/mmx1/src/mmx1_wide.c): o limite esquerdo $1E56 está
+  no começo do mapa (abaixo de 64). Ele é 0 na maioria das fases e 16 no
+  Launch Octopus e no Flame Mammoth, que escondem os primeiros 16 px. Uma
+  sala que começa mais adiante tem outro trecho do mapa à esquerda, e ali a
+  tarja continua.
+- `ppu_wide_set_map_edges` (fork do PPU): por plano, o x do mapa onde começa
+  (e, se pedido, onde acaba) a imagem. Fora dele o plano lê o lado de dentro
+  em espelho, refletido inteiro, sem as faixas de 16 px da sala do chefe (no
+  começo das fases as faixas repetiam o mesmo pedaço; refletido, a árvore, o
+  pilar ou a torre da beira aparecem duplicados, como num espelho). O x da
+  tela sai da rolagem de 10 bits da PPU, com os bits de cima da câmera do
+  jogo ($00B4 no BG1, $1E8D no BG2): vale também no quadro do meio do 120 fps,
+  com a rolagem interpolada.
+- BG1 começa em $1E56; BG2 começa no x = 0 dele, mas nunca antes da beira do
+  BG1 (a paralaxe deixaria uma faixa do BG2 fora do mapa). O BG2 no modo 12
+  (mapa fixo das nuvens) fica de fora: ele já dá a volta.
+- Boomer Kuwanger: a fase é vertical, com a câmera presa em x 0 (sala
+  travada). Além do começo, o fim da tela de 256 também vira espelho ($1E58 +
+  256). Ali o tilemap tem tiles pretos, não tile 0, e o preenchimento por
+  vazio não pegava. A escada da parede da direita aparece refletida na margem
+  (é cenário; o X não chega lá).
+- A tarja da esquerda não é posta nessas salas (`mmx1_wide_bars`).
+
+Conferido nas oito fases e na introdução (stageN.pad e intro.pad, quadros
+da chegada até a câmera passar da margem), no quadro do meio do 120 fps
+(stage8.pad, 4150, câmera andando) e num checkpoint com limite em 2304
+(penguin_cp1), que continua com a tarja. Só muda a imagem (ctest 5/5).
 
 ## Salas de chefe nas oito fases
 
@@ -249,6 +367,11 @@ objetos em $80910D e $809A91) as margens ficam pretas, como fora da fase.
 Antes a esquerda saía preta e a direita mostrava o fundo verde da tela de
 pausa, que continua além dos 256 px.
 
+Na pausa o cenário que brilha (`mmx1.visual.glow_scenery`) fica desligado: os
+ícones das armas usam índices da CGRAM do catálogo da fase e brilhavam
+(relato do Odin, 18/12/2026, fase do Flame Mammoth). Ver
+docs/context/mmx1-brilho.md, "Cenário que brilha".
+
 ## Fila de cópias para a VRAM
 
 O carregador de colunas e o de linhas não escrevem na VRAM: põem as cópias
@@ -285,9 +408,9 @@ segurando direita (queda no quadro 5225).
 Só conta como salto se a carga daquela camada rodou até 8 quadros antes. As
 cargas param enquanto o jogo monta a fase e mostra o READY (ele mesmo põe a
 tela no tilemap), e na primeira carga depois disso as câmeras parecem
-saltar: na fase 1, o BG2 vai de 0,256 para 8,591. Recarregar a margem dali
-punha no céu um bloco azul de 80 px, com linhas que o jogo nunca carrega
-daquele ponto (ele deixa tile 0). Os quadros vêm de $0B9E, que soma 1 em todo
+saltar: na fase 1, o BG2 vai de 0,256 para 8,591. (O bloco azul no céu que
+se via ao recarregar dali vinha do $02 estragado entre as colunas da fila:
+ver "Colunas da fila e o $02".) Os quadros vêm de $0B9E, que soma 1 em todo
 quadro (8 bits, acumulado em 32 bits a cada quadro desenhado e a cada
 carga). A câmera anterior que o jogo guarda para a camada ($1FA7/$1FA9) não
 serve para isso: na queda e na montagem da fase ele a iguala à nova.
@@ -338,8 +461,8 @@ de cada porta continuam aparecendo: é a porta inteira do mapa.
 - O jogo muda (objetos ficam vivos na margem), e os trajetos gravados (pads)
   deixam de valer. A comparação por quadro e os trajetos de regressão rodam
   com o widescreen desligado.
-- Antes do início da fase (câmera presa em 0) a margem esquerda fica preta: é
-  fora do mapa.
+- Antes do início da fase (câmera presa no começo) a margem esquerda é fora
+  do mapa: mostra o começo da fase em espelho ("Começo da fase: espelho").
 - O DMA do tilemap por quadro cresce (até 3 linhas em vez de 1 na rolagem
   vertical) e o OAM enche mais cedo em cenas cheias.
 
@@ -458,6 +581,8 @@ VRAM nas fases que têm o item.
 - Testar nas fases do Sigma (salas de chefe com barra de vida) e o modo 7
   da abertura.
 - Os três nascimentos na margem (objetos que criam outros objetos).
+- Gráficos antes do evento: a correção depois da carga do grupo não foi vista
+  acontecer; só o descarte na margem.
 - Itens da fase: ver os emblemas no Odin e numa fase jogada até pegar um item
   de verdade (nos testes os bits foram apagados por `MMX_RAM_POKE`).
 - Preenchimento do fim do mapa: visto nas salas de chefe das oito fases. Uma

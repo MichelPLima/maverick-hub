@@ -30,6 +30,16 @@
 #define PLAYER_SPEED 0x1C   /* velocidade x, 16 bits com sinal: $178 andando, $375 no dash */
 #define STATE_DASH 0x14
 #define DASH_SPEED 0x300
+/* Montado na Ride Armor: o X fica com +2 = $2C e a mesma posição (+5, +8) do
+ * objeto da armadura (visto em $0E18 na fase do Chill Penguin, entre a carga
+ * e os tiros). A velocidade do X fica parada no valor de antes de subir; o
+ * dash é o da armadura: +2 = $0E e velocidade x em +$1A ($178 andando, $400
+ * no dash). Ver docs/context/mmx1-brilho.md, "Rastro do dash". */
+#define STATE_RIDE 0x2C
+#define RIDE_STATE_DASH 0x0E
+#define RIDE_SPEED 0x1A
+#define RIDE_FIRST (CHARGE_OBJ + 1)
+#define RIDE_END SHOT_FIRST
 #define CHARGE_OBJ 0x0C98   /* faíscas da carga do buster (só durante a carga) */
 #define SHOT_FIRST 0x1228   /* tiros do X: 8 x $40 */
 #define SHOT_END 0x1428
@@ -67,7 +77,7 @@
 
 /* Rastro do dash: o X de alguns quadros atrás, parado no mapa. */
 #define STAMPS 16
-#define STAMP_MAX 64
+#define STAMP_MAX 96 /* o X na Ride Armor passa de 64 de altura com o soco */
 #define AFTER_STEP 6    /* quadros entre duas imagens do rastro */
 #define AFTER_COUNT 3
 
@@ -111,6 +121,9 @@ typedef struct Frame {
   bool scenery;      /* a fase tem cenário que brilha (tabelas abaixo) */
   uint8_t sc_glow[5][256], sc_emit[5][256];
   bool depth;        /* profundidade neste quadro (jogando) */
+  bool has_player;   /* o X na imagem, jogando (sombra) */
+  float pcx, pcy;    /* centro dos pixels dele */
+  int pbx0, pby0, pbx1, pby1; /* caixa deles */
   float haze[3];     /* cor da névoa: média do fundo distante, suavizada */
   uint32_t aura;     /* cor da aura neste quadro (0 = sem aura) */
   long tick;
@@ -125,6 +138,7 @@ static bool s_trail;     /* rastro do dash */
 static bool s_light;     /* luz no cenário */
 static bool s_scenery;   /* cenário que brilha */
 static bool s_depth;     /* profundidade no fundo distante */
+static bool s_shadow;    /* sombra do X pela luz dos tiros */
 static bool s_on;        /* alguma das sete */
 static float s_haze[3];  /* média do fundo distante, de quadro em quadro */
 static bool s_haze_valid;
@@ -139,6 +153,7 @@ static uint16_t s_owner[128], s_prev_owner[128];
 static uint8_t s_owner_cat[128], s_prev_cat[128];
 static uint32_t s_sig[128], s_prev_sig[128];
 static uint16_t s_draw_obj;
+static uint16_t s_ride_obj; /* armadura em que o X está montado (0 = nenhuma) */
 static int s_draw_start = -1;
 
 /* Entradas conferidas do quadro em desenho. */
@@ -222,6 +237,13 @@ static int category(uint16_t obj, const uint8_t *ram) {
   bool hit;
   if (debug_ranges(obj, ram, &hit)) return hit ? CAT_XSHOT : CAT_NONE;
   if (obj == PLAYER_OBJ || obj == 0x0C38 || obj == 0x0C58 || obj == 0x0C78) return CAT_PLAYER;
+  /* A Ride Armor com o X dentro conta como parte do X (aura e rastro). */
+  if (obj >= RIDE_FIRST && obj < RIDE_END && ram[PLAYER_OBJ + PLAYER_STATE] == STATE_RIDE &&
+      ram16(ram, obj + OBJ_X) == ram16(ram, PLAYER_OBJ + OBJ_X) &&
+      ram16(ram, obj + OBJ_Y) == ram16(ram, PLAYER_OBJ + OBJ_Y)) {
+    s_ride_obj = obj;
+    return CAT_PLAYER;
+  }
   if (obj == CHARGE_OBJ) return CAT_CHARGE;
   if (obj >= SHOT_FIRST && obj < SHOT_END) return CAT_XSHOT;
   uint8_t t = ram[obj + OBJ_TYPE];
@@ -234,9 +256,10 @@ static int category(uint16_t obj, const uint8_t *ram) {
   return CAT_NONE;
 }
 
-/* Ilumina o cenário (com a luz no cenário ligada). */
+/* É uma luz: ilumina o cenário (com a luz no cenário ligada) e projeta a
+ * sombra do X (com a sombra ligada). */
 static bool emits(int cat) {
-  return s_light && (cat == CAT_XSHOT || cat == CAT_CHARGE || cat == CAT_ESHOT || cat == CAT_FX);
+  return (s_light || s_shadow) && (cat == CAT_XSHOT || cat == CAT_CHARGE || cat == CAT_ESHOT || cat == CAT_FX);
 }
 
 /* Acompanhada: os pixels dela vão para o mapa da PPU. */
@@ -248,7 +271,7 @@ static bool tracked(int cat) {
   case CAT_ESHOT:
   case CAT_ITEM:
   case CAT_FX: return s_world;
-  case CAT_PLAYER: return s_aura || s_trail;
+  case CAT_PLAYER: return s_aura || s_trail || s_shadow;
   default: return false;
   }
 }
@@ -374,8 +397,8 @@ void mmx1_glow_reset(void) {
 /* Liga ou desliga o conjunto (ganchos de render e mapa da PPU) e acerta a
  * força do brilho no vídeo. */
 static void update_active(void) {
-  bool on = s_level > 0 || s_world || s_aura || s_trail || s_light || s_scenery || s_depth;
-  snes_frame_set_layers(s_light || s_scenery || s_depth);
+  bool on = s_level > 0 || s_world || s_aura || s_trail || s_light || s_scenery || s_depth || s_shadow;
+  snes_frame_set_layers(s_light || s_scenery || s_depth || s_shadow);
   if (on != s_on) {
     mmx1_glow_reset();
     snes_frame_set_glow(on);
@@ -424,6 +447,11 @@ void mmx1_glow_set_scenery(bool on) {
 void mmx1_glow_set_depth(bool on) {
   s_depth = on;
   s_haze_valid = false;
+  update_active();
+}
+
+void mmx1_glow_set_shadow(bool on) {
+  s_shadow = on;
   update_active();
 }
 
@@ -571,6 +599,14 @@ static void light_color(const Acc *a, float *r, float *g, float *b) {
 
 /* O X no dash (ou no pulo com a velocidade do dash). */
 static bool dashing(const uint8_t *ram) {
+  if (ram[PLAYER_OBJ + PLAYER_STATE] == STATE_RIDE) {
+    /* Montado: vale o dash da armadura (a velocidade do X fica parada). */
+    uint16_t a = s_ride_obj;
+    if (!a || !ram[a + OBJ_ALIVE]) return false;
+    int16_t ride_speed = (int16_t)ram16(ram, a + RIDE_SPEED);
+    return ram[a + PLAYER_STATE] == RIDE_STATE_DASH || abs(ride_speed) >= DASH_SPEED;
+  }
+  s_ride_obj = 0;
   int16_t speed = (int16_t)ram16(ram, PLAYER_OBJ + PLAYER_SPEED);
   return ram[PLAYER_OBJ + PLAYER_STATE] == STATE_DASH || abs(speed) >= DASH_SPEED;
 }
@@ -647,7 +683,7 @@ void mmx1_glow_after_frame(void) {
   memcpy(f->obj, s_ent_obj, sizeof(f->obj));
   memcpy(f->cat, s_ent_cat, sizeof(f->cat));
   memcpy(f->world, s_ent_world, sizeof(f->world));
-  bool maps = s_light || s_scenery || s_depth;
+  bool maps = s_light || s_scenery || s_depth || s_shadow;
   const uint8_t *layers = maps ? snes_frame_layers() : NULL;
   const uint8_t *colors = maps ? snes_frame_colors() : NULL;
   if (layers) memcpy(f->layers, layers, (size_t)w * h);
@@ -769,6 +805,15 @@ void mmx1_glow_after_frame(void) {
   if (play) add_ghosts(f, prev, ram);
 
   if (s_trail && play && player && dashing(ram)) push_stamp(f, player);
+  f->has_player = s_shadow && play && player && layers;
+  if (f->has_player) {
+    f->pcx = (float)(player->cx / player->count);
+    f->pcy = (float)(player->cy / player->count);
+    f->pbx0 = player->bx0;
+    f->pby0 = player->by0;
+    f->pbx1 = player->bx1;
+    f->pby1 = player->by1;
+  }
 }
 
 /* ---- rastro do dash ------------------------------------------------------ */
@@ -867,6 +912,66 @@ static void emit_trail(const Light *L, float hx, float hy) {
 #define LIGHT_OBJ 0.85f
 #define LIGHT_EMITTER 0.25f
 
+/* Sombra do X: cada luz perto dele (tiro, faísca da carga, tiro de inimigo,
+ * explosão) projeta a silhueta dele (as partes do X e a Ride Armor, CAT_PLAYER)
+ * no cenário, do lado oposto ao dela. Força pela luz que chega ao centro do X
+ * (a queda da luz no cenário, mas linear: a sombra vai mais longe que a luz);
+ * deslocamento de 3 a 11 px, maior com a
+ * luz mais perto. Luz no próprio X (a carga em volta dele) não faz sombra.
+ * Recebe o que está perto: o terreno (BG1) inteiro e o BG3 (efeitos e o chão
+ * da frente em algumas fases) menos. O fundo distante (BG2, o mesmo da
+ * profundidade) e a cor de fundo ficam longe demais para a sombra cair neles
+ * (no céu e nas montanhas do Chill Penguin ela virava uma mancha cinza).
+ * Tiles com prioridade (na frente dos sprites), sprites e HUD também não.
+ * Valem as três mais fortes. */
+#define SHADOW_MAX 0.75f
+#define SHADOW_MIN_DIST 10.0f
+static const float k_shadow_receiver[5] = {0.0f, 1.00f, 0.0f, 0.60f, 0.0f}; /* fundo, BG1 a BG4 */
+
+static void shadow_from_lights(VideoShadow *sh, const Frame *ents, const Frame *f, const VideoLight *lights, int n) {
+  memset(sh, 0, sizeof(*sh));
+  for (int i = 0; i < 5; i++) sh->receiver[i] = k_shadow_receiver[i];
+  for (int e = 0; e < 128; e++)
+    if (ents->world[e] && ents->cat[e] == CAT_PLAYER) sh->caster[0x80 | e] = 1.0f;
+  float best[VIDEO_MAX_SHADOWS] = {0};
+  for (int i = 0; i < n; i++) {
+    float dx = f->pcx - lights[i].x, dy = f->pcy - lights[i].y;
+    float d = sqrtf(dx * dx + dy * dy);
+    if (d < SHADOW_MIN_DIST) continue;
+    float r = lights[i].radius;
+    float k = 1.0f - (d * d) / (r * r);
+    if (k <= 0) continue;
+    float in = lights[i].power / 0.85f * k; /* power já vem com o 0,85 */
+    if (in > 1) in = 1;
+    float str = SHADOW_MAX * in;
+    if (str < 0.04f) continue;
+    /* Entra no lugar da mais fraca. */
+    int slot = sh->n < VIDEO_MAX_SHADOWS ? sh->n++ : -1;
+    if (slot < 0) {
+      slot = 0;
+      for (int s = 1; s < VIDEO_MAX_SHADOWS; s++)
+        if (best[s] < best[slot]) slot = s;
+      if (str <= best[slot]) continue;
+    }
+    float len = 3.0f + 8.0f * k;
+    best[slot] = str;
+    sh->dx[slot] = dx / d * len;
+    sh->dy[slot] = dy / d * len;
+    sh->strength[slot] = str;
+  }
+  float x0 = (float)f->pbx0, y0 = (float)f->pby0, x1 = (float)f->pbx1, y1 = (float)f->pby1;
+  for (int i = 0; i < sh->n; i++) {
+    x0 = fminf(x0, (float)f->pbx0 + sh->dx[i]);
+    y0 = fminf(y0, (float)f->pby0 + sh->dy[i]);
+    x1 = fmaxf(x1, (float)f->pbx1 + sh->dx[i]);
+    y1 = fmaxf(y1, (float)f->pby1 + sh->dy[i]);
+  }
+  sh->box[0] = x0 - 2;
+  sh->box[1] = y0 - 2;
+  sh->box[2] = x1 + 2;
+  sh->box[3] = y1 + 2;
+}
+
 static void present_light(Mmx1GlowImage which, const Frame *cur, const Frame *f, int w, int h, const uint8_t *emit) {
   const uint8_t *layers = which == MMX1_GLOW_MIDDLE ? snes_frame_interp_layers() : f->layers;
   /* A imagem do meio usa as entradas do OAM do último quadro. */
@@ -881,18 +986,21 @@ static void present_light(Mmx1GlowImage which, const Frame *cur, const Frame *f,
     depth.weight[DEPTH_CODE] = 1.0f;
     memcpy(depth.haze, f->haze, sizeof(depth.haze));
   }
-  if (!s_light) {
-    if (f->depth) video_upload_light(layers, w, h, w, weight, NULL, 0, NULL, 1.0f, &depth);
+  bool shadow = s_shadow && f->has_player;
+  if (!s_light && !shadow) {
+    if (f->depth) video_upload_light(layers, w, h, w, weight, NULL, 0, NULL, 1.0f, &depth, NULL);
     return;
   }
-  weight[0] = LIGHT_BACKDROP;
-  weight[1] = LIGHT_BG1;
-  weight[2] = LIGHT_BG2;
-  weight[3] = LIGHT_BG3;
-  weight[4] = LIGHT_BG4;
-  for (int i = 1; i <= 4; i++) weight[0x40 | i] = weight[i]; /* tiles com prioridade */
-  for (int e = 0; e < 128; e++)
-    if (ents->world[e]) weight[0x80 | e] = ents->cat[e] && emits(ents->cat[e]) ? LIGHT_EMITTER : LIGHT_OBJ;
+  if (s_light) {
+    weight[0] = LIGHT_BACKDROP;
+    weight[1] = LIGHT_BG1;
+    weight[2] = LIGHT_BG2;
+    weight[3] = LIGHT_BG3;
+    weight[4] = LIGHT_BG4;
+    for (int i = 1; i <= 4; i++) weight[0x40 | i] = weight[i]; /* tiles com prioridade */
+    for (int e = 0; e < 128; e++)
+      if (ents->world[e]) weight[0x80 | e] = ents->cat[e] && emits(ents->cat[e]) ? LIGHT_EMITTER : LIGHT_OBJ;
+  }
   VideoLight lights[VIDEO_MAX_LIGHTS];
   int n = 0;
   for (int i = 0; i < f->n; i++) {
@@ -914,7 +1022,10 @@ static void present_light(Mmx1GlowImage which, const Frame *cur, const Frame *f,
       if (v.power > lights[weakest].power) lights[weakest] = v;
     }
   }
-  video_upload_light(layers, w, h, w, weight, lights, n, emit, 1.0f, f->depth ? &depth : NULL);
+  static VideoShadow sh;
+  if (shadow) shadow_from_lights(&sh, ents, f, lights, n);
+  video_upload_light(layers, w, h, w, weight, s_light ? lights : NULL, s_light ? n : 0, s_light ? emit : NULL, 1.0f,
+                     f->depth ? &depth : NULL, shadow ? &sh : NULL);
 }
 
 void mmx1_glow_present(Mmx1GlowImage which, int w, int h) {
@@ -926,7 +1037,7 @@ void mmx1_glow_present(Mmx1GlowImage which, int w, int h) {
                      snes_frame_interp_layers() && snes_frame_interp_colors();
   bool mid_emit = false;
   const Frame *lf = which == MMX1_GLOW_PREVIOUS ? prev : cur;
-  if (s_light || lf->depth) {
+  if (s_light || lf->depth || (s_shadow && lf->has_player)) {
     const uint8_t *emit = lf->has_emit ? lf->emit : NULL;
     if (mid_scenery && s_light) {
       memset(s_mid_mask, 0, (size_t)w * h);

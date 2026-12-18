@@ -61,6 +61,30 @@
 #define HOOK_SPRITE_X 0x80D7AB     /* CMP #$010F */
 #define SPRITE_X_YES 0x80D7B0
 #define SEC_RTS 0x808B15           /* SEC; RTS: devolve "fora da tela" */
+/* Desenho dos sprites de um objeto ($80D6A7, X = objeto; sai por $80D764 ou,
+ * com o OAM cheio, por $80D765). As peças passam por $80D76A. */
+#define HOOK_DRAW_OBJECT 0x80D6A7
+#define HOOK_DRAW_END 0x80D764
+#define HOOK_DRAW_FULL 0x80D765
+/* Inimigos (fila 3: 15 x $40 em $0E68) recebem ao nascer ($82827D) a base de
+ * tiles +$18 = $7F8200[g] e a paleta +$11 = $7F8300[g], com g, o grupo de
+ * gráficos do id, no segundo byte de $86:A5E4 + (id - 1) * 2. A tabela não
+ * diz se o grupo está na VRAM: base 0 é válida (tile $100) e um grupo de
+ * outra fase deixa o valor dele lá (ver "Gráficos antes do evento" em
+ * docs/context/mmx1-widescreen.md). */
+#define ENEMY_FIRST 0x0E68
+#define ENEMY_END 0x1228
+#define ENEMY_SIZE 0x40
+#define OBJ_ID 0x0A
+#define OBJ_PALETTE 0x11
+#define OBJ_TILE_BASE 0x18
+#define GFX_GROUP_TABLE 0x86A5E4
+#define RAM_GFX_BASE 0x18200    /* $7F8200 */
+#define RAM_GFX_PALETTE 0x18300 /* $7F8300 */
+/* Carga de um grupo de gráficos ($80B15B, fora do código gerado): o STA
+ * $7F8200,X com X = g e A = base. */
+#define HOOK_GFX_LOAD 0x80B22D
+#define RAM_STAGE_STATE_READY 4 /* $D3 abaixo disso: READY (começo da fase ou volta depois da morte) */
 
 static int s_extra;      /* pixels a mais de cada lado */
 static bool s_bars = true; /* mmx1.widescreen.bars */
@@ -79,6 +103,7 @@ static int s_fill_done[2][2]; /* pixels da margem já carregados a partir da bei
 /* Câmera de cada camada na carga anterior, para ver saltos (teleporte), e
  * em que quadro foi. */
 static bool s_cam_known[2];
+static bool s_was_static[2]; /* a camada estava no mapa fixo (layer_static) */
 static uint16_t s_cam_last[2][2]; /* [camada][x/y] */
 static uint32_t s_cam_frame[2];
 #define CAMERA_JUMP 64
@@ -91,6 +116,11 @@ static uint32_t s_frames;
 static uint8_t s_frame_byte;
 static uint16_t s_col_queue[16];
 static int s_col_n;
+/* y das colunas da fila: o carregador usa $02 como rascunho e não o devolve
+ * (as colunas depois da primeira saíam de 256 px mais abaixo no mapa: um
+ * bloco azul liso no céu do BG2 no começo da fase do Launch Octopus, visto em
+ * 18/12/2026). */
+static uint16_t s_col_y;
 static uint32_t s_col_return; /* para onde ir depois da fila, se fomos nós que a começamos */
 static bool s_door[2];          /* porta vista em cada beira da sala travada (door_bars) */
 static uint16_t s_door_room[2]; /* limites da câmera dessa sala */
@@ -118,9 +148,28 @@ static int layer_index(void) { return ram16(RAM_LAYER) == 0x5800 ? 1 : 0; }
  * mapa fixo dá a volta e já cobre as margens. */
 #define RAM_BG2_MODE 0x1E89
 #define BG2_MODE_STAGE 12
+#define RAM_BG2_CAM_X 0x1E8D /* câmera X do BG2 */
+
+/* Nem todo modo 12 é mapa fixo: na fase do Launch Octopus (navio da
+ * superfície) o jogo carrega o BG2 pelos carregadores de colunas e linhas de
+ * sempre (entradas $81 e $80 da fila da VRAM em $5800-$5FFF). Sem as cargas a
+ * mais o navio acabava num corte reto na margem direita, e lá embaixo, na
+ * máquina do fim da fase, a margem guardava pedaços velhos do navio (o
+ * "barco todo quebrado" do relato do Odin, 18/12/2026). Fica fixo só enquanto
+ * o jogo não carregou nada no BG2 desde que entrou no modo 12. */
+static bool s_stage_streams; /* o jogo carregou coluna ou linha no BG2 neste modo 12 */
+static bool playing(const uint8_t *ram);
+
+/* Só jogando: a apresentação do chefe também usa o modo 12 e carrega o BG2.
+ * A marca se apaga a cada quadro fora do modo 12 ou fora da fase
+ * (hud_before_render). */
+static void note_game_load(int layer) {
+  const uint8_t *r = snes_frame_wram();
+  if (layer == 1 && r[RAM_BG2_MODE] == BG2_MODE_STAGE && playing(r)) s_stage_streams = true;
+}
 
 static bool layer_static(int layer) {
-  return layer == 1 && snes_frame_wram()[RAM_BG2_MODE] == BG2_MODE_STAGE;
+  return layer == 1 && snes_frame_wram()[RAM_BG2_MODE] == BG2_MODE_STAGE && !s_stage_streams;
 }
 
 static uint32_t frame_now(void) {
@@ -144,6 +193,7 @@ static bool stage_exit_screen(void) {
  * (x0 deslocado de E). As do meio da margem, se ainda faltam, ficam para
  * on_stream_check. */
 static bool on_column(SnesHookCpu *c, int side) {
+  note_game_load(layer_index());
   if (s_extra <= 0 || stage_exit_screen() || layer_static(layer_index())) return false;
   uint16_t x0 = snes_hook_a(c);
   int dir = side ? 1 : -1;
@@ -165,6 +215,7 @@ static bool on_column_right(SnesHookCpu *c, void *u) { (void)u; return on_column
 static bool on_column_return(SnesHookCpu *c, void *u) {
   (void)u;
   if (s_col_n > 0) {
+    set_ram16(0x0002, s_col_y);
     set_ram16(0x0000, s_col_queue[--s_col_n]);
     snes_hook_jump(c, COLUMN_ENTRY);
     return true;
@@ -192,7 +243,16 @@ static bool on_stream_check(SnesHookCpu *c, void *u) {
   int layer = layer_index();
   if (layer_static(layer)) {
     s_cam_known[layer] = false;
+    s_was_static[layer] = true;
     return false;
+  }
+  /* Saindo do mapa fixo, a margem tem o mapa fixo e não o da fase, e a
+   * câmera da camada salta sem que se veja (s_cam_known ficou falso):
+   * recarrega a margem. */
+  if (s_was_static[layer]) {
+    s_was_static[layer] = false;
+    s_fill[layer][0] = s_fill[layer][1] = true;
+    s_fill_done[layer][0] = s_fill_done[layer][1] = 0;
   }
   /* Salto da câmera (a queda para a seção de baixo na fase do Armored
    * Armadillo vai de x 7936 a 256): o jogo não recarrega nada, porque no
@@ -202,9 +262,9 @@ static bool on_stream_check(SnesHookCpu *c, void *u) {
    * margem da camada inteira. Só vale se a carga da camada rodou poucos
    * quadros antes: as cargas param enquanto o jogo monta a fase e o READY,
    * e ele mesmo põe a tela no tilemap; na primeira carga depois disso as
-   * câmeras parecem saltar (na fase 1, BG2 de 0,256 para 8,591), e
-   * recarregar a margem dali punha no céu um bloco azul de linhas que o
-   * jogo nunca carrega daquele ponto. A câmera anterior que o jogo guarda
+   * câmeras parecem saltar (na fase 1, BG2 de 0,256 para 8,591). O bloco
+   * azul no céu que se via ali vinha do $02 estragado entre as colunas da
+   * fila (s_col_y), não da recarga. A câmera anterior que o jogo guarda
    * ($1FA7) não serve: nos dois casos ele a iguala à nova. */
   uint16_t cx = ram16(RAM_CAM_X), cy = ram16(RAM_CAM_Y);
   uint32_t now = frame_now();
@@ -233,7 +293,8 @@ static bool on_stream_check(SnesHookCpu *c, void *u) {
   } else {
     s_fill_done[layer][side] = d;
   }
-  set_ram16(0x0002, ram16(RAM_CAM_Y));
+  s_col_y = ram16(RAM_CAM_Y);
+  set_ram16(0x0002, s_col_y);
   set_ram16(0x0000, s_col_queue[--s_col_n]);
   s_col_return = STREAM_CONTINUE;
   snes_hook_jump(c, COLUMN_ENTRY);
@@ -243,7 +304,10 @@ static bool on_stream_check(SnesHookCpu *c, void *u) {
 static bool on_row_entry(SnesHookCpu *c, void *u) {
   (void)c;
   (void)u;
-  if (s_row_seg == 0) s_row_x = ram16(0x0000);
+  if (s_row_seg == 0) {
+    s_row_x = ram16(0x0000);
+    note_game_load(layer_index());
+  }
   return false;
 }
 
@@ -347,27 +411,167 @@ static bool on_gfx_event(SnesHookCpu *c, void *u) {
   return add_to_a(c, s_spawn);
 }
 
+/* Gráficos antes do evento: com o widescreen um inimigo pode nascer (na
+ * margem) antes do evento que carrega os gráficos dele, coisa que no 4:3 não
+ * acontece porque ali ele só nasceria mais perto. Fica com a base que estiver
+ * na tabela (0, ou a de outra fase) e é desenhado com os tiles de outra coisa
+ * (relato do Odin, 18/12/2026: a cápsula do braço na fase do Flame Mammoth,
+ * vista da beirada, atrás da parede de onde o 4:3 não a alcança). Por isso as
+ * cargas são acompanhadas: a primeira do READY (começo da fase ou volta depois
+ * da morte) zera a lista, e cada carga marca o grupo com um número de ordem.
+ * Um inimigo que nasce com o grupo fora da lista tem as peças da margem
+ * descartadas, como no 4:3; quando o grupo carrega, ele recebe a base e a
+ * paleta como se nascesse naquela hora. Sem ter visto o READY (boot direto
+ * num save state, ou depois de carregar um estado) nada é tocado. */
+static bool s_gfx_track;            /* a lista abaixo vale */
+static bool s_gfx_load_ready;       /* a carga anterior foi no READY */
+static uint32_t s_gfx_serial;       /* cargas desde o READY */
+static uint32_t s_gfx_scan_serial;  /* s_gfx_serial na varredura anterior */
+static uint32_t s_gfx_group[256];   /* ordem da última carga do grupo (0 = não carregado) */
+static uint8_t s_gfx_old_base[256]; /* base e paleta na tabela antes dessa carga */
+static uint8_t s_gfx_old_pal[256];
+static bool s_draw_hidden;          /* o objeto em desenho não mostra peças na margem */
+#define ENEMY_SLOTS ((ENEMY_END - ENEMY_FIRST) / ENEMY_SIZE)
+/* Vagas da fila 3 na varredura anterior (id, 0 = vazia). O inimigo nasce às
+ * vezes quadros antes de ser desenhado (fora da área dos sprites), então o
+ * nascimento é visto na varredura e decidido no primeiro desenho. Um inimigo
+ * que já estava ali (a pausa, por exemplo) não é tocado. */
+static uint8_t s_slot_id[ENEMY_SLOTS];
+static bool s_slot_valid;
+static uint8_t s_born[ENEMY_SLOTS];         /* id que nasceu e ainda não foi desenhado */
+static uint32_t s_born_serial[ENEMY_SLOTS]; /* cargas antes do quadro do nascimento */
+/* id de cada vaga que nasceu sem os gráficos (0 = nenhum) e a base que ela
+ * recebeu: só essas são corrigidas, e só se o objeto não trocou a base. */
+static uint8_t s_no_gfx[ENEMY_SLOTS];
+static uint8_t s_no_gfx_base[ENEMY_SLOTS];
+
+static bool on_gfx_load(SnesHookCpu *c, void *u) {
+  (void)u;
+  const uint8_t *r = snes_frame_wram();
+  bool ready = r[RAM_MODE] == 2 && r[RAM_SUBMODE] == 4 && r[RAM_STAGE_STATE] < RAM_STAGE_STATE_READY;
+  if (ready && !s_gfx_load_ready) {
+    memset(s_gfx_group, 0, sizeof(s_gfx_group));
+    memset(s_born, 0, sizeof(s_born));
+    memset(s_no_gfx, 0, sizeof(s_no_gfx));
+    s_gfx_serial = s_gfx_scan_serial = 0;
+    s_gfx_track = true;
+  }
+  if (r[RAM_MODE] != 2) s_gfx_track = false; /* demonstração */
+  s_gfx_load_ready = ready;
+  uint8_t g = (uint8_t)snes_hook_x(c);
+  s_gfx_old_base[g] = r[RAM_GFX_BASE + g];
+  s_gfx_old_pal[g] = r[RAM_GFX_PALETTE + g];
+  s_gfx_group[g] = ++s_gfx_serial;
+  return false;
+}
+
+/* Uma vez por quadro, depois da lógica: quem ocupa cada vaga. */
+static void scan_enemy_slots(const uint8_t *r) {
+  for (int n = 0; n < ENEMY_SLOTS; n++) {
+    uint16_t obj = (uint16_t)(ENEMY_FIRST + n * ENEMY_SIZE);
+    uint8_t id = r[obj] ? r[obj + OBJ_ID] : 0;
+    if (id != s_slot_id[n]) {
+      s_born[n] = s_slot_valid ? id : 0;
+      s_born_serial[n] = s_gfx_scan_serial;
+      s_no_gfx[n] = 0;
+      s_slot_id[n] = id;
+    }
+  }
+  s_gfx_scan_serial = s_gfx_serial;
+  s_slot_valid = true;
+}
+
+static void give_gfx(uint8_t *r, uint16_t obj, uint8_t g) {
+  r[obj + OBJ_TILE_BASE] = r[RAM_GFX_BASE + g];
+  r[obj + OBJ_PALETTE] = r[RAM_GFX_PALETTE + g];
+}
+
+static bool on_draw_object(SnesHookCpu *c, void *u) {
+  (void)u;
+  s_draw_hidden = false;
+  if (s_extra <= 0 || !s_gfx_track) return false;
+  uint16_t obj = snes_hook_x(c);
+  if (obj < ENEMY_FIRST || obj >= ENEMY_END || (obj - ENEMY_FIRST) % ENEMY_SIZE) return false;
+  uint8_t *r = snes_frame_wram();
+  int n = (obj - ENEMY_FIRST) / ENEMY_SIZE;
+  uint8_t id = r[obj + OBJ_ID];
+  if (!r[obj] || !id || (s_no_gfx[n] != id && s_born[n] != id)) return false;
+  uint8_t g = snes_hook_read8(c, GFX_GROUP_TABLE + (uint32_t)(id - 1) * 2 + 1);
+  if (s_born[n] == id) {
+    /* Só quem ainda tem a base e a paleta que o nascimento deu: há inimigos
+     * que trocam as duas logo depois (id 45 na fase 8, grupo 75 nunca
+     * carregado e paleta própria). */
+    s_born[n] = 0;
+    uint8_t base = r[obj + OBJ_TILE_BASE], pal = r[obj + OBJ_PALETTE];
+    if (!s_gfx_group[g]) {
+      if (base == r[RAM_GFX_BASE + g] && pal == r[RAM_GFX_PALETTE + g]) {
+        s_no_gfx[n] = id;
+        s_no_gfx_base[n] = base;
+      }
+    } else if (s_gfx_group[g] > s_born_serial[n] && base == s_gfx_old_base[g] && pal == s_gfx_old_pal[g]) {
+      give_gfx(r, obj, g); /* carregou no quadro do nascimento ou depois */
+    }
+  }
+  if (s_no_gfx[n] == id) {
+    if (!s_gfx_group[g]) {
+      s_draw_hidden = true;
+    } else {
+      if (r[obj + OBJ_TILE_BASE] == s_no_gfx_base[n]) give_gfx(r, obj, g);
+      s_no_gfx[n] = 0;
+    }
+  }
+  return false;
+}
+
+static bool on_draw_end(SnesHookCpu *c, void *u) {
+  (void)c;
+  (void)u;
+  s_draw_hidden = false;
+  return false;
+}
+
 static bool on_sprite_x(SnesHookCpu *c, void *u) {
   (void)u;
   if (s_extra <= 0) return false;
+  if (s_draw_hidden) {
+    /* Só o que o 4:3 mostraria. */
+    snes_hook_jump(c, snes_hook_a(c) < 0x10Fu ? SPRITE_X_YES : SEC_RTS);
+    return true;
+  }
   unsigned v = (unsigned)(snes_hook_a(c) + s_extra) & 0xFFFF;
   snes_hook_jump(c, v < 0x10Fu + 2u * (unsigned)s_extra ? SPRITE_X_YES : SEC_RTS);
   return true;
 }
 
+void mmx1_wide_after_load(void) {
+  s_gfx_track = false;
+  s_gfx_load_ready = false;
+  s_slot_valid = false;
+  s_draw_hidden = false;
+  memset(s_slot_id, 0, sizeof(s_slot_id));
+  memset(s_born, 0, sizeof(s_born));
+  memset(s_no_gfx, 0, sizeof(s_no_gfx));
+}
+
 void mmx1_wide_reset(void) {
+  mmx1_wide_after_load();
   s_extra = s_tiles = s_spawn = 0;
   s_row_seg = 0;
   s_col_n = 0;
   s_col_return = 0;
   memset(s_fill, 0, sizeof(s_fill));
   memset(s_fill_done, 0, sizeof(s_fill_done));
+  memset(s_was_static, 0, sizeof(s_was_static));
+  s_stage_streams = false;
   memset(s_cam_known, 0, sizeof(s_cam_known));
   s_door[0] = s_door[1] = false;
 }
 
 void mmx1_wide_init(void) {
   snes_hooks_add(HOOK_SPRITE_X, on_sprite_x, NULL);
+  snes_hooks_add(HOOK_DRAW_OBJECT, on_draw_object, NULL);
+  snes_hooks_add(HOOK_DRAW_END, on_draw_end, NULL);
+  snes_hooks_add(HOOK_DRAW_FULL, on_draw_end, NULL);
   snes_hooks_add(HOOK_COLUMN_LEFT, on_column_left, NULL);
   snes_hooks_add(HOOK_COLUMN_RIGHT, on_column_right, NULL);
   snes_hooks_add(HOOK_COLUMN_RETURN, on_column_return, NULL);
@@ -381,6 +585,7 @@ void mmx1_wide_init(void) {
   snes_hooks_add(HOOK_SPAWN_ROW_X, on_spawn_row_x, NULL);
   snes_hooks_add(HOOK_SPAWN_ROW_N, on_spawn_row_n, NULL);
   snes_hooks_add(HOOK_GFX_EVENT, on_gfx_event, NULL);
+  snes_hooks_add(HOOK_GFX_LOAD, on_gfx_load, NULL);
   snes_hooks_add(HOOK_CAM_TRIGGER_LEFT, on_cam_trigger_left, NULL);
   snes_hooks_add(HOOK_CAM_TRIGGER_RIGHT, on_cam_trigger_right, NULL);
   for (size_t i = 0; i < sizeof(k_onscreen) / sizeof(k_onscreen[0]); i++)
@@ -482,6 +687,18 @@ static bool boss_room(const uint8_t *ram) {
   return stage < 9 && ram16(RAM_CAM_MIN_X) == k_boss_room_x[stage];
 }
 
+/* Sala no começo do mapa: o limite esquerdo da câmera fica no começo dele
+ * (0, ou 16 nas fases do Launch Octopus e do Flame Mammoth, que escondem a
+ * primeira coluna). O que fica antes dele é fora do mapa, e a margem mostra o
+ * começo da fase em espelho (pedido do usuário, 18/12/2026). Uma sala que
+ * começa mais adiante tem outro trecho do mapa à esquerda: ali fica a tarja. */
+#define MAP_START_MAX 64
+static bool map_start_room(const uint8_t *ram) {
+  int min = ram[RAM_CAM_MIN_X] | (ram[RAM_CAM_MIN_X + 1] << 8);
+  int max = ram[RAM_CAM_MAX_X] | (ram[RAM_CAM_MAX_X + 1] << 8);
+  return min < MAP_START_MAX && min <= max;
+}
+
 static void hud_before_render(void *user) {
   (void)user;
   frame_now();
@@ -490,7 +707,21 @@ static void hud_before_render(void *user) {
    * que rola, uma coluna de buraco pode não ter tile no mapa da frente, e lá
    * a tarja já cobre o que passa dos limites. */
   const uint8_t *ram = snes_frame_wram();
+  scan_enemy_slots(ram);
+  if (ram[RAM_BG2_MODE] != BG2_MODE_STAGE || !playing(ram)) s_stage_streams = false;
   ppu_wide_set_fill(playing(ram) && boss_room(ram));
+  /* Começo da fase (map_start_room: o começo de cada fase e a do Boomer
+   * Kuwanger inteira): antes do limite esquerdo da câmera o BG1 e o BG2
+   * continuam em espelho, em vez da tarja. O BG2 começa no x = 0 dele, mas
+   * não antes da beira do BG1. O BG2 no modo 12 (mapa fixo que dá a volta,
+   * nuvens do Storm Eagle) já cobre a margem e não tem câmera do mapa. A fase
+   * do Boomer Kuwanger é vertical, com a câmera presa no começo (sala travada
+   * em x 0): à direita da tela de 256 o tilemap tem tiles pretos, e o fim da
+   * tela também vira espelho. */
+  bool start = playing(ram) && map_start_room(ram);
+  int end = start && locked_room(ram) ? ram16(RAM_CAM_MAX_X) + 256 : -1;
+  ppu_wide_set_map_edges(0, start, ram16(RAM_CAM_DRAWN), ram16(RAM_CAM_MIN_X), end);
+  ppu_wide_set_map_edges(1, start && ram[RAM_BG2_MODE] != BG2_MODE_STAGE, ram16(RAM_BG2_CAM_X), 0, -1);
   s_moved.count = 0;
   uint8_t keep[16] = {0};
   int e = ppu_wide_get_extra();
@@ -599,12 +830,15 @@ void mmx1_wide_bars(int *left, int *right) {
    * morre, andam com a câmera numa janela de 4 px), e as salas de chefe. O
    * mapa continua dos lados; só o que fica antes do começo do mapa (x < 0) é
    * preto. */
+  bool start = map_start_room(ram);
   if (locked_room(ram)) {
-    *left = cam - e < 0 ? (e - cam > e ? e : e - cam) : 0;
+    if (!start) *left = cam - e < 0 ? (e - cam > e ? e : e - cam) : 0;
     door_bars(ram, cam, e, left, right);
     return;
   }
-  int l = min - (cam - e), r = cam + e - max;
+  /* No começo da fase (map_start_room) a margem antes do limite esquerdo é o
+   * começo do mapa em espelho (hud_before_render), sem tarja. */
+  int l = start ? 0 : min - (cam - e), r = cam + e - max;
   *left = l < 0 ? 0 : l > e ? e : l;
   *right = r < 0 ? 0 : r > e ? e : r;
 }

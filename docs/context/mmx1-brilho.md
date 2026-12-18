@@ -11,7 +11,8 @@ juntar as opções de "remaster"), todas com padrão off:
 - `mmx1.visual.dash_trail`, Rastro do dash;
 - `mmx1.visual.scene_light`, Luz no cenário (ver "Luz no cenário");
 - `mmx1.visual.glow_scenery`, Cenário que brilha (ver "Cenário que brilha");
-- `mmx1.visual.depth`, Profundidade (ver "Profundidade").
+- `mmx1.visual.depth`, Profundidade (ver "Profundidade");
+- `mmx1.visual.x_shadow`, Sombra do X (ver "Sombra do X", 18/12/2026).
 
 Com o brilho dos tiros desligado, o dos inimigos e a aura usam a força Normal.
 A opção de cores (`video.color`, menu Vídeo > Cores) é do core e fica no fim
@@ -36,8 +37,8 @@ imagem do jogo (`--shot`) não muda.
 
 - Com "Brilho dos inimigos": os objetos da tabela em "Objetos".
 
-A luz no cenário foi feita em 17/12/2026 (seção própria). A sombra projetada
-do X, que estava na prévia, não.
+A luz no cenário foi feita em 17/12/2026 e a sombra projetada do X, que
+também estava na prévia, em 18/12/2026 (seções próprias).
 
 ## Objetos
 
@@ -203,6 +204,15 @@ não muda.
   cima do X de agora nem na tarja do widescreen.
 - Quando o dash acaba, os que já existem somem sozinhos em 18 quadros.
 
+Na Ride Armor (relato do Odin, 18/12/2026: o rastro ficava só na cabeça do
+X): com o X montado (+2 do $0BA8 = $2C) o objeto da armadura é o da fila
+$0C98-$0E18 com a mesma posição (+5, +8) que o X; ele entra como parte do
+jogador (`category`) e o rastro pega a armadura inteira com o X. O dash vem
+da armadura (+2 = $0E, ou |+$1A| >= velocidade de dash; $178 andando, $400
+no dash); a velocidade do X (+$1C) fica velha enquanto ele está montado e
+não conta. Até 96 cópias de pixels por quadro (eram 64). Estado de teste:
+scratch/states/penguin_ride_4995.sav (dash com B a partir do 5010).
+
 Com 120 fps a tela mostra o quadro anterior e depois o do meio:
 `mmx1_glow_present` recebe qual imagem foi enviada (CURRENT, PREVIOUS ou
 MIDDLE). No quadro do meio a cabeça do rastro fica entre a posição de agora e
@@ -274,6 +284,11 @@ força da entrada) e a luz em volta é uma textura de emissão (a cor do jogo
 vezes a força), desfocada na metade e num quarto da resolução e somada na
 passagem da luz (`u_emit`).
 
+Na tela de pausa ($1F24 diferente de zero) o catálogo fica desligado: os
+ícones das armas usam os mesmos índices da CGRAM e brilhavam (relato do
+Odin, 18/12/2026, fase do Flame Mammoth). Com a correção a pausa fica igual
+à de tudo desligado (scratch/states/mammoth_pause_4390.sav).
+
 ## Profundidade
 
 O fundo distante fica um pouco desfocado, menos saturado e puxado para a cor
@@ -297,6 +312,46 @@ sprites e a HUD não mudam.
   saturação e leva 22% para a névoa. `VideoDepth` em `video_upload_light`.
 - Funciona sem a luz no cenário; com ela, a luz vem depois (o fundo
   enevoado recebe a luz do tiro).
+- O que é desenhado por cima da imagem do jogo (`snes_frame_set_overlay`,
+  os emblemas dos itens da fase) reserva o retângulo dele com
+  `snes_frame_overlay_claim`: brilho e cor 0 e camada "nada" no mapa. Sem
+  isso o emblema do coração, desenhado sobre o BG2 distante, saía desfocado
+  junto com ele (relato do Odin, 18/12/2026).
+
+## Sombra do X
+
+Pedido do usuário em 18/12/2026 (a sombra projetada da prévia da luz). Os
+tiros, as faíscas da carga, os tiros dos inimigos e as explosões perto do X
+projetam a silhueta dele no cenário, do lado oposto à luz. Funciona com ou
+sem a luz no cenário; com ela, a sombra também corta a luz que chegaria ali.
+
+- Quem projeta: as entradas do OAM do X (as quatro partes e, montado, a Ride
+  Armor: `CAT_PLAYER`). Centro e caixa dos pixels dele saem do mesmo passe que
+  acha a cor das luzes (`has_player`, `pcx`, `pcy`, `pbx0`...), só jogando.
+- Luzes: as mesmas da luz no cenário (`emits` vale com a luz ou com a sombra
+  ligada). Para cada uma, k = 1 - d²/r² no centro do X (r = 22 + 40 x força,
+  como a luz); força da sombra 0,75 x força da luz x k (queda linear: a
+  sombra vai um pouco mais longe que a luz); deslocamento de 3 + 8k px na
+  direção luz → X. Luz a menos de 10 px do centro (a carga em volta dele) não
+  conta. Valem as três mais fortes (`shadow_from_lights`).
+- Quem recebe: BG1 (1,0) e BG3 (0,6). O fundo distante (BG2, o mesmo da
+  profundidade) e a cor de fundo não: no céu e nas montanhas do Chill
+  Penguin a sombra virava uma mancha cinza. Tiles com prioridade, sprites e
+  HUD também não.
+- No vídeo (`VideoShadow`, mesma passada da luz, `k_fs_light`): a tabela por
+  código ganhou B (projeta) e A (recebe). Para cada sombra, a cobertura é a
+  média 3x3 de quem projeta em p - (dx, dy); vale a maior; o pixel escurece por
+  cobertura x força x recebe, e a luz das lâmpadas cai na mesma proporção.
+  Só dentro da caixa do X mais o deslocamento (`u_sbox`).
+- Com 120 fps o quadro do meio usa o mapa de camadas dele e as entradas do
+  último quadro, como a luz.
+
+Conferido no desktop (janela, sem áudio): corredor do Sting Chameleon
+(scratch/states/chameleon_corridor_6000.sav, Y em 6010, 6030 e 6050) com e
+sem a luz no cenário, com 120 fps, profundidade e brilho Forte; fase do Chill
+Penguin (stage8.pad, quadros 4341 e 4941) sem mancha no céu. A RAM não muda
+com a sombra ligada (dumps a cada 60 quadros iguais). Não visto no Odin
+(shader no OpenGL ES) nem com o X montado na Ride Armor perto de uma luz.
 
 ## Conferido (17/12/2026, desktop)
 
@@ -354,7 +409,6 @@ numa tela de 2,2; vivid (1, 1,3, 1,06).
 
 ## Ideias para as próximas opções
 
-- Sombra do X projetada no fundo (o mapa de camadas já separa o fundo).
 - Mais entradas do cenário que brilha (o resto das fases, as fases da Sigma).
 - Profundidade com intensidade (hoje só ligada ou desligada) e névoa por fase
   (cor própria em vez da média).

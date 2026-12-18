@@ -23,6 +23,9 @@
 void mmx1_wide_init(void);
 /* Esquece as faixas carregadas e as filas (o jogo recomeçou). */
 void mmx1_wide_reset(void);
+/* Depois de carregar um estado ou reiniciar o console: esquece quais grupos de
+ * gráficos estão na VRAM até o próximo READY. */
+void mmx1_wide_after_load(void);
 /* Pixels a mais de cada lado no próximo quadro (0 = desligado). Liga o PPU
  * largo e os ganchos juntos. */
 void mmx1_wide_set_extra(int extra);

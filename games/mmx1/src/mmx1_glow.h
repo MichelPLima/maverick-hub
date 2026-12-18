@@ -19,6 +19,8 @@
  * mmx1.visual.depth (off, on): o fundo distante (BG2) fica um pouco
  *   desfocado, menos saturado e puxado para a cor média dele, como se
  *   estivesse longe.
+ * mmx1.visual.x_shadow (off, on): os tiros, a carga e as explosões perto do X
+ *   projetam a sombra dele no cenário.
  */
 #ifndef MMX1_GLOW_H
 #define MMX1_GLOW_H
@@ -38,6 +40,7 @@ void mmx1_glow_set_trail(bool on);
 void mmx1_glow_set_light(bool on);
 void mmx1_glow_set_scenery(bool on);
 void mmx1_glow_set_depth(bool on);
+void mmx1_glow_set_shadow(bool on);
 bool mmx1_glow_enabled(void);
 
 /* Depois de snes_frame_run e da tarja do widescreen: acha a posição e a cor

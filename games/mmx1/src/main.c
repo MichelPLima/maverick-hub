@@ -738,6 +738,8 @@ static const MenuItem k_menu_items[] = {
      "Lava, fios e luzes do cenário brilham em algumas fases."},
     {MENU_ITEM_CHOICE, "Profundidade", "mmx1.visual.depth", k_off_on, k_no_yes, 0, 0, NULL,
      "O fundo distante fica suave e enevoado, como se estivesse longe."},
+    {MENU_ITEM_CHOICE, "Sombra do X", "mmx1.visual.x_shadow", k_off_on, k_no_yes, 0, 0, NULL,
+     "Tiros e explosões perto do X projetam a sombra dele no cenário."},
     {MENU_ITEM_HEADER, "Mods", NULL, NULL, NULL, 0, 0, NULL},
     {MENU_ITEM_CHOICE, "Músicas", "mmx1.mods.music", g_music_values, g_music_labels, 0, 0, NULL, g_music_help},
     {MENU_ITEM_CHOICE, "Tradução", "mmx1.mods.patch", g_patch_values, g_patch_labels, 0, 0, NULL, g_patch_help},
@@ -805,6 +807,7 @@ static void apply_option(Frontend *fe, const char *key) {
   if (strcmp(key, "mmx1.visual.scene_light") == 0) mmx1_glow_set_light(options_get_bool(fe->eff, key, false));
   if (strcmp(key, "mmx1.visual.glow_scenery") == 0) mmx1_glow_set_scenery(options_get_bool(fe->eff, key, false));
   if (strcmp(key, "mmx1.visual.depth") == 0) mmx1_glow_set_depth(options_get_bool(fe->eff, key, false));
+  if (strcmp(key, "mmx1.visual.x_shadow") == 0) mmx1_glow_set_shadow(options_get_bool(fe->eff, key, false));
   if (strcmp(key, "video.sprite_unlimited") == 0) snes_frame_set_sprite_limit(!options_get_bool(fe->eff, key, false));
   if (strcmp(key, "video.interpolation") == 0) {
     g_interp = options_get_bool(fe->eff, key, false);
@@ -864,6 +867,7 @@ static bool load_state_slot(void) {
   mmx1_msu_after_load(stale && size >= 1 && stale[0]);
   free(stale);
   mmx1_motion_reset();
+  mmx1_wide_after_load();
   g_held_valid = false;
   return true;
 }
@@ -874,6 +878,7 @@ static bool load_saved_game(void) {
   if (!mmx1_save_load()) return false;
   snesrecomp_reset();
   mmx1_msu_after_load(false);
+  mmx1_wide_after_load();
   g_held_valid = false;
   return true;
 }
@@ -1659,6 +1664,7 @@ back_to_hub:
   mmx1_glow_set_light(options_get_bool(fe.eff, "mmx1.visual.scene_light", false));
   mmx1_glow_set_scenery(options_get_bool(fe.eff, "mmx1.visual.glow_scenery", false));
   mmx1_glow_set_depth(options_get_bool(fe.eff, "mmx1.visual.depth", false));
+  mmx1_glow_set_shadow(options_get_bool(fe.eff, "mmx1.visual.x_shadow", false));
   snes_frame_set_sprite_limit(!options_get_bool(fe.eff, "video.sprite_unlimited", false));
   pc_trace_init();
   mmx1_diff_set(options_get(fe.eff, "mmx1.difficulty", "normal"));

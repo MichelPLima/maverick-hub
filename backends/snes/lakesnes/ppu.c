@@ -14,6 +14,8 @@
  *   - com ppu_wide_set_fill(true), as colunas da margem em que um plano de
  *     fundo não tem tile (o mapa acabou: sala de chefe) são desenhadas, nesse
  *     plano, com o espelho do cenário ao lado (sprites ficam onde estão).
+ *   - com ppu_wide_set_map_edges, o que fica antes do começo (ou depois do
+ *     fim) do mapa de um plano é desenhado com o espelho do lado de dentro.
  * Com E = 0 (padrão), o comportamento é o do original.
  *
  * Segunda mudança (120 fps): com ppu_interp_set_enabled(true), os
@@ -73,6 +75,14 @@ static uint8_t wideKeep[239 * PPU_WIDE_MAX_WIDTH]; // pixel da imagem larga é d
 static bool wideFillOn = false;
 static int wideFillLeft[4]; // por plano de fundo: x < left lê o espelho de left..left+15
 static int wideFillRight[4]; // x >= right lê o espelho de right-16..right-1
+static int wideFillLeftPeriod[4]; // faixa do espelho da esquerda (WIDE_FILL_PERIOD ou a beira do mapa inteira)
+static int wideFillRightPeriod[4];
+// beiras do mapa (ppu_wide_set_map_edges): câmera do jogo de cada plano, para achar o x do mapa
+#define WIDE_EDGE_PERIOD 4096
+static bool wideEdgeOn[4];
+static int wideEdgeCam[4];
+static int wideEdgeStart[4];
+static int wideEdgeEnd[4]; // < 0: sem fim
 // de onde ppu_getPixel tira os sprites: buffers do original ou os largos
 static const uint8_t* curObjPixel;
 static const uint8_t* curObjPriority;
@@ -105,6 +115,14 @@ void ppu_wide_set_extra(int extra) {
 
 void ppu_wide_set_fill(bool on) {
   wideFillOn = on;
+}
+
+void ppu_wide_set_map_edges(int layer, bool on, int cam, int start, int end) {
+  if(layer < 0 || layer >= 4) return;
+  wideEdgeOn[layer] = on;
+  wideEdgeCam[layer] = cam;
+  wideEdgeStart[layer] = start;
+  wideEdgeEnd[layer] = end;
 }
 
 void ppu_wide_fill_edges(int layer, int* left, int* right) {
@@ -512,8 +530,43 @@ static void ppu_wideFindFill(Ppu* ppu) {
   for(int layer = 0; layer < 4; layer++) {
     wideFillLeft[layer] = -PPU_WIDE_MAX_EXTRA - 1;
     wideFillRight[layer] = 256 + PPU_WIDE_MAX_EXTRA;
+    wideFillLeftPeriod[layer] = WIDE_FILL_PERIOD;
+    wideFillRightPeriod[layer] = WIDE_FILL_PERIOD;
   }
-  if(!wideFillOn || e <= 0 || ppu->forcedBlank || ppu->mode >= 5) return;
+  if(e <= 0 || ppu->forcedBlank || ppu->mode >= 5) return;
+  // Beiras do mapa: x do mapa = x da tela + rolagem. A rolagem tem 10 bits;
+  // os de cima vêm da câmera do jogo (o valor mais perto dela). Fora das
+  // beiras o plano lê o lado de dentro em espelho, inteiro (sem faixas). Os
+  // planos de trás não passam das beiras do primeiro plano ligado aqui (BG1
+  // no X1): a imagem acaba numa linha só, mesmo com a rolagem em paralaxe.
+  bool haveFront = false;
+  int frontLeft = 0, frontRight = 0;
+  for(int layer = 0; layer < 4; layer++) {
+    if(!wideEdgeOn[layer]) continue;
+    int hs = ppu->bgLayer[layer].hScroll & 0x3ff, hint = wideEdgeCam[layer];
+    int cam = (hint & ~0x3ff) | hs;
+    if(cam - hint > 512) cam -= 1024;
+    else if(hint - cam > 512) cam += 1024;
+    int left = wideEdgeStart[layer] - cam;
+    int right = wideEdgeEnd[layer] < 0 ? 256 + PPU_WIDE_MAX_EXTRA : wideEdgeEnd[layer] - cam;
+    if(!haveFront) {
+      haveFront = true;
+      frontLeft = left;
+      frontRight = right;
+    } else {
+      if(left < frontLeft) left = frontLeft;
+      if(right > frontRight) right = frontRight;
+    }
+    if(left > -e && left <= 0) {
+      wideFillLeft[layer] = left;
+      wideFillLeftPeriod[layer] = WIDE_EDGE_PERIOD;
+    }
+    if(right >= 256 && right < 256 + e) {
+      wideFillRight[layer] = right;
+      wideFillRightPeriod[layer] = WIDE_EDGE_PERIOD;
+    }
+  }
+  if(!wideFillOn) return;
   int actMode = ppu->mode == 1 && ppu->bg3priority ? 8 : ppu->mode;
   for(int i = 0; i < layerCountPerMode[actMode]; i++) {
     int layer = layersPerMode[actMode][i];
@@ -545,12 +598,14 @@ static void ppu_wideFindFill(Ppu* ppu) {
 static int ppu_wideFillX(int layer, int x) {
   int right = wideFillRight[layer], left = wideFillLeft[layer];
   if(x >= right) {
-    int m = (x - right) % (2 * WIDE_FILL_PERIOD);
-    return m < WIDE_FILL_PERIOD ? right - 1 - m : right - 2 * WIDE_FILL_PERIOD + m;
+    int p = wideFillRightPeriod[layer];
+    int m = (x - right) % (2 * p);
+    return m < p ? right - 1 - m : right - 2 * p + m;
   }
   if(x < left) {
-    int m = (left - 1 - x) % (2 * WIDE_FILL_PERIOD);
-    return m < WIDE_FILL_PERIOD ? left + m : left + 2 * WIDE_FILL_PERIOD - 1 - m;
+    int p = wideFillLeftPeriod[layer];
+    int m = (left - 1 - x) % (2 * p);
+    return m < p ? left + m : left + 2 * p - 1 - m;
   }
   return x;
 }
