@@ -106,6 +106,60 @@ arena e o pilar sobe atrás dele com a câmera em 2945, como no 4:3.
 Comparação com o executável anterior (scratch/fill_reg/ab.sh, 187 capturas):
 nenhuma diferença.
 
+### Eventos que se apagam pela posição do X ao nascer
+
+Relato do Odin (19/12/2026, Spark Mandrill, estado
+scratch/miniboss/odin_1912.sav): o subchefe da arena (o id 3 de cima, a
+máquina do teto com a gosma) sumiu sem explodir e as portas não abriram. Ele
+não tinha morrido: estava com 27 de vida, em x 1787 (a arena vai de 3072 a
+3328), voltando devagar para o X.
+
+O subchefe é desenhado no BG2. A cada quadro, $84:B3FD prende o BG2 a ele
+($1F2E = objeto; $80:D547 faz o scroll do BG2, $1E8D/$1E90, seguir o
+objeto), mas só se o BG2 estiver no modo dele ($1E89 = $0C). No ataque que
+estica a gosma ($84:AF6B), $84:B69F monta uma tabela a partir de $1E8D e
+$84:B781 tira o x do subchefe dela (x = $12 + $0C00 - tabela). Com o BG2 no
+modo de fundo ($1E89 = 2, $1E8D = $0600), o x saía ~1400 px à esquerda.
+
+Quem põe o modo $0C é o evento id 13 da fila $1D08 ($88:EBEE, nasce em
+x 3008, y 640, perto do poço): com o X entre x $0B00 e $0C20, ele escolhe o
+modo do BG2 pela altura do X (alto: fundo; no corredor da arena: $0C, em
+três passos que esperam $1F27) e se apaga de vez ($82:8398) quando o X passa
+de $0C20. Com o X à esquerda de $0B00 ele se apaga com volta ($82:8387), mas
+só renasce se a coluna ou a linha dele entrar de novo na janela de
+surgimento. Surgindo S px antes, ele nascia com o X antes de $0B00 e se
+apagava; se o X descia direto para o corredor da arena, o evento não
+renascia. No primeiro relato do poço o usuário tinha subido o poço antes (a
+linha y 640 entrou de novo e o evento renasceu), e a luta funcionou.
+
+Gancho em $80D3AB e $80D3CC (`JSR ($F59A,x)` dos dois laços da fila $1D08,
+X = id * 2, D = objeto): os ids da lista, no primeiro estado ($01 = 0), não
+rodam (desvio para a instrução seguinte) enquanto a posição de nascimento
+estiver fora da faixa em que o 4:3 os criaria (a mesma conta dos inimigos de
+cima). Lista: só o id 13. Os outros eventos que olham o x do X ao nascer
+foram lidos na tabela $80:F59A: o checkpoint (id 11) e o id 12 esperam o X
+sem se apagar; os ids 19 e 29 se apagam pela checagem de "na tela?" ($82806E),
+que já aceita a margem; os gatilhos de câmera (id 0) e os eventos de gráficos
+(ids 21 a 26) têm os próprios ganchos. $80D39B e $80D3BC estão em
+[recomp.exclude].
+
+O estado do usuário já estava com o BG2 no modo 2. Cópia consertada em
+scratch/miniboss/odin_reparado.sav (`MMX_RAM_POKE` no quadro 1001:
+$1E89 = $1E9A = $0C e $1E88 = 0, como faz $80:E008; subchefe em x $0C80,
+y $0340, estado 2, 6, 0, $22 = $0C80): o subchefe volta ao centro, a luta
+segue, ele explode e a arena abre.
+
+Conferido: o estado reparado vai até o fim da luta (estado 4 e limite da
+câmera de volta a 5376); a subida do poço (scratch/mandrill/odin.sav com o
+up.pad) faz o evento renascer no mesmo quadro (206) que antes; 187 capturas
+do scratch/fill_reg/ab.sh iguais às do executável anterior; com
+`--recomp on --fibers on --compare 5`, intro, menus e as oito fases sem
+divergências (gen refeito, 409 rotinas). Não reproduzido: o caminho do
+começo da fase até o poço (a busca de trajeto empacou nos fios elétricos do
+começo); o nascimento antecipado do evento é dedução pelo código e pelos dois
+estados do Odin (na plataforma do poço e na arena, sem o evento e com o BG2
+no modo 2).
+
 ## Gatilhos de câmera
 
 Relato do Odin (16/12/2026, fase do Chill Penguin): onde a fase desce ou sobe

@@ -63,6 +63,14 @@
  * $80D506 é um RTS do mesmo banco: volta para o laço sem rodar o objeto. */
 #define HOOK_ENEMY_UPDATE 0x80D544
 #define ENEMY_UPDATE_SKIP 0x80D506
+/* Eventos (fila $1D08, 16 x $10): os dois laços ($80D39B e $80D3BC; um ou o
+ * outro, conforme $1F18) chamam JSR ($F59A,x) com X = id * 2 e D = objeto. */
+#define HOOK_EVENT_UPDATE 0x80D3AB
+#define EVENT_UPDATE_NEXT 0x80D3AE
+#define HOOK_EVENT_UPDATE_PRIO 0x80D3CC
+#define EVENT_UPDATE_PRIO_NEXT 0x80D3CF
+#define EVENT_FIRST 0x1D08
+#define EVENT_END 0x1E08
 #define RAM_SPAWN_CAM_X 0x1E4D /* câmera que o surgimento usa ($80DC36) */
 #define RAM_SPAWN_CAM_Y 0x1E50
 #define HOOK_SPRITE_X 0x80D7AB     /* CMP #$010F */
@@ -414,6 +422,14 @@ static bool on_cam_trigger_right(SnesHookCpu *c, void *u) { (void)u; return add_
  * câmera - 32 a câmera + 288 e linhas de câmera - 32 a câmera + 272 ($80DC36). */
 static const uint8_t k_map_writer_ids[] = {3, 20, 65, 100};
 
+/* O objeto em D (posição de nascimento em +5 e +8) está na faixa em que o
+ * surgimento do 4:3 o criaria? */
+static bool in_4x3_spawn(unsigned obj) {
+  int x = ram16(obj + 5), y = ram16(obj + 8);
+  int cx = ram16(RAM_SPAWN_CAM_X), cy = ram16(RAM_SPAWN_CAM_Y);
+  return x >= ((cx - 32) & ~31) && x < ((cx + 256) & ~31) + 32 && y >= cy - 32 && y < cy + 272;
+}
+
 static bool on_enemy_update(SnesHookCpu *c, void *u) {
   (void)u;
   if (s_extra <= 0) return false;
@@ -423,11 +439,35 @@ static bool on_enemy_update(SnesHookCpu *c, void *u) {
   if (!writer || obj < ENEMY_FIRST || obj >= ENEMY_END) return false;
   const uint8_t *ram = snes_frame_wram();
   if (ram[obj + 1] != 0 || ram[obj + 2] != 0) return false;
-  int x = ram16(obj + 5), y = ram16(obj + 8);
-  int cx = ram16(RAM_SPAWN_CAM_X), cy = ram16(RAM_SPAWN_CAM_Y);
-  bool in = x >= ((cx - 32) & ~31) && x < ((cx + 256) & ~31) + 32 && y >= cy - 32 && y < cy + 272;
-  if (in) return false;
+  if (in_4x3_spawn(obj)) return false;
   snes_hook_jump(c, ENEMY_UPDATE_SKIP);
+  return true;
+}
+
+/* Eventos (fila $1D08) que se apagam ao nascer conforme a posição do X. O id
+ * 13 ($88:EBEE, fase do Spark Mandrill, nasce em x 3008, y 640) controla o
+ * BG2 perto do poço: com o X entre x $0B00 e $0C20, ele põe o BG2 no modo do
+ * subchefe ($1E89 = $0C, $80:E008) quando o X desce para o corredor da arena,
+ * e se apaga de vez quando o X passa de $0C20. Com o X à esquerda de $0B00 ele
+ * se apaga ($82:8387) e só volta se a coluna ou a linha dele entrar de novo no
+ * surgimento. Surgindo S px antes, ele nascia com o X ainda antes de $0B00 e
+ * se apagava; o BG2 ficava no modo de fundo (2), o subchefe não se prendia a
+ * ele ($84:B3FD) e o ataque em que o x sai da tabela do BG2 ($84:B781) jogava
+ * o subchefe ~1400 px para a esquerda: ele sumia sem explodir e a arena não
+ * abria (relato do Odin de 19/12/2026). Como os inimigos de cima, esses ids
+ * esperam no primeiro estado ($01 = 0) até a faixa do 4:3. Os outros eventos
+ * que olham o x do X ao nascer esperam por ele ou usam as checagens de "na
+ * tela?" já alargadas (ver docs/context/mmx1-widescreen.md). */
+static const uint8_t k_x_gate_event_ids[] = {13};
+
+static bool on_event_update(SnesHookCpu *c, void *u) {
+  if (s_extra <= 0) return false;
+  unsigned id = snes_hook_x(c) >> 1, obj = snes_hook_dp(c);
+  bool gate = false;
+  for (size_t i = 0; i < sizeof(k_x_gate_event_ids); i++) gate |= id == k_x_gate_event_ids[i];
+  if (!gate || obj < EVENT_FIRST || obj >= EVENT_END) return false;
+  if (snes_frame_wram()[obj + 1] != 0 || in_4x3_spawn(obj)) return false;
+  snes_hook_jump(c, (uint32_t)(uintptr_t)u);
   return true;
 }
 
@@ -636,6 +676,8 @@ void mmx1_wide_init(void) {
   snes_hooks_add(HOOK_CAM_TRIGGER_LEFT, on_cam_trigger_left, NULL);
   snes_hooks_add(HOOK_CAM_TRIGGER_RIGHT, on_cam_trigger_right, NULL);
   snes_hooks_add(HOOK_ENEMY_UPDATE, on_enemy_update, NULL);
+  snes_hooks_add(HOOK_EVENT_UPDATE, on_event_update, (void *)(uintptr_t)EVENT_UPDATE_NEXT);
+  snes_hooks_add(HOOK_EVENT_UPDATE_PRIO, on_event_update, (void *)(uintptr_t)EVENT_UPDATE_PRIO_NEXT);
   for (size_t i = 0; i < sizeof(k_onscreen) / sizeof(k_onscreen[0]); i++)
     snes_hooks_add(k_onscreen[i].cmp, on_onscreen, (void *)&k_onscreen[i]);
 }
