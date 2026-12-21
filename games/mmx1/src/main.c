@@ -953,6 +953,20 @@ static void ppu_info(long frame) {
             ppu->layer[i].mainScreenEnabled, ppu->layer[i].subScreenEnabled);
   }
   fprintf(stderr, "ppu: sprites $%04X/$%04X tamanho %d\n", ppu->objTileAdr1, ppu->objTileAdr2, ppu->objSize);
+  fprintf(stderr,
+          "ppu: brilho %d%s; cor: %s%s%s, fixa %d,%d,%d, clip %d, sem conta %d, em BG1-4/OBJ/fundo %d%d%d%d%d%d\n",
+          ppu->brightness, ppu->forcedBlank ? " (tela apagada)" : "", ppu->subtractColor ? "subtrai" : "soma",
+          ppu->halfColor ? " pela metade" : "", ppu->addSubscreen ? " a subtela" : " a cor fixa", ppu->fixedColorR,
+          ppu->fixedColorG, ppu->fixedColorB, ppu->clipMode, ppu->preventMathMode, ppu->mathEnabled[0],
+          ppu->mathEnabled[1], ppu->mathEnabled[2], ppu->mathEnabled[3], ppu->mathEnabled[4], ppu->mathEnabled[5]);
+  fprintf(stderr, "ppu: janelas 1 %d-%d, 2 %d-%d\n", ppu->window1left, ppu->window1right, ppu->window2left,
+          ppu->window2right);
+  for (int i = 0; i < 6; i++) {
+    const WindowLayer *wl = &ppu->windowLayer[i];
+    fprintf(stderr, "ppu: janela da camada %d: 1 %d%s, 2 %d%s, lógica %d; main %d sub %d\n", i, wl->window1enabled,
+            wl->window1inversed ? " inv" : "", wl->window2enabled, wl->window2inversed ? " inv" : "", wl->maskLogic,
+            i < 5 ? ppu->layer[i].mainScreenWindowed : 0, i < 5 ? ppu->layer[i].subScreenWindowed : 0);
+  }
   /* MMX_PPU_DUMP=arquivo: VRAM (64 KiB), CGRAM (512), OAM (512) e OAM alto (32), crus. */
   const char *path = getenv("MMX_PPU_DUMP");
   FILE *f = path ? fopen(path, "wb") : NULL;

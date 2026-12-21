@@ -135,6 +135,7 @@ Variáveis de depuração do mmx1:
 - `MMX_SPRITE_LOG=1`: escreve os quadros em que alguma linha passou de 32 sprites ou 34 tiles (as flags de $213E), onde o limite da PPU apaga sprites.
 - `MMX_MOTION_OFF=1`: o quadro do meio do 120 fps volta a casar os sprites só pelo desenho, sem o movimento dado pelo jogo (docs/context/mmx1-120fps.md).
 - `MMX_GLOW_OBJS="1428-1628,1928-1D08:02"`: com o brilho dos tiros ligado, faz brilhar só os objetos dessas faixas de endereço (com `:tipo`, só os de +$0A igual), para descobrir o que é cada fila. `MMX_GLOW_LOG=1` escreve no stderr cada objeto desenhado por $80D6A7 (endereço, tipo e +$0B); junto com `MMX_PC_TRACE=80D6A7` dá o quadro.
+- `MMX_REVEAL_LOG=1`: com a luz no cenário ligada, escreve no stderr cada imagem em que o escuro por subtração de cor é revelado pela luz (fase, cor fixa, camadas: fundo e BG1 a BG4). Só com janela (a luz roda na apresentação). `MMX_PPU_INFO` também mostra a matemática de cor e as janelas da PPU.
 - `MMX_OBJ_TRACE=arquivo`: registra o nascimento e o fim dos objetos (posição em relação à câmera e id) e as mudanças de vida do X (`vidaX`) e dos inimigos (`vidaI`).
 
 Senhas: `python -I games/mmx1/scripts/password_pad.py 844121764423` gera o trajeto que digita a senha (as instruções estão no começo do script). 8441 2176 4423 leva à seleção de fases com os oito chefes vencidos.

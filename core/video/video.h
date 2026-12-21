@@ -138,6 +138,23 @@ typedef struct VideoShadow {
   float floor_y; /* pés do personagem principal, em pixels da imagem */
   float dark;    /* quanto a luz bloqueada escurece o pixel */
 } VideoShadow;
+/* Escuro revelado pela luz (opcional; chamar antes de video_upload_light,
+ * vale para a imagem enviada a seguir): o jogo escureceu o cenário
+ * subtraindo uma cor fixa (sub) das camadas marcadas em layer (fundo e BG1 a
+ * BG4, pelos códigos do mapa das camadas). Onde chega luz, a subtração é
+ * desfeita na proporção dela (luz x gain, até 1): a cor original do pixel
+ * (palette[colors[p]], RGBA já com o brilho da tela) aparece sob a luz. colors:
+ * índice da CGRAM de cada pixel, do mesmo tamanho do mapa das camadas. NULL
+ * desliga. */
+typedef struct VideoReveal {
+  const uint8_t *colors;
+  int pitch;
+  uint8_t palette[256 * 4];
+  float sub[3]; /* 0 a 1 */
+  bool layer[5];
+  float gain;
+} VideoReveal;
+void video_upload_reveal(const VideoReveal *reveal);
 void video_upload_light(const uint8_t *layers, int w, int h, int pitch, const float weight[256],
                         const VideoLight *lights, int n, const uint8_t *emit, float strength,
                         const VideoDepth *depth, const VideoShadow *shadow);

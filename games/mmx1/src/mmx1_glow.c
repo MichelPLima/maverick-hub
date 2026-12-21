@@ -1047,6 +1047,47 @@ static void shadow_sources(VideoShadow *sh, const Frame *ents, const Frame *f, c
   }
 }
 
+/* Escuro revelado pela luz (com a luz no cenário): na parte apagada da fase
+ * do Spark Mandrill o jogo escurece o cenário subtraindo uma cor fixa (30 de
+ * 31 apagado, 15 na luz que pisca; $2131 subtrai, BG1 a BG4 e fundo, sprites
+ * não) e a paleta não muda. Onde chega a luz dos tiros, da carga e das
+ * explosões, a subtração é desfeita na proporção dela e o cenário aparece
+ * com as cores de verdade. Vale para qualquer escurecimento por subtração de
+ * cor fixa, jogando (relato do usuário, 21/12/2026). */
+#define REVEAL_GAIN 2.5f
+/* Só escuro de verdade: a introdução subtrai 1 a 3 de 31 no cenário da
+ * estrada (um leve escurecimento), que fica como está. */
+#define REVEAL_MIN 8
+
+static bool reveal_setup(VideoReveal *r, const uint8_t *colors, int w) {
+  SnesColorMath m;
+  const uint16_t *cgram = snes_frame_cgram();
+  if (!colors || !cgram || !snes_frame_color_math(&m)) return false;
+  if (!m.subtract || m.half || !m.fixed_only || !m.always || !m.brightness) return false;
+  if (m.fixed[0] < REVEAL_MIN && m.fixed[1] < REVEAL_MIN && m.fixed[2] < REVEAL_MIN) return false;
+  float k = (float)m.brightness / 15.0f;
+  for (int i = 0; i < 256; i++) {
+    uint16_t v = cgram[i];
+    for (int c = 0; c < 3; c++) {
+      int x = (v >> (5 * c)) & 31;
+      r->palette[i * 4 + c] = (uint8_t)((float)((x << 3) | (x >> 2)) * k + 0.5f);
+    }
+    r->palette[i * 4 + 3] = 255;
+  }
+  for (int c = 0; c < 3; c++) r->sub[c] = (float)m.fixed[c] / 31.0f * k;
+  r->layer[0] = m.layer[5];
+  for (int i = 0; i < 4; i++) r->layer[1 + i] = m.layer[i];
+  r->colors = colors;
+  r->pitch = w;
+  r->gain = REVEAL_GAIN;
+  static int log = -1;
+  if (log < 0) log = getenv("MMX_REVEAL_LOG") != NULL;
+  if (log)
+    fprintf(stderr, "reveal: fase %d, cor fixa %d,%d,%d, camadas %d%d%d%d%d\n", snes_frame_wram()[0x1F7A], m.fixed[0],
+            m.fixed[1], m.fixed[2], r->layer[0], r->layer[1], r->layer[2], r->layer[3], r->layer[4]);
+  return true;
+}
+
 static void present_light(Mmx1GlowImage which, const Frame *cur, const Frame *f, int w, int h, const uint8_t *emit) {
   const uint8_t *layers = which == MMX1_GLOW_MIDDLE ? snes_frame_interp_layers() : f->layers;
   /* A imagem do meio usa as entradas do OAM do último quadro. */
@@ -1109,6 +1150,10 @@ static void present_light(Mmx1GlowImage which, const Frame *cur, const Frame *f,
   }
   static VideoShadow sh;
   if (shadow) shadow_sources(&sh, ents, f, layers, w, h, lights, cats, n, scale);
+  static VideoReveal rv;
+  const uint8_t *colors = which == MMX1_GLOW_MIDDLE ? snes_frame_interp_colors() : f->colors;
+  bool reveal = s_light && n > 0 && playing(snes_frame_wram()) && reveal_setup(&rv, colors, w);
+  video_upload_reveal(reveal ? &rv : NULL);
   video_upload_light(layers, w, h, w, weight, lights, n, s_light ? emit : NULL, 1.0f, f->depth ? &depth : NULL,
                      shadow ? &sh : NULL);
 }

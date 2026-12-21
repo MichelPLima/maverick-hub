@@ -372,6 +372,35 @@ quase não chega atrás do X, e a sombra fica fraca (antes era uma silhueta
 escura). ctest 5/5. Não visto no Odin. Fica para depois: luz e sombra
 respeitarem as paredes (precisa do mapa de colisão do jogo).
 
+## Escuro revelado pela luz
+
+Pedido do usuário em 21/12/2026: a parte apagada da fase do Spark Mandrill
+deveria respeitar a luz dos tiros e da aura. Estado do Odin em
+scratch/dark/odin_dark.sav.
+
+Como o jogo apaga: subtração de cor ($2131 subtrai, subtela vazia, logo a cor
+fixa) no BG1 a BG4 e no fundo, não nos sprites (o X e a HUD ficam normais). A
+cor fixa vai de 30,30,30 (apagado) a 15,15,15 (a luz que pisca) e volta; a
+paleta não muda. `MMX_PPU_INFO` mostra a matemática de cor e as janelas.
+
+O que fazemos (com a luz no cenário ligada, jogando, `reveal_setup` em
+mmx1_glow.c e `VideoReveal` em core/video): o backend guarda a matemática de
+cor do fim do quadro (`snes_frame_color_math`) e expõe a CGRAM
+(`snes_frame_cgram`). Quando o jogo subtrai uma cor fixa de pelo menos 8 (de
+31; a introdução subtrai 1 a 3 no cenário da estrada e fica como está), sem
+metade e sem janela de cor, o shader da luz pega a cor original de cada pixel
+das camadas com a conta (o índice da CGRAM, `snes_frame_colors`) e desfaz a
+subtração na proporção da luz que chega ali (luz x 2,5, até 1). Sob a luz dos
+tiros, das faíscas da carga e das explosões o cenário aparece com as cores
+verdadeiras; a sombra do X corta essa luz como as outras. O escurecimento que
+o jogo faz em si não muda.
+
+Conferido no desktop (janela, sem áudio; scratch/dark/shoot.pad: tiros em 3
+e 20, carga de 200 a 330): o tiro acende o tanque e o pilar em volta; a carga
+acende em volta do X; o tiro carregado, a parede e o pilar. As oito fases
+(trajetos de teste) e a introdução sem a revelação (`MMX_REVEAL_LOG=1`). Não
+visto no Odin.
+
 ## Conferido (17/12/2026, desktop)
 
 - Brilho visto em janela no buster, faíscas da carga, buster carregado, Homing

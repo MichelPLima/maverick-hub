@@ -255,6 +255,37 @@ static void run_frame(Snes *snes) {
     if (s_hooks[i].after) s_hooks[i].after(s_hooks[i].user);
 }
 
+static SnesColorMath s_math;
+static bool s_math_valid;
+
+static void capture_color_math(const Ppu *ppu) {
+  SnesColorMath *m = &s_math;
+  m->subtract = ppu->subtractColor;
+  m->half = ppu->halfColor;
+  bool sub_empty = true;
+  for (int i = 0; i < 5; i++)
+    if (ppu->layer[i].subScreenEnabled) sub_empty = false;
+  m->fixed_only = !ppu->addSubscreen || sub_empty;
+  m->always = ppu->clipMode == 0 && ppu->preventMathMode == 0;
+  m->fixed[0] = ppu->fixedColorR;
+  m->fixed[1] = ppu->fixedColorG;
+  m->fixed[2] = ppu->fixedColorB;
+  for (int i = 0; i < 6; i++) m->layer[i] = ppu->mathEnabled[i];
+  m->brightness = ppu->forcedBlank ? 0 : ppu->brightness;
+  s_math_valid = true;
+}
+
+bool snes_frame_color_math(SnesColorMath *m) {
+  if (!s_math_valid || !m) return false;
+  *m = s_math;
+  return true;
+}
+
+const uint16_t *snes_frame_cgram(void) {
+  Snes *snes = snesrecomp_get_snes();
+  return snes ? snes->ppu->cgram : NULL;
+}
+
 void snes_frame_run(void) {
   Snes *snes = snesrecomp_get_snes();
   if (!snes) return;
@@ -263,6 +294,7 @@ void snes_frame_run(void) {
   /* O laço para no começo do vblank, antes do NMI: é o brilho das últimas
    * linhas desenhadas. */
   s_brightness = snes->ppu->forcedBlank ? 0 : snes->ppu->brightness;
+  capture_color_math(snes->ppu);
   extract_image(snes);
   extract_audio(snes);
 }

@@ -282,6 +282,10 @@ static const char *k_fs_light =
     "uniform vec4 u_depth;\n"
     "uniform vec4 u_shadow[4];\n"
     "uniform vec4 u_sparam;\n"
+    "uniform sampler2D u_colors;\n"
+    "uniform sampler2D u_pal;\n"
+    "uniform vec4 u_reveal;\n"
+    "uniform int u_rmask;\n"
     "vec4 lut_at(ivec2 q) {\n"
     "  int code = int(texelFetch(u_tex2, q, 0).r * 255.0 + 0.5);\n"
     "  return texelFetch(u_mask, ivec2(code, 0), 0);\n"
@@ -350,6 +354,16 @@ static const char *k_fs_light =
     "  c *= 1.0 - min(occ * u_sparam.w, 0.7);\n"
     "  l += texture(u_emit, q / u_size).rgb * u_sigma;\n"
     "  l *= w;\n"
+    "  if (u_reveal.w > 0.0) {\n"
+    "    int code = int(texelFetch(u_tex2, p, 0).r * 255.0 + 0.5);\n"
+    "    int ly = code & 63;\n"
+    "    float r = clamp(dot(l, vec3(0.333)) * u_reveal.w, 0.0, 1.0);\n"
+    "    if (code < 128 && ly <= 4 && ((u_rmask >> ly) & 1) != 0 && r > 0.0) {\n"
+    "      int idx = int(texelFetch(u_colors, p, 0).r * 255.0 + 0.5);\n"
+    "      vec3 o = texelFetch(u_pal, ivec2(idx, 0), 0).rgb;\n"
+    "      c += max(o - u_reveal.rgb * (1.0 - r), 0.0) - max(o - u_reveal.rgb, 0.0);\n"
+    "    }\n"
+    "  }\n"
     "  vec3 add = (c * u_gain.z + u_gain.w) * l;\n"
     "  o_color = vec4(c + add * (1.0 - c * 0.6), 1.0);\n"
     "}\n";
@@ -360,6 +374,7 @@ typedef struct Program {
   GLint tex2, size, dir, sigma, gain; /* brilho */
   GLint grade;
   GLint lpos, lcol, emit, depth; /* luz */
+  GLint colors, pal, reveal, rmask; /* escuro revelado */
   GLint shadow, sparam;            /* sombra */
 } Program;
 
@@ -411,6 +426,15 @@ static struct {
   /* luz no cenário */
   Program light;
   GLuint light_layers_tex, light_lut_tex;
+  GLuint reveal_colors_tex, reveal_pal_tex; /* escuro revelado */
+  int reveal_w, reveal_h;
+  bool reveal_pending; /* video_upload_reveal pediu para a próxima imagem */
+  bool reveal_on;      /* vale para a imagem enviada */
+  const uint8_t *reveal_colors;
+  int reveal_pitch;
+  uint8_t reveal_palette[256 * 4];
+  float reveal[4];
+  int reveal_mask;
   int light_w, light_h;
   bool light_valid; /* mapa e luzes da imagem enviada por último */
   float light_pos[VIDEO_MAX_LIGHTS * 4], light_col[VIDEO_MAX_LIGHTS * 4];
@@ -491,6 +515,10 @@ static bool link_program(Program *p, const char *const *fs_parts, int n) {
   p->lcol = glGetUniformLocation(p->id, "u_lcol");
   p->emit = glGetUniformLocation(p->id, "u_emit");
   p->depth = glGetUniformLocation(p->id, "u_depth");
+  p->colors = glGetUniformLocation(p->id, "u_colors");
+  p->pal = glGetUniformLocation(p->id, "u_pal");
+  p->reveal = glGetUniformLocation(p->id, "u_reveal");
+  p->rmask = glGetUniformLocation(p->id, "u_rmask");
   p->shadow = glGetUniformLocation(p->id, "u_shadow");
   p->sparam = glGetUniformLocation(p->id, "u_sparam");
   return true;
@@ -610,6 +638,8 @@ void video_shutdown(void) {
   if (V.light_emit_tex) glDeleteTextures(1, &V.light_emit_tex);
   if (V.light_layers_tex) glDeleteTextures(1, &V.light_layers_tex);
   if (V.light_lut_tex) glDeleteTextures(1, &V.light_lut_tex);
+  if (V.reveal_colors_tex) glDeleteTextures(1, &V.reveal_colors_tex);
+  if (V.reveal_pal_tex) glDeleteTextures(1, &V.reveal_pal_tex);
   Target *tg[5] = {&V.glow_e, &V.glow_t, &V.glow_b1, &V.glow_h, &V.glow_b2};
   for (int i = 0; i < 5; i++) target_free(tg[i]);
   if (V.glow_mask_tex) glDeleteTextures(1, &V.glow_mask_tex);
@@ -695,6 +725,43 @@ void video_upload_glow_color(const uint32_t *rgba, int w, int h, int pitch) {
   V.glow_color_valid = true;
 }
 
+void video_upload_reveal(const VideoReveal *r) {
+  V.reveal_pending = r && r->colors && r->gain > 0;
+  if (!V.reveal_pending) return;
+  V.reveal_colors = r->colors;
+  V.reveal_pitch = r->pitch;
+  memcpy(V.reveal_palette, r->palette, sizeof(V.reveal_palette));
+  V.reveal[0] = r->sub[0];
+  V.reveal[1] = r->sub[1];
+  V.reveal[2] = r->sub[2];
+  V.reveal[3] = r->gain;
+  V.reveal_mask = 0;
+  for (int i = 0; i < 5; i++)
+    if (r->layer[i]) V.reveal_mask |= 1 << i;
+}
+
+/* Manda para a GPU o pedido de video_upload_reveal, com o tamanho da imagem. */
+static void upload_reveal(int w, int h) {
+  V.reveal_on = false;
+  if (!V.reveal_pending) return;
+  V.reveal_pending = false;
+  if (w != V.reveal_w || h != V.reveal_h || !V.reveal_colors_tex) {
+    if (V.reveal_colors_tex) glDeleteTextures(1, &V.reveal_colors_tex);
+    V.reveal_colors_tex = make_texture(w, h, GL_R8, GL_RED, NULL, GL_NEAREST);
+    V.reveal_w = w;
+    V.reveal_h = h;
+  }
+  if (!V.reveal_pal_tex) V.reveal_pal_tex = make_texture(256, 1, GL_RGBA8, GL_RGBA, NULL, GL_NEAREST);
+  glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+  glBindTexture(GL_TEXTURE_2D, V.reveal_colors_tex);
+  glPixelStorei(GL_UNPACK_ROW_LENGTH, V.reveal_pitch);
+  glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, w, h, GL_RED, GL_UNSIGNED_BYTE, V.reveal_colors);
+  glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
+  glBindTexture(GL_TEXTURE_2D, V.reveal_pal_tex);
+  glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 256, 1, GL_RGBA, GL_UNSIGNED_BYTE, V.reveal_palette);
+  V.reveal_on = true;
+}
+
 void video_upload_light(const uint8_t *layers, int w, int h, int pitch, const float weight[256],
                         const VideoLight *lights, int n, const uint8_t *emit, float strength,
                         const VideoDepth *depth, const VideoShadow *shadow) {
@@ -702,9 +769,13 @@ void video_upload_light(const uint8_t *layers, int w, int h, int pitch, const fl
   V.light_emit_valid = false;
   if (n < 0) n = 0;
   if (shadow && shadow->n <= 0) shadow = NULL;
+  V.reveal_on = false;
   if (!layers || !weight || w <= 0 || h <= 0 || !V.light.id || strength <= 0 ||
-      (n == 0 && !emit && !depth && !shadow))
+      (n == 0 && !emit && !depth && !shadow)) {
+    V.reveal_pending = false;
     return;
+  }
+  upload_reveal(w, h);
   if (w != V.light_w || h != V.light_h || !V.light_layers_tex) {
     if (V.light_layers_tex) glDeleteTextures(1, &V.light_layers_tex);
     if (V.light_emit_tex) glDeleteTextures(1, &V.light_emit_tex);
@@ -1148,6 +1219,14 @@ static GLuint draw_light(void) {
   glUniform4fv(p->depth, 1, V.light_depth);
   glUniform4fv(p->sparam, 1, V.light_sparam);
   if (V.light_sparam[2] > 0) glUniform4fv(p->shadow, (int)V.light_sparam[2], V.light_shadow);
+  glUniform1i(p->colors, 4);
+  glUniform1i(p->pal, 5);
+  glUniform4f(p->reveal, V.reveal[0], V.reveal[1], V.reveal[2], V.reveal_on ? V.reveal[3] : 0.0f);
+  glUniform1i(p->rmask, V.reveal_mask);
+  glActiveTexture(GL_TEXTURE0 + 5);
+  glBindTexture(GL_TEXTURE_2D, V.reveal_on ? V.reveal_pal_tex : V.white_tex);
+  glActiveTexture(GL_TEXTURE0 + 4);
+  glBindTexture(GL_TEXTURE_2D, V.reveal_on ? V.reveal_colors_tex : V.white_tex);
   glActiveTexture(GL_TEXTURE0 + 3);
   glBindTexture(GL_TEXTURE_2D, emit ? V.light_q2.tex : V.white_tex);
   glActiveTexture(GL_TEXTURE0 + 2);

@@ -113,6 +113,20 @@ const uint8_t *snes_frame_interp_layers(void);
 const uint8_t *snes_frame_colors(void);
 const uint8_t *snes_frame_interp_colors(void);
 
+/* Matemática de cor da PPU no fim do último quadro (como ela estava ao
+ * desenhar as últimas linhas). fixed_only: a conta é com a cor fixa (subtela
+ * vazia ou $2130 sem a subtela). always: a janela de cor não limita a conta
+ * nem apaga a tela principal. layer: BG1 a BG4, sprites e fundo. */
+typedef struct SnesColorMath {
+  bool subtract, half, fixed_only, always;
+  uint8_t fixed[3]; /* 0 a 31 */
+  bool layer[6];
+  uint8_t brightness; /* 0 a 15 (0 com a tela apagada) */
+} SnesColorMath;
+bool snes_frame_color_math(SnesColorMath *m);
+/* CGRAM da PPU: 256 cores BGR555. */
+const uint16_t *snes_frame_cgram(void);
+
 /* Tabela alta do OAM da PPU: 32 bytes, 2 bits por entrada (bit 8 do x e
  * tamanho). */
 uint8_t *snes_frame_high_oam(void);
