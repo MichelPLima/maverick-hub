@@ -183,8 +183,32 @@ static void note_game_load(int layer) {
   if (layer == 1 && r[RAM_BG2_MODE] == BG2_MODE_STAGE && playing(r)) s_stage_streams = true;
 }
 
+/* Modo 6 ($80:DFDA, posto por $80:E018): redesenho do BG2. A câmera do BG2
+ * salta para $1E8D, $1E90 + 256 e desce 16 px por quadro até $1E90, e o
+ * carregador de linhas pinta uma tela de 256 px; no fim volta ao modo de
+ * $1E8B. O evento do subchefe do Spark Mandrill (id 13, $88:EBEE) pinta
+ * assim a gosma em duas metades, em x 0 e x $100, e depois põe o modo 12.
+ * As cargas a mais da segunda metade (a margem direita, de $200 a $250, pela
+ * recarga do salto da câmera, e a linha extra da direita) davam a volta no
+ * tilemap de 512 px e apagavam as colunas 4 a 9, a metade esquerda da gosma
+ * (relato do Odin, 21/12/2026). No redesenho o widescreen não carrega nada
+ * no BG2, como no mapa fixo; se depois o modo for de rolagem, a margem é
+ * recarregada (s_was_static).
+ *
+ * No último passo, $80:DFFE já devolve o modo de $1E8B (o 2) antes de
+ * carregar a última linha, e o evento só põe o modo 12 depois da carga, no
+ * mesmo quadro. Nesse quadro a camada parecia sair do mapa fixo e a margem
+ * era recarregada com a câmera em $100: era isso que apagava as colunas.
+ * Por isso o quadro seguinte ao último visto no modo 6 também conta como
+ * redesenho (s_bg2_mode_last, atualizado em hud_before_render). */
+#define BG2_MODE_REDRAW 6
+static uint8_t s_bg2_mode_last; /* $1E89 no fim do quadro anterior */
+
 static bool layer_static(int layer) {
-  return layer == 1 && snes_frame_wram()[RAM_BG2_MODE] == BG2_MODE_STAGE && !s_stage_streams;
+  if (layer != 1) return false;
+  uint8_t mode = snes_frame_wram()[RAM_BG2_MODE];
+  if (mode == BG2_MODE_REDRAW || s_bg2_mode_last == BG2_MODE_REDRAW) return true;
+  return mode == BG2_MODE_STAGE && !s_stage_streams;
 }
 
 static uint32_t frame_now(void) {
@@ -635,6 +659,7 @@ void mmx1_wide_after_load(void) {
   s_gfx_load_ready = false;
   s_slot_valid = false;
   s_draw_hidden = false;
+  s_bg2_mode_last = 0;
   memset(s_slot_id, 0, sizeof(s_slot_id));
   memset(s_born, 0, sizeof(s_born));
   memset(s_no_gfx, 0, sizeof(s_no_gfx));
@@ -832,6 +857,7 @@ static void hud_before_render(void *user) {
   const uint8_t *ram = snes_frame_wram();
   scan_enemy_slots(ram);
   if (ram[RAM_BG2_MODE] != BG2_MODE_STAGE || !playing(ram)) s_stage_streams = false;
+  s_bg2_mode_last = ram[RAM_BG2_MODE];
   /* Fora da sala do chefe, o preenchimento liga só do lado em que a margem
    * passa do limite da câmera (lá a tarja cobriria): se o BG1 fica vazio
    * desde o limite (o mapa acabou ali, nessa altura), a parede continua em

@@ -143,11 +143,18 @@ que já aceita a margem; os gatilhos de câmera (id 0) e os eventos de gráficos
 (ids 21 a 26) têm os próprios ganchos. $80D39B e $80D3BC estão em
 [recomp.exclude].
 
-O estado do usuário já estava com o BG2 no modo 2. Cópia consertada em
-scratch/miniboss/odin_reparado.sav (`MMX_RAM_POKE` no quadro 1001:
-$1E89 = $1E9A = $0C e $1E88 = 0, como faz $80:E008; subchefe em x $0C80,
-y $0340, estado 2, 6, 0, $22 = $0C80): o subchefe volta ao centro, a luta
-segue, ele explode e a arena abre.
+O estado do usuário já estava com o BG2 no modo 2. A primeira cópia
+consertada (scratch/miniboss/odin_reparado.sav, 19/12) só punha o modo $0C
+e o subchefe de volta ao centro: a luta ia até o fim, mas sem a gosma
+(relato do Odin, 21/12/2026), porque o evento também pinta a gosma no BG2
+antes do modo $0C (ver "Redesenho do BG2 (modo 6)"). A cópia de 21/12
+(scratch/miniboss/odin_reparado2.sav, salva no quadro 1036) refaz os três
+passos do evento com `MMX_RAM_POKE` (scratch/bubble/poke.py 1001 1018 1035):
+no 1001, $1E8D = 0, $1E90 = $0400, bit 1 de $C0 apagado, $1E8B = 2,
+$1E89 = 6, $1E8A = 0, $1F27 = 6 e o subchefe em x $0C80, y $0340, estado
+2, 6, 0, $22 = $0C80; no 1018, $1E8D = $0100 e o modo 6 de novo; no 1035,
+bit 1 de $C0 de volta, $1E89 = $1E9A = $0C e $1E88 = 0. O mapa do BG2 fica
+igual ao do fluxo natural; a gosma aparece, ele explode e a arena abre.
 
 Conferido: o estado reparado vai até o fim da luta (estado 4 e limite da
 câmera de volta a 5376); a subida do poço (scratch/mandrill/odin.sav com o
@@ -159,6 +166,47 @@ começo da fase até o poço (a busca de trajeto empacou nos fios elétricos do
 começo); o nascimento antecipado do evento é dedução pelo código e pelos dois
 estados do Odin (na plataforma do poço e na arena, sem o evento e com o BG2
 no modo 2).
+
+## Redesenho do BG2 (modo 6)
+
+Relato do Odin (21/12/2026, Spark Mandrill): o subchefe lutava sem a bolha
+de gosma em volta. No estado do relato era o reparo incompleto (seção
+anterior), mas o widescreen também estragava a gosma no fluxo natural:
+metade dela sumia.
+
+O modo 6 do BG2 ($80:DFDA, posto por $80:E018, que guarda o modo anterior
+em $1E8B e põe $1F27 = 6) pinta uma tela de 256 px no tilemap: a câmera do
+BG2 salta para $1E8D, $1E90 + 256 e desce 16 px por quadro até $1E90, e o
+carregador de linhas de sempre pinta cada linha nova. No último passo
+($80:DFFE) o modo volta ao de $1E8B e $1F27 vai a 0, antes de carregar a
+última linha. O evento do subchefe (id 13, $88:EC43, EC61 e EC79) pinta a
+gosma assim em duas metades, em x 0 e x $100 (y $0400), com o BG2 fora da
+tela principal, e no quadro em que a segunda acaba põe o modo $0C (depois
+da carga). A gosma fica nas colunas 4 a 15 do tilemap.
+
+No quadro em que a segunda metade acaba, a camada parecia sair do mapa
+fixo (modo 2 por um instante) e a margem do BG2 era recarregada com a
+câmera em $100: a margem direita, de $200 a $250, dá a volta no tilemap de
+512 px e caía nas colunas 0 a 9, apagando a metade esquerda da gosma. As
+linhas extras da segunda metade ($150 a $270) também davam a volta.
+
+Agora o modo 6 conta como mapa fixo para as cargas a mais
+(`layer_static`): no redesenho e no quadro seguinte ao último visto no
+modo 6 (`s_bg2_mode_last`, guardado em hud_before_render) o widescreen não
+carrega nada no BG2. Se depois o modo for de rolagem, a margem é recarregada
+como na saída do mapa fixo (`s_was_static`). Sem gancho de PC: vale também
+com o recomp sem excluir nada.
+
+Conferido: no fluxo natural (scratch/mandrill/odin.sav com
+scratch/bubble/nat.pad, o evento renasce no 206 e redesenha do 249 ao 283)
+o mapa do BG2 no widescreen fica igual ao do 4:3, também com
+`--recomp on --fibers on`; a luta do estado reparado vai até a explosão e a
+arena aberta. Na bateria de 187 capturas (scratch/fill_reg/ab.sh) mudaram
+duas, do corredor do Sting Chameleon (chameleon_corridor_6000, 500 e 900):
+lá o jogo também redesenha o BG2 no modo 6 antes do modo $0C (quadro 328), e
+as folhas atrás da silhueta do camaleão agora batem com o 4:3 (antes não
+batiam). Com `--recomp on --fibers on --compare 5`, intro, menus e as oito
+fases sem divergências; ctest 5/5.
 
 ## Gatilhos de câmera
 
