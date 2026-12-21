@@ -260,11 +260,14 @@ static const char *k_fs_glow_spot =
  * de cada código; u_depth: cor da névoa e 1 ligado. O desfoque é um binomial
  * 3x3 que só soma vizinhos do fundo; depois tira 35% da saturação e leva 22%
  * para a névoa.
- * Sombra (VideoShadow): B de u_mask é quem projeta, A quem recebe. Para cada
- * sombra (u_shadow: dx, dy, força), a cobertura é a média 3x3 de quem projeta
- * em p - (dx, dy); vale a maior. O pixel escurece por cobertura x força x
- * quem recebe, e a luz das lâmpadas cai na mesma proporção. u_sbox: área em
- * que pode haver sombra; u_sn: quantas. */
+ * Sombra (VideoShadow): B de u_mask são os bits VIDEO_CAST_* de quem
+ * projeta, A quem recebe. u_shadow[s]: posição e raio da fonte; u_sparam:
+ * depth, pés do principal, quantas fontes, dark. Para cada fonte, cinco
+ * amostras pelo disco dela: o ponto em que o raio do pixel até a amostra
+ * cruza o plano dos personagens (p + (L - p) x depth) está num pixel que
+ * projeta? A visibilidade multiplica as luzes daquela fonte (u_lcol[i].w =
+ * fonte + 1), e a luz bloqueada que chegaria ao pixel escurece o desenho
+ * (x dark, até 70%). */
 static const char *k_fs_light =
     "out vec4 o_color;\n"
     "uniform sampler2D u_tex;\n"
@@ -277,9 +280,8 @@ static const char *k_fs_light =
     "uniform vec2 u_size;\n"
     "uniform float u_sigma;\n"
     "uniform vec4 u_depth;\n"
-    "uniform vec4 u_shadow[3];\n"
-    "uniform vec4 u_sbox;\n"
-    "uniform float u_sn;\n"
+    "uniform vec4 u_shadow[4];\n"
+    "uniform vec4 u_sparam;\n"
     "vec4 lut_at(ivec2 q) {\n"
     "  int code = int(texelFetch(u_tex2, q, 0).r * 255.0 + 0.5);\n"
     "  return texelFetch(u_mask, ivec2(code, 0), 0);\n"
@@ -308,32 +310,44 @@ static const char *k_fs_light =
     "    vec3 d = mix(mix(b, vec3(l), 0.35), u_depth.rgb, 0.22);\n"
     "    c = mix(c, d, dw);\n"
     "  }\n"
-    "  float sh = 0.0;\n"
-    "  vec2 fp = vec2(p);\n"
-    "  if (u_sn > 0.0 && lut.a > 0.0 && fp.x >= u_sbox.x && fp.y >= u_sbox.y && fp.x <= u_sbox.z && fp.y <= u_sbox.w) {\n"
+    "  vec2 q = vec2(p) + 0.5;\n"
+    "  vec4 vis = vec4(1.0);\n"
+    "  int sn = int(u_sparam.z + 0.5);\n"
+    "  if (sn > 0 && lut.a > 0.0) {\n"
     "    ivec2 mx = ivec2(u_size) - 1;\n"
-    "    for (int i = 0; i < 3; i++) {\n"
-    "      if (float(i) >= u_sn) break;\n"
-    "      ivec2 o = p - ivec2(floor(u_shadow[i].xy + 0.5));\n"
+    "    vec2 off[5] = vec2[5](vec2(0.0), vec2(1.0, 0.0), vec2(-1.0, 0.0), vec2(0.0, 1.0), vec2(0.0, -1.0));\n"
+    "    for (int s = 0; s < 4; s++) {\n"
+    "      if (s >= sn) break;\n"
+    "      vec4 src = u_shadow[s];\n"
+    "      bool main_ok = q.y <= u_sparam.y;\n"
+    "      int skip = 4 << s;\n"
     "      float cov = 0.0;\n"
-    "      for (int j = -1; j <= 1; j++)\n"
-    "        for (int k = -1; k <= 1; k++)\n"
-    "          cov += lut_at(clamp(o + ivec2(k, j), ivec2(0), mx)).b;\n"
-    "      sh = max(sh, cov / 9.0 * u_shadow[i].z);\n"
+    "      for (int k = 0; k < 5; k++) {\n"
+    "        vec2 lk = src.xy + off[k] * src.z;\n"
+    "        vec2 o = q + (lk - q) * u_sparam.x;\n"
+    "        if (distance(o, src.xy) < src.z) continue;\n"
+    "        int b = int(lut_at(clamp(ivec2(floor(o)), ivec2(0), mx)).b * 255.0 + 0.5);\n"
+    "        if ((b & skip) != 0) continue;\n"
+    "        if ((b & 2) != 0) cov += main_ok ? 1.0 : 0.0;\n"
+    "        else if ((b & 1) != 0) cov += 1.0;\n"
+    "      }\n"
+    "      vis[s] = 1.0 - cov * 0.2 * lut.a;\n"
     "    }\n"
-    "    sh *= lut.a;\n"
-    "    c *= 1.0 - sh;\n"
     "  }\n"
     "  vec3 l = vec3(0.0);\n"
-    "  vec2 q = vec2(p) + 0.5;\n"
+    "  float occ = 0.0;\n"
     "  int n = int(u_gain.y);\n"
     "  for (int i = 0; i < 16; i++) {\n"
     "    if (i >= n) break;\n"
     "    vec2 d = q - u_lpos[i].xy;\n"
     "    float f = max(1.0 - dot(d, d) * u_lpos[i].z, 0.0);\n"
-    "    l += u_lcol[i].rgb * (f * f * u_lpos[i].w);\n"
+    "    int si = int(u_lcol[i].w + 0.5);\n"
+    "    float v = si > 0 ? vis[si - 1] : 1.0;\n"
+    "    float e = f * f * u_lpos[i].w;\n"
+    "    l += u_lcol[i].rgb * (e * v);\n"
+    "    occ += e * (1.0 - v);\n"
     "  }\n"
-    "  l *= 1.0 - sh;\n"
+    "  c *= 1.0 - min(occ * u_sparam.w, 0.7);\n"
     "  l += texture(u_emit, q / u_size).rgb * u_sigma;\n"
     "  l *= w;\n"
     "  vec3 add = (c * u_gain.z + u_gain.w) * l;\n"
@@ -346,7 +360,7 @@ typedef struct Program {
   GLint tex2, size, dir, sigma, gain; /* brilho */
   GLint grade;
   GLint lpos, lcol, emit, depth; /* luz */
-  GLint shadow, sbox, sn;         /* sombra */
+  GLint shadow, sparam;            /* sombra */
 } Program;
 
 /* Textura com framebuffer, para as passadas do brilho. */
@@ -403,9 +417,8 @@ static struct {
   int light_n;
   float light_strength;
   float light_depth[4]; /* névoa (rgb) e 1 com a profundidade ligada */
-  float light_shadow[4 * VIDEO_MAX_SHADOWS]; /* dx, dy, força */
-  float light_sbox[4];
-  int light_sn;
+  float light_shadow[4 * VIDEO_MAX_SHADOWS]; /* x, y, raio da fonte */
+  float light_sparam[4];                      /* depth, pés do principal, fontes, dark */
   Target light_t;
   GLuint light_emit_tex; /* máscara do que ilumina em volta (cenário que brilha) */
   bool light_emit_valid;
@@ -479,8 +492,7 @@ static bool link_program(Program *p, const char *const *fs_parts, int n) {
   p->emit = glGetUniformLocation(p->id, "u_emit");
   p->depth = glGetUniformLocation(p->id, "u_depth");
   p->shadow = glGetUniformLocation(p->id, "u_shadow");
-  p->sbox = glGetUniformLocation(p->id, "u_sbox");
-  p->sn = glGetUniformLocation(p->id, "u_sn");
+  p->sparam = glGetUniformLocation(p->id, "u_sparam");
   return true;
 }
 
@@ -721,7 +733,7 @@ void video_upload_light(const uint8_t *layers, int w, int h, int pitch, const fl
   for (int i = 0; i < 256; i++) {
     lut[i * 4] = LUT_BYTE(weight[i]);
     lut[i * 4 + 1] = depth ? LUT_BYTE(depth->weight[i]) : 0;
-    lut[i * 4 + 2] = shadow ? LUT_BYTE(shadow->caster[i]) : 0;
+    lut[i * 4 + 2] = shadow ? shadow->caster[i] : 0;
     lut[i * 4 + 3] = shadow ? LUT_BYTE(shadow->receiver[i]) : 0;
   }
 #undef LUT_BYTE
@@ -729,17 +741,20 @@ void video_upload_light(const uint8_t *layers, int w, int h, int pitch, const fl
   glBindTexture(GL_TEXTURE_2D, V.light_lut_tex);
   glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
   glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 256, 1, GL_RGBA, GL_UNSIGNED_BYTE, lut);
-  V.light_sn = 0;
+  memset(V.light_sparam, 0, sizeof(V.light_sparam));
+  int sn = 0;
   if (shadow) {
-    int sn = shadow->n > VIDEO_MAX_SHADOWS ? VIDEO_MAX_SHADOWS : shadow->n;
+    sn = shadow->n > VIDEO_MAX_SHADOWS ? VIDEO_MAX_SHADOWS : shadow->n;
     for (int i = 0; i < sn; i++) {
-      V.light_shadow[i * 4 + 0] = shadow->dx[i];
-      V.light_shadow[i * 4 + 1] = shadow->dy[i];
-      V.light_shadow[i * 4 + 2] = shadow->strength[i];
+      V.light_shadow[i * 4 + 0] = shadow->x[i];
+      V.light_shadow[i * 4 + 1] = shadow->y[i];
+      V.light_shadow[i * 4 + 2] = shadow->size[i];
       V.light_shadow[i * 4 + 3] = 0;
     }
-    memcpy(V.light_sbox, shadow->box, sizeof(V.light_sbox));
-    V.light_sn = sn;
+    V.light_sparam[0] = shadow->depth;
+    V.light_sparam[1] = shadow->floor_y;
+    V.light_sparam[2] = (float)sn;
+    V.light_sparam[3] = shadow->dark;
   }
   V.light_depth[0] = depth ? depth->haze[0] : 0;
   V.light_depth[1] = depth ? depth->haze[1] : 0;
@@ -755,7 +770,7 @@ void video_upload_light(const uint8_t *layers, int w, int h, int pitch, const fl
     V.light_col[i * 4 + 0] = lights[i].r;
     V.light_col[i * 4 + 1] = lights[i].g;
     V.light_col[i * 4 + 2] = lights[i].b;
-    V.light_col[i * 4 + 3] = 0;
+    V.light_col[i * 4 + 3] = lights[i].shadow > 0 && lights[i].shadow <= sn ? (float)lights[i].shadow : 0.0f;
   }
   V.light_n = n;
   V.light_strength = strength;
@@ -1131,11 +1146,8 @@ static GLuint draw_light(void) {
   glUniform2f(p->size, (float)w, (float)h);
   glUniform1f(p->sigma, emit ? 2.2f : 0.0f);
   glUniform4fv(p->depth, 1, V.light_depth);
-  glUniform1f(p->sn, (float)V.light_sn);
-  if (V.light_sn > 0) {
-    glUniform4fv(p->shadow, V.light_sn, V.light_shadow);
-    glUniform4fv(p->sbox, 1, V.light_sbox);
-  }
+  glUniform4fv(p->sparam, 1, V.light_sparam);
+  if (V.light_sparam[2] > 0) glUniform4fv(p->shadow, (int)V.light_sparam[2], V.light_shadow);
   glActiveTexture(GL_TEXTURE0 + 3);
   glBindTexture(GL_TEXTURE_2D, emit ? V.light_q2.tex : V.white_tex);
   glActiveTexture(GL_TEXTURE0 + 2);

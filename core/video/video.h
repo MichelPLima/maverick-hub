@@ -102,6 +102,7 @@ typedef struct VideoLight {
   float x, y, radius;
   float r, g, b; /* 0 a 1 */
   float power;   /* 0 a 1 */
+  int shadow;    /* 0: passa por tudo; 1 a VIDEO_MAX_SHADOWS: a fonte de sombra (VideoShadow) que a bloqueia */
 } VideoLight;
 /* Profundidade (opcional): os pixels com weight[código] > 0 são do fundo
  * distante. Cada um é desfocado só com os vizinhos que também são do fundo
@@ -112,19 +113,30 @@ typedef struct VideoDepth {
   float weight[256];
   float haze[3]; /* 0 a 1 */
 } VideoDepth;
-/* Sombra (opcional): os pixels com caster[código] > 0 (o personagem)
- * projetam uma silhueta suave, deslocada de (dx, dy) pixels da imagem, sobre
- * os pixels com receiver[código] > 0 (o cenário), que escurecem na proporção
- * strength x receiver; a luz das lâmpadas também é cortada ali. Só dentro de
- * box (x0, y0, x1, y1), a área do personagem mais o deslocamento. Roda antes
- * da luz. */
-#define VIDEO_MAX_SHADOWS 3
+/* Sombra (opcional): luz bloqueada. Cada fonte de sombra é uma luz de área
+ * (x, y, raio size) no plano dos personagens, um pouco à frente; o cenário que
+ * recebe (receiver[código] > 0) fica atrás. Um pixel p do cenário vê a fonte
+ * L pelo ponto q = p + (L - p) x depth do plano dos personagens: se q cai num
+ * pixel que projeta, a luz não chega. Cinco amostras pelo disco da fonte dão
+ * a penumbra; a sombra cresce e se espalha com a luz perto. As luzes com
+ * shadow = s + 1 são multiplicadas pela visibilidade da fonte s, e o pixel
+ * escurece na proporção da luz bloqueada que chegaria a ele (x dark, até
+ * 70%): a sombra só existe onde a luz chegaria e some com ela.
+ * caster[código]: bits VIDEO_CAST_*; o principal não projeta abaixo de
+ * floor_y (os pés: o chão em que ele pisa). Pixels que projetam a menos de
+ * size da fonte também não contam. */
+#define VIDEO_MAX_SHADOWS 4
+#define VIDEO_CAST_OTHER 1u                     /* projeta */
+#define VIDEO_CAST_MAIN 2u                      /* projeta, é o personagem principal */
+#define VIDEO_CAST_SKIP(s) (4u << (s))          /* não bloqueia a fonte s (a luz está nele) */
 typedef struct VideoShadow {
-  float caster[256];
+  uint8_t caster[256];
   float receiver[256];
   int n;
-  float dx[VIDEO_MAX_SHADOWS], dy[VIDEO_MAX_SHADOWS], strength[VIDEO_MAX_SHADOWS];
-  float box[4];
+  float x[VIDEO_MAX_SHADOWS], y[VIDEO_MAX_SHADOWS], size[VIDEO_MAX_SHADOWS];
+  float depth;   /* D / (D + h): 0 sem sombra, perto de 1 sombra enorme */
+  float floor_y; /* pés do personagem principal, em pixels da imagem */
+  float dark;    /* quanto a luz bloqueada escurece o pixel */
 } VideoShadow;
 void video_upload_light(const uint8_t *layers, int w, int h, int pitch, const float weight[256],
                         const VideoLight *lights, int n, const uint8_t *emit, float strength,

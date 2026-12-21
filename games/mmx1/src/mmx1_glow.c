@@ -114,6 +114,7 @@ typedef struct Frame {
   uint16_t obj[128]; /* dono acompanhado de cada entrada do OAM (0 = nenhum) */
   uint8_t cat[128];  /* e a categoria dele */
   bool world[128];   /* a entrada é de um objeto do jogo (não da HUD) */
+  uint16_t owner[128]; /* objeto que desenhou a entrada (qualquer um; 0 = HUD) */
   uint8_t *layers;   /* mapa das camadas (luz no cenário) */
   uint8_t *colors;   /* índice da CGRAM de cada pixel */
   uint8_t *emit;     /* quanto cada pixel do cenário ilumina em volta */
@@ -160,6 +161,7 @@ static int s_draw_start = -1;
 static uint16_t s_ent_obj[128];
 static uint8_t s_ent_cat[128];
 static bool s_ent_world[128];
+static uint16_t s_ent_owner[128];
 
 static Frame s_frames[2];
 static int s_cur; /* s_frames[s_cur] = último quadro; o outro, o anterior */
@@ -342,6 +344,7 @@ static void before_render(void *u) {
   memset(s_ent_obj, 0, sizeof(s_ent_obj));
   memset(s_ent_cat, 0, sizeof(s_ent_cat));
   memset(s_ent_world, 0, sizeof(s_ent_world));
+  memset(s_ent_owner, 0, sizeof(s_ent_owner));
   if (oam && playing(ram)) {
     for (int i = 0; i < 128; i++) {
       uint32_t sig = (uint32_t)oam[i * 2] | (uint32_t)oam[i * 2 + 1] << 16;
@@ -349,6 +352,7 @@ static void before_render(void *u) {
       uint16_t obj = cur ? s_owner[i] : prev ? s_prev_owner[i] : 0;
       uint8_t cat = cur ? s_owner_cat[i] : prev ? s_prev_cat[i] : CAT_NONE;
       s_ent_world[i] = obj != 0;
+      s_ent_owner[i] = obj;
       if (!obj || cat == CAT_NONE) continue;
       mask[i >> 3] |= (uint8_t)(1u << (i & 7));
       s_ent_obj[i] = obj;
@@ -683,6 +687,7 @@ void mmx1_glow_after_frame(void) {
   memcpy(f->obj, s_ent_obj, sizeof(f->obj));
   memcpy(f->cat, s_ent_cat, sizeof(f->cat));
   memcpy(f->world, s_ent_world, sizeof(f->world));
+  memcpy(f->owner, s_ent_owner, sizeof(f->owner));
   bool maps = s_light || s_scenery || s_depth || s_shadow;
   const uint8_t *layers = maps ? snes_frame_layers() : NULL;
   const uint8_t *colors = maps ? snes_frame_colors() : NULL;
@@ -912,64 +917,134 @@ static void emit_trail(const Light *L, float hx, float hy) {
 #define LIGHT_OBJ 0.85f
 #define LIGHT_EMITTER 0.25f
 
-/* Sombra do X: cada luz perto dele (tiro, faísca da carga, tiro de inimigo,
- * explosão) projeta a silhueta dele (as partes do X e a Ride Armor, CAT_PLAYER)
- * no cenário, do lado oposto ao dela. Força pela luz que chega ao centro do X
- * (a queda da luz no cenário, mas linear: a sombra vai mais longe que a luz);
- * deslocamento de 3 a 11 px, maior com a
- * luz mais perto. Luz no próprio X (a carga em volta dele) não faz sombra.
- * Recebe o que está perto: o terreno (BG1) inteiro e o BG3 (efeitos e o chão
- * da frente em algumas fases) menos. O fundo distante (BG2, o mesmo da
- * profundidade) e a cor de fundo ficam longe demais para a sombra cair neles
- * (no céu e nas montanhas do Chill Penguin ela virava uma mancha cinza).
- * Tiles com prioridade (na frente dos sprites), sprites e HUD também não.
- * Valem as três mais fortes. */
-#define SHADOW_MAX 0.75f
-#define SHADOW_MIN_DIST 10.0f
+/* Sombra: luz bloqueada (VideoShadow). As luzes (tiros, tiros de inimigo,
+ * explosões) ficam no plano dos personagens; o cenário que recebe, um pouco
+ * atrás. A sombra é a luz que não chega: só existe onde a luz chegaria, e
+ * some com ela. Projeta o X (as partes e a Ride Armor, CAT_PLAYER) e os
+ * outros objetos do jogo (inimigos, itens, pedaços); quem emite não. O X não
+ * projeta abaixo dos próprios pés (o chão em que pisa), e nenhum objeto
+ * bloqueia uma fonte que está dentro dele (a explosão sobre o inimigo, a
+ * carga no X). A luz bloqueada também escurece o pixel na proporção da luz
+ * que chegaria ali (SHADOW_DARK): sem isso a sombra quase não se via, e ela
+ * continua sumindo junto com a luz. Recebe o terreno (BG1) e menos o BG3; o fundo distante, a cor de
+ * fundo, tiles com prioridade, sprites e HUD não.
+ *
+ * Fontes: as luzes perto umas das outras (os pedaços de uma explosão, um
+ * tiro carregado) viram uma fonte só, no centro delas, pesando a força: uma
+ * sombra que acompanha o clarão, em vez de uma por pedaço piscando. Valem as
+ * quatro mais fortes; as luzes das outras passam por tudo. A carga em volta
+ * do X não faz sombra (vem dele). Raio da fonte (penumbra) pela força e pelo
+ * espalhamento do grupo.
+ *
+ * Com a luz no cenário desligada, a sombra traz uma luz própria mais fraca
+ * (SHADOW_ONLY_*), só para ter de onde sair. Ver docs/context/mmx1-brilho.md,
+ * "Sombra do X". */
+#define SHADOW_DEPTH 0.35f   /* D / (D + h): a sombra 1,5 vez maior, centrada na luz */
+#define SHADOW_GROUP 40.0f   /* luzes até essa distância do grupo entram nele */
+#define SHADOW_INSIDE 3      /* fonte até essa distância da caixa de um objeto: ele não a bloqueia */
+#define SHADOW_DARK 2.0f     /* luz bloqueada que escurece o desenho (com a luz no cenário) */
+#define SHADOW_ONLY_POWER 0.6f
 static const float k_shadow_receiver[5] = {0.0f, 1.00f, 0.0f, 0.60f, 0.0f}; /* fundo, BG1 a BG4 */
+static const float k_shadow_only_weight[5] = {0.0f, 0.55f, 0.0f, 0.35f, 0.0f};
+#define SHADOW_ONLY_OBJ 0.35f
 
-static void shadow_from_lights(VideoShadow *sh, const Frame *ents, const Frame *f, const VideoLight *lights, int n) {
+static void shadow_sources(VideoShadow *sh, const Frame *ents, const Frame *f, const uint8_t *layers, int w, int h,
+                           VideoLight *lights, const uint8_t *cats, int n, float scale) {
   memset(sh, 0, sizeof(*sh));
   for (int i = 0; i < 5; i++) sh->receiver[i] = k_shadow_receiver[i];
-  for (int e = 0; e < 128; e++)
-    if (ents->world[e] && ents->cat[e] == CAT_PLAYER) sh->caster[0x80 | e] = 1.0f;
-  float best[VIDEO_MAX_SHADOWS] = {0};
-  for (int i = 0; i < n; i++) {
-    float dx = f->pcx - lights[i].x, dy = f->pcy - lights[i].y;
-    float d = sqrtf(dx * dx + dy * dy);
-    if (d < SHADOW_MIN_DIST) continue;
-    float r = lights[i].radius;
-    float k = 1.0f - (d * d) / (r * r);
-    if (k <= 0) continue;
-    float in = lights[i].power / 0.85f * k; /* power já vem com o 0,85 */
-    if (in > 1) in = 1;
-    float str = SHADOW_MAX * in;
-    if (str < 0.04f) continue;
-    /* Entra no lugar da mais fraca. */
-    int slot = sh->n < VIDEO_MAX_SHADOWS ? sh->n++ : -1;
-    if (slot < 0) {
-      slot = 0;
-      for (int s = 1; s < VIDEO_MAX_SHADOWS; s++)
-        if (best[s] < best[slot]) slot = s;
-      if (str <= best[slot]) continue;
+  for (int e = 0; e < 128; e++) {
+    if (!ents->world[e]) continue;
+    uint8_t cat = ents->cat[e];
+    if (cat == CAT_PLAYER) sh->caster[0x80 | e] = VIDEO_CAST_MAIN;
+    else if (!emits(cat)) sh->caster[0x80 | e] = VIDEO_CAST_OTHER;
+  }
+  sh->depth = SHADOW_DEPTH;
+  sh->floor_y = (float)f->pby1;
+  sh->dark = SHADOW_DARK / scale;
+  /* Das mais fortes para as mais fracas: as fortes decidem os grupos. */
+  int order[VIDEO_MAX_LIGHTS];
+  for (int i = 0; i < n; i++) order[i] = i;
+  for (int i = 1; i < n; i++)
+    for (int j = i; j > 0 && lights[order[j]].power > lights[order[j - 1]].power; j--) {
+      int t = order[j];
+      order[j] = order[j - 1];
+      order[j - 1] = t;
     }
-    float len = 3.0f + 8.0f * k;
-    best[slot] = str;
-    sh->dx[slot] = dx / d * len;
-    sh->dy[slot] = dy / d * len;
-    sh->strength[slot] = str;
+  float wsum[VIDEO_MAX_SHADOWS] = {0}, sx[VIDEO_MAX_SHADOWS] = {0}, sy[VIDEO_MAX_SHADOWS] = {0};
+  float pmax[VIDEO_MAX_SHADOWS] = {0};
+  int ns = 0;
+  for (int k = 0; k < n; k++) {
+    int i = order[k];
+    lights[i].shadow = 0;
+    if (cats[i] == CAT_CHARGE) continue;
+    int s = 0;
+    for (; s < ns; s++) {
+      float dx = lights[i].x - sx[s] / wsum[s], dy = lights[i].y - sy[s] / wsum[s];
+      if (dx * dx + dy * dy <= SHADOW_GROUP * SHADOW_GROUP) break;
+    }
+    if (s == ns) {
+      if (ns == VIDEO_MAX_SHADOWS) continue;
+      ns++;
+    }
+    float wgt = lights[i].power + 0.01f;
+    wsum[s] += wgt;
+    sx[s] += lights[i].x * wgt;
+    sy[s] += lights[i].y * wgt;
+    if (lights[i].power > pmax[s]) pmax[s] = lights[i].power;
+    lights[i].shadow = s + 1;
   }
-  float x0 = (float)f->pbx0, y0 = (float)f->pby0, x1 = (float)f->pbx1, y1 = (float)f->pby1;
-  for (int i = 0; i < sh->n; i++) {
-    x0 = fminf(x0, (float)f->pbx0 + sh->dx[i]);
-    y0 = fminf(y0, (float)f->pby0 + sh->dy[i]);
-    x1 = fmaxf(x1, (float)f->pbx1 + sh->dx[i]);
-    y1 = fmaxf(y1, (float)f->pby1 + sh->dy[i]);
+  sh->n = ns;
+  for (int s = 0; s < ns; s++) {
+    float cx = sx[s] / wsum[s], cy = sy[s] / wsum[s];
+    /* Espalhamento: a luz mais longe do centro do grupo. */
+    float spread = 0;
+    for (int i = 0; i < n; i++) {
+      if (lights[i].shadow != s + 1) continue;
+      float dx = lights[i].x - cx, dy = lights[i].y - cy;
+      spread = fmaxf(spread, sqrtf(dx * dx + dy * dy));
+    }
+    sh->x[s] = cx;
+    sh->y[s] = cy;
+    sh->size[s] = fminf(3.0f + 5.0f * pmax[s] + 0.4f * spread, 14.0f);
   }
-  sh->box[0] = x0 - 2;
-  sh->box[1] = y0 - 2;
-  sh->box[2] = x1 + 2;
-  sh->box[3] = y1 + 2;
+  if (!ns) return;
+  /* Caixa de cada objeto pelos pixels dele (as partes do X contam como um);
+   * o objeto com uma fonte dentro da caixa não bloqueia essa fonte. */
+  int bx0[128], by0[128], bx1[128], by1[128];
+  for (int e = 0; e < 128; e++) {
+    bx0[e] = by0[e] = 1 << 20;
+    bx1[e] = by1[e] = -1;
+  }
+  for (int y = 0; y < h; y++)
+    for (int x = 0; x < w; x++) {
+      uint8_t c = layers[(size_t)y * w + x];
+      if (!(c & 0x80)) continue;
+      int e = c & 0x7F;
+      if (!sh->caster[c]) continue;
+      if (x < bx0[e]) bx0[e] = x;
+      if (x > bx1[e]) bx1[e] = x;
+      if (y < by0[e]) by0[e] = y;
+      if (y > by1[e]) by1[e] = y;
+    }
+  for (int e = 0; e < 128; e++) {
+    if (!sh->caster[0x80 | e] || bx1[e] < 0) continue;
+    bool main = (sh->caster[0x80 | e] & 3u) == VIDEO_CAST_MAIN;
+    uint16_t own = ents->owner[e];
+    int x0 = bx0[e], y0 = by0[e], x1 = bx1[e], y1 = by1[e];
+    for (int k = 0; k < 128; k++) {
+      if (k == e || !sh->caster[0x80 | k] || bx1[k] < 0) continue;
+      bool same = main ? (sh->caster[0x80 | k] & 3u) == VIDEO_CAST_MAIN : ents->owner[k] == own;
+      if (!same) continue;
+      if (bx0[k] < x0) x0 = bx0[k];
+      if (by0[k] < y0) y0 = by0[k];
+      if (bx1[k] > x1) x1 = bx1[k];
+      if (by1[k] > y1) y1 = by1[k];
+    }
+    for (int s = 0; s < ns; s++)
+      if (sh->x[s] >= x0 - SHADOW_INSIDE && sh->x[s] <= x1 + 1 + SHADOW_INSIDE && sh->y[s] >= y0 - SHADOW_INSIDE &&
+          sh->y[s] <= y1 + 1 + SHADOW_INSIDE)
+        sh->caster[0x80 | e] |= (uint8_t)VIDEO_CAST_SKIP(s);
+  }
 }
 
 static void present_light(Mmx1GlowImage which, const Frame *cur, const Frame *f, int w, int h, const uint8_t *emit) {
@@ -1000,8 +1075,15 @@ static void present_light(Mmx1GlowImage which, const Frame *cur, const Frame *f,
     for (int i = 1; i <= 4; i++) weight[0x40 | i] = weight[i]; /* tiles com prioridade */
     for (int e = 0; e < 128; e++)
       if (ents->world[e]) weight[0x80 | e] = ents->cat[e] && emits(ents->cat[e]) ? LIGHT_EMITTER : LIGHT_OBJ;
+  } else {
+    /* Só a sombra: a luz própria, mais fraca, no terreno e nos objetos. */
+    for (int i = 0; i <= 4; i++) weight[i] = k_shadow_only_weight[i];
+    for (int e = 0; e < 128; e++)
+      if (ents->world[e] && !(ents->cat[e] && emits(ents->cat[e]))) weight[0x80 | e] = SHADOW_ONLY_OBJ;
   }
+  float scale = s_light ? 1.0f : SHADOW_ONLY_POWER;
   VideoLight lights[VIDEO_MAX_LIGHTS];
+  uint8_t cats[VIDEO_MAX_LIGHTS];
   int n = 0;
   for (int i = 0; i < f->n; i++) {
     const Light *L = &f->lights[i];
@@ -1011,21 +1093,24 @@ static void present_light(Mmx1GlowImage which, const Frame *cur, const Frame *f,
       x = (L->px[0] + L->px[1]) * 0.5f;
       y = (L->py[0] + L->py[1]) * 0.5f;
     }
-    VideoLight v = {x, y, 22.0f + 40.0f * L->power, L->r, L->g, L->b, 0.85f * L->power};
-    if (n < VIDEO_MAX_LIGHTS) {
-      lights[n++] = v;
-    } else {
+    VideoLight v = {x, y, 22.0f + 40.0f * L->power, L->r, L->g, L->b, 0.85f * L->power * scale, 0};
+    int slot = n;
+    if (n == VIDEO_MAX_LIGHTS) {
       /* Cheio: troca a mais fraca, se esta for mais forte. */
-      int weakest = 0;
+      slot = 0;
       for (int k = 1; k < n; k++)
-        if (lights[k].power < lights[weakest].power) weakest = k;
-      if (v.power > lights[weakest].power) lights[weakest] = v;
+        if (lights[k].power < lights[slot].power) slot = k;
+      if (v.power <= lights[slot].power) continue;
+    } else {
+      n++;
     }
+    lights[slot] = v;
+    cats[slot] = L->cat;
   }
   static VideoShadow sh;
-  if (shadow) shadow_from_lights(&sh, ents, f, lights, n);
-  video_upload_light(layers, w, h, w, weight, s_light ? lights : NULL, s_light ? n : 0, s_light ? emit : NULL, 1.0f,
-                     f->depth ? &depth : NULL, shadow ? &sh : NULL);
+  if (shadow) shadow_sources(&sh, ents, f, layers, w, h, lights, cats, n, scale);
+  video_upload_light(layers, w, h, w, weight, lights, n, s_light ? emit : NULL, 1.0f, f->depth ? &depth : NULL,
+                     shadow ? &sh : NULL);
 }
 
 void mmx1_glow_present(Mmx1GlowImage which, int w, int h) {

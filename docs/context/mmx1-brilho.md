@@ -320,38 +320,57 @@ sprites e a HUD não mudam.
 
 ## Sombra do X
 
-Pedido do usuário em 18/12/2026 (a sombra projetada da prévia da luz). Os
-tiros, as faíscas da carga, os tiros dos inimigos e as explosões perto do X
-projetam a silhueta dele no cenário, do lado oposto à luz. Funciona com ou
-sem a luz no cenário; com ela, a sombra também corta a luz que chegaria ali.
+Pedido do usuário em 18/12/2026 (a sombra projetada da prévia da luz); refeita
+em 21/12/2026 como luz bloqueada, a pedido dele ("não respeita os objetos em
+volta; uma explosão faz um mar de sombras abrir atrás dele"). A versão de
+18/12 era a silhueta do X deslocada 3 a 11 px de cada uma das três luzes mais
+fortes, escurecendo o desenho até 75% em qualquer lugar perto do X: escurecia
+abaixo do normal onde a luz nem chegava, pintava o chão embaixo dos pés, e
+cada pedaço de explosão fazia a sua sombra, mudando a cada quadro.
 
-- Quem projeta: as entradas do OAM do X (as quatro partes e, montado, a Ride
-  Armor: `CAT_PLAYER`). Centro e caixa dos pixels dele saem do mesmo passe que
-  acha a cor das luzes (`has_player`, `pcx`, `pcy`, `pbx0`...), só jogando.
-- Luzes: as mesmas da luz no cenário (`emits` vale com a luz ou com a sombra
-  ligada). Para cada uma, k = 1 - d²/r² no centro do X (r = 22 + 40 x força,
-  como a luz); força da sombra 0,75 x força da luz x k (queda linear: a
-  sombra vai um pouco mais longe que a luz); deslocamento de 3 + 8k px na
-  direção luz → X. Luz a menos de 10 px do centro (a carga em volta dele) não
-  conta. Valem as três mais fortes (`shadow_from_lights`).
-- Quem recebe: BG1 (1,0) e BG3 (0,6). O fundo distante (BG2, o mesmo da
-  profundidade) e a cor de fundo não: no céu e nas montanhas do Chill
-  Penguin a sombra virava uma mancha cinza. Tiles com prioridade, sprites e
-  HUD também não.
-- No vídeo (`VideoShadow`, mesma passada da luz, `k_fs_light`): a tabela por
-  código ganhou B (projeta) e A (recebe). Para cada sombra, a cobertura é a
-  média 3x3 de quem projeta em p - (dx, dy); vale a maior; o pixel escurece por
-  cobertura x força x recebe, e a luz das lâmpadas cai na mesma proporção.
-  Só dentro da caixa do X mais o deslocamento (`u_sbox`).
+Modelo atual (`shadow_sources` em mmx1_glow.c, `VideoShadow` e `k_fs_light`
+em core/video):
+
+- Luzes: as mesmas da luz no cenário (tiros, tiros de inimigos, explosões;
+  `emits`). As que ficam a menos de 40 px umas das outras viram uma fonte de
+  sombra só, no centro delas pesado pela força (os pedaços de uma explosão,
+  um tiro carregado); valem as quatro fontes mais fortes, e as luzes das
+  outras passam por tudo. A carga em volta do X não faz sombra (vem dele).
+  Raio da fonte (penumbra): 3 + 5 x força + 0,4 x espalhamento do grupo, até
+  14 px.
+- Geometria: luz e personagens no mesmo plano, a luz um pouco à frente; o
+  cenário que recebe, atrás. Um pixel p do cenário vê a fonte L pelo ponto
+  q = p + (L - p) x 0,35 do plano dos personagens (`SHADOW_DEPTH`): a sombra
+  sai 1,5 vez maior, centrada na luz, e se espalha mais com a luz perto. Cinco
+  amostras pelo disco da fonte dão a penumbra.
+- Quem bloqueia: o X (as partes e a Ride Armor, `VIDEO_CAST_MAIN`) e os outros
+  objetos do jogo (inimigos, itens, pedaços; `VIDEO_CAST_OTHER`); quem emite
+  luz não. O X não bloqueia abaixo dos próprios pés (`floor_y`: o chão em que
+  ele pisa). Um objeto com a fonte dentro da caixa dele (3 px de folga) não a
+  bloqueia (`VIDEO_CAST_SKIP`): a explosão sobre o subchefe não faz sombra
+  dele. Pixels que bloqueiam a menos do raio da fonte também não contam.
+- Quem recebe: BG1 (1,0) e BG3 (0,6). O fundo distante (BG2) e a cor de fundo
+  não (no céu do Chill Penguin a sombra virava uma mancha cinza); tiles com
+  prioridade, sprites e HUD também não.
+- Efeito: a visibilidade de cada fonte multiplica as luzes do grupo dela, e a
+  luz bloqueada que chegaria ao pixel o escurece (x `SHADOW_DARK` = 2, até
+  70%). A sombra só existe onde a luz chegaria e some junto com ela. Só com a
+  perda da luz ela quase não se via; o escurecimento é a parte "exposição".
+- Sem a luz no cenário, a sombra traz uma luz própria mais fraca (pedido do
+  usuário): força x 0,6, pesos 0,55 no BG1, 0,35 no BG3 e nos objetos, nada
+  no resto, e o escurecimento dividido pelo mesmo 0,6.
 - Com 120 fps o quadro do meio usa o mapa de camadas dele e as entradas do
   último quadro, como a luz.
 
-Conferido no desktop (janela, sem áudio): corredor do Sting Chameleon
-(scratch/states/chameleon_corridor_6000.sav, Y em 6010, 6030 e 6050) com e
-sem a luz no cenário, com 120 fps, profundidade e brilho Forte; fase do Chill
-Penguin (stage8.pad, quadros 4341 e 4941) sem mancha no céu. A RAM não muda
-com a sombra ligada (dumps a cada 60 quadros iguais). Não visto no Odin
-(shader no OpenGL ES) nem com o X montado na Ride Armor perto de uma luz.
+Conferido no desktop (janela, sem áudio), antes e depois, com e sem a luz no
+cenário (scratch/shadow/run_cmp.sh): explosão do subchefe do Spark Mandrill
+(scratch/miniboss/odin_reparado2.sav com scratch/bubble/fight.pad, quadros
+1795 a 1830): uma sombra do X do lado oposto ao clarão, sem mancha nos pés e
+sem sombra do subchefe; as gotas da gosma fazem sombras pequenas da luz do
+tiro. Corredor do Sting Chameleon (Y em 6010, 6030 e 6050): a luz do tiro
+quase não chega atrás do X, e a sombra fica fraca (antes era uma silhueta
+escura). ctest 5/5. Não visto no Odin. Fica para depois: luz e sombra
+respeitarem as paredes (precisa do mapa de colisão do jogo).
 
 ## Conferido (17/12/2026, desktop)
 
