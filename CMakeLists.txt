@@ -121,11 +121,10 @@ if(MMX_BUILD_GAMES)
   set(MMX_APP_SOURCES
     games/main.c
     backends/snes/app/snes_app.c
-    games/common/mmx_msu.c
-    games/mmx1/src/mmx1_game.c
-    games/mmx1/src/mmx1_wide.c games/mmx1/src/mmx1_diff.c games/mmx1/src/mmx1_items.c
-    games/mmx1/src/mmx1_save.c games/mmx1/src/mmx1_glow.c
-    games/mmx1/src/mmx1_motion.c games/mmx1/src/mmx1_scenery.c
+    games/common/mmx_diff.c games/common/mmx_glow.c games/common/mmx_motion.c
+    games/common/mmx_msu.c games/common/mmx_save.c games/common/mmx_sprites.c
+    games/mmx1/src/mmx1_game.c games/mmx1/src/mmx1_glow.c games/mmx1/src/mmx1_items.c
+    games/mmx1/src/mmx1_scenery.c games/mmx1/src/mmx1_sprites.c games/mmx1/src/mmx1_wide.c
     games/mmx2/src/mmx2_game.c)
   if(ANDROID)
     # O SDLActivity carrega libmain.so e chama SDL_main.

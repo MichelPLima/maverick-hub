@@ -65,6 +65,17 @@ static uint32_t s_data_rom[1024];
 static bool s_data_ready;
 static uint64_t s_instructions;
 
+/* Ganchos das melhorias (cx4_hooks_add). s_hook_at: há gancho nesse pc. */
+#define MAX_HOOKS 16
+static struct {
+  uint32_t page;
+  uint8_t pc;
+  Cx4HookFn fn;
+  void *user;
+} s_hooks[MAX_HOOKS];
+static int s_hook_count;
+static uint8_t s_hook_at[256];
+
 /* --- tabela matemática ----------------------------------------------------- */
 
 static uint32_t table_value(double x) {
@@ -345,10 +356,21 @@ static bool condition(int k) {
   }
 }
 
+static bool run_hooks(uint32_t page) {
+  uint8_t pc = s.pc;
+  for (int i = 0; i < s_hook_count; i++)
+    if (s_hooks[i].pc == pc && s_hooks[i].page == page && s_hooks[i].fn(s_hooks[i].user)) return true;
+  return false;
+}
+
 static void execute(void) {
   uint32_t addr = (s.cache_base + s.pb * 512u) & M24;
   if ((s.cache_addr[s.cache_page] != addr || s.cache_preload) && !cache_fill()) {
     stop();
+    return;
+  }
+  if (s_hook_at[s.pc] && run_hooks(addr)) {
+    spend(1);
     return;
   }
   uint16_t op = s.program[s.cache_page][s.pc];
@@ -677,6 +699,27 @@ void cx4_init(const uint8_t *rom, uint32_t size, void (*irq)(void *user, bool on
 }
 
 uint64_t cx4_instructions(void) { return s_instructions; }
+
+bool cx4_hooks_add(uint32_t page, uint8_t pc, Cx4HookFn fn, void *user) {
+  if (s_hook_count == MAX_HOOKS) return false;
+  s_hooks[s_hook_count].page = page;
+  s_hooks[s_hook_count].pc = pc;
+  s_hooks[s_hook_count].fn = fn;
+  s_hooks[s_hook_count].user = user;
+  s_hook_count++;
+  s_hook_at[pc] = 1;
+  return true;
+}
+
+void cx4_hooks_clear(void) {
+  s_hook_count = 0;
+  memset(s_hook_at, 0, sizeof(s_hook_at));
+}
+
+uint32_t cx4_hook_reg(int r) { return s.gpr[r & 0xF]; }
+void cx4_hook_set_reg(int r, uint32_t v) { s.gpr[r & 0xF] = v & M24; }
+void cx4_hook_jump(uint8_t pc) { s.pc = pc; }
+uint8_t *cx4_ram(void) { return s.dram; }
 
 /* O estado vai inteiro, campo a campo, para não depender do alinhamento. */
 void cx4_handle_state(struct StateHandler *sh) {

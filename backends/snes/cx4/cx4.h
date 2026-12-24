@@ -54,6 +54,22 @@ const uint32_t *cx4_data_rom(void);
 /* Instruções executadas desde o começo (depuração e desempenho). */
 uint64_t cx4_instructions(void);
 
+/*
+ * Ganchos no programa do chip, para as melhorias: o callback roda antes da
+ * instrução pc (0 a 255) da página do programa que começa no endereço page da
+ * ROM. Pode observar ou mudar registradores e RAM. Devolve true se desviou
+ * (cx4_hook_jump): a instrução do endereço não roda. Até 16.
+ */
+typedef bool (*Cx4HookFn)(void *user);
+bool cx4_hooks_add(uint32_t page, uint8_t pc, Cx4HookFn fn, void *user);
+void cx4_hooks_clear(void);
+/* Registradores gerais (0 a 15, 24 bits) e os 3 KiB de RAM do chip
+ * ($6000-$6BFF da CPU). */
+uint32_t cx4_hook_reg(int r);
+void cx4_hook_set_reg(int r, uint32_t v);
+void cx4_hook_jump(uint8_t pc); /* na mesma página */
+uint8_t *cx4_ram(void);
+
 #ifdef __cplusplus
 }
 #endif

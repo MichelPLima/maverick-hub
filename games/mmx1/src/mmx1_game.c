@@ -6,14 +6,15 @@
 #include <string.h>
 
 #include "frame_compare.h"
-#include "mmx1_diff.h"
 #include "mmx1_game.h"
 #include "mmx1_glow.h"
 #include "mmx1_items.h"
-#include "mmx1_motion.h"
-#include "mmx1_save.h"
+#include "mmx1_sprites.h"
 #include "mmx1_wide.h"
+#include "mmx_diff.h"
+#include "mmx_motion.h"
 #include "mmx_msu.h"
+#include "mmx_save.h"
 #include "snes_frame.h"
 #include "ui/i18n.h"
 
@@ -209,6 +210,108 @@ static const MmxMsuGame k_msu = {
 
 static void msu_init(const Options *o, const char *default_dir) { mmx_msu_init(&k_msu, o, default_dir); }
 
+/* --- dificuldade ------------------------------------------------------------- */
+
+/* Vile na armadura, nas lutas que o roteiro decide (fase de introdução):
+ * 127 de vida e o X não pode vencer nem morrer. No original a vida do X vai
+ * de 3 em 3 até 1 e o roteiro paralisa o X; com dano 2x ele morre e volta ao
+ * checkpoint, e com os inimigos 3x a armadura é destruída antes da hora e a
+ * cena para. Enquanto ele está vivo, o dano fica o original nos dois sentidos. */
+#define ENEMY_FIRST 0x0E68
+#define ENEMY_COUNT 15
+#define OBJ_ID_VILE_ARMOR 50
+
+static bool scripted_fight(const uint8_t *ram) {
+  for (int i = 0; i < ENEMY_COUNT; i++) {
+    const uint8_t *o = ram + ENEMY_FIRST + i * 0x40;
+    if (o[0] && o[0x0A] == OBJ_ID_VILE_ARMOR) return true;
+  }
+  return false;
+}
+
+static const MmxDiffGame k_diff = {
+    .hook_x_damage = {0x849D50, 0x849F59}, /* LDA $0BCF */
+    .hook_enemy_damage = 0x849E73,         /* SBC $EF37,y */
+    .damage_table = 0xEF37,
+    .enemies = ENEMY_FIRST,
+    .enemy_count = ENEMY_COUNT,
+    .scripted_fight = scripted_fight,
+};
+
+/* --- salvamento automático ---------------------------------------------------- */
+
+#define RAM_STAGE 0x1F7A
+#define RAM_SIGMA 0x1F7B      /* fases do Sigma concluídas */
+#define RAM_ALL_BOSSES 0x1F7C /* $40 com os oito chefes vencidos (a senha escreve) */
+#define RAM_HADOUKEN 0x1F7E
+#define RAM_LIVES 0x1F80
+#define RAM_TANKS 0x1F83      /* 4 sub-tanques: $80 = tem, mais a energia */
+#define RAM_WEAPONS 0x1F88    /* 8 armas, 2 bytes cada: bit 6 = tem (chefe vencido) */
+#define RAM_BUSTER 0x1F98
+#define RAM_UPGRADES 0x1F99   /* bits 0-3 armadura, 4-7 sub-tanques */
+#define RAM_MAX_HP 0x1F9A
+#define RAM_INTRO 0x1F9B      /* $10 = fase de introdução concluída */
+#define RAM_HEARTS 0x1F9C
+#define WEAPON_OWNED 0x40
+
+enum { SAVE_UPGRADES, SAVE_HEARTS, SAVE_BOSSES, SAVE_INTRO };
+
+static void save_read(const uint8_t *r, uint8_t *v) {
+  v[SAVE_UPGRADES] = r[RAM_UPGRADES];
+  v[SAVE_HEARTS] = r[RAM_HEARTS];
+  for (int i = 0; i < 8; i++)
+    if (r[RAM_WEAPONS + 2 * i] & WEAPON_OWNED) v[SAVE_BOSSES] |= (uint8_t)(1u << i);
+  v[SAVE_INTRO] = r[RAM_INTRO] ? 0x10 : 0;
+}
+
+/* O que o decodificador da senha escreve ($80F234-$80F2C7), a partir dos
+ * mesmos quatro valores. */
+static void save_write(uint8_t *r, const uint8_t *v) {
+  r[RAM_UPGRADES] = v[SAVE_UPGRADES];
+  memset(r + RAM_TANKS, 0, 4);
+  int t = 0;
+  for (int bit = 7; bit >= 4; bit--)
+    if (v[SAVE_UPGRADES] & (1u << bit)) r[RAM_TANKS + t++] = 0x80; /* sub-tanque vazio */
+  r[RAM_HEARTS] = v[SAVE_HEARTS];
+  r[RAM_MAX_HP] = (uint8_t)(0x10 + 2 * mmx_save_bits(v[SAVE_HEARTS]));
+  r[RAM_ALL_BOSSES] = v[SAVE_BOSSES] == 0xFF ? 0x40 : 0;
+  for (int i = 0; i < 8; i++) r[RAM_WEAPONS + 2 * i] = (v[SAVE_BOSSES] >> i) & 1 ? WEAPON_OWNED : 0;
+  r[RAM_BUSTER] = 0x40;
+  r[RAM_HADOUKEN] = 0;
+  r[RAM_INTRO] = v[SAVE_INTRO] ? 0x10 : 0;
+  r[RAM_LIVES] = 2;
+  r[RAM_SIGMA] = 0;
+  r[RAM_STAGE] = 0;
+}
+
+static const MmxSaveGame k_save = {
+    .id = "mmx1",
+    .field_count = 4,
+    .fields = {"upgrades", "hearts", "bosses", "intro"},
+    .keeps = {0xFF, 0xFF, 0xFF, 0xFF},
+    .read = save_read,
+    .write = save_write,
+    .ram_mode = 0x00D1,
+    .hook_wait = 0x80810C,
+    .hook_logo = 0x80863B,  /* JSR $86AC: botão apertado na abertura? */
+    .logo_exit = 0x808695,
+    .hook_title = 0x8086A9, /* JMP $8C4E */
+    .password_accepted = 0x80932B,
+    .hook_password_screen = 0x809341, /* JSR $EE85 */
+    .after_password_screen = 0x809344,
+};
+
+static void save_init(const char *path) { mmx_save_init(&k_save, path); }
+
+static bool save_summary(char *text, size_t n) {
+  uint8_t v[MMX_SAVE_MAX_FIELDS];
+  if (!mmx_save_peek(v)) return false;
+  snprintf(text, n, tr("%d de 8 chefes, %d corações, %d sub-tanques, %d peças da armadura."),
+           mmx_save_bits(v[SAVE_BOSSES]), mmx_save_bits(v[SAVE_HEARTS]), mmx_save_bits(v[SAVE_UPGRADES] >> 4),
+           mmx_save_bits(v[SAVE_UPGRADES] & 0x0F));
+  return true;
+}
+
 /* --- menu -------------------------------------------------------------------- */
 
 static const char *const k_off_on[] = {"off", "on", NULL};
@@ -216,7 +319,7 @@ static const char *const k_no_yes[] = {"Não", "Sim", NULL};
 
 static const MenuItem k_menu[] = {
     {MENU_ITEM_HEADER, "Jogo", NULL, NULL, NULL, 0, 0, NULL},
-    {MENU_ITEM_CHOICE, "Dificuldade", "mmx1.difficulty", mmx1_diff_values, mmx1_diff_labels, MMX1_DIFF_DEFAULT, 0, NULL},
+    {MENU_ITEM_CHOICE, "Dificuldade", "mmx1.difficulty", mmx_diff_values, mmx_diff_labels, MMX_DIFF_DEFAULT, 0, NULL},
     {MENU_ITEM_HEADER, "Melhorias", NULL, NULL, NULL, 0, 0, NULL},
     {MENU_ITEM_CHOICE, "Widescreen", "mmx1.widescreen", k_off_on, k_no_yes, 0, 0, NULL},
     {MENU_ITEM_CHOICE, "Itens da fase", "mmx1.widescreen.items", k_off_on, k_no_yes, 1, 0, NULL,
@@ -230,7 +333,7 @@ static const MenuItem k_menu[] = {
      "Grava o progresso ao pegar um item e ao vencer um chefe."},
     /* Remaster visual: efeitos novos por cima da imagem original. */
     {MENU_ITEM_HEADER, "Aprimoramentos visuais", NULL, NULL, NULL, 0, 0, NULL},
-    {MENU_ITEM_CHOICE, "Brilho dos tiros", "mmx1.visual.glow", mmx1_glow_values, mmx1_glow_labels, 0, 0, NULL,
+    {MENU_ITEM_CHOICE, "Brilho dos tiros", "mmx1.visual.glow", mmx_glow_values, mmx_glow_labels, 0, 0, NULL,
      "Os tiros do X brilham com a própria cor e deixam rastro."},
     {MENU_ITEM_CHOICE, "Brilho dos inimigos", "mmx1.visual.glow_world", k_off_on, k_no_yes, 0, 0, NULL,
      "Tiros dos inimigos, explosões e itens também brilham."},
@@ -259,19 +362,13 @@ static void init(const Options *o) {
   mmx1_wide_reset();
   mmx1_wide_init();
   mmx1_items_init();
-  mmx1_diff_init();
-  mmx1_glow_reset();
-  mmx1_glow_init();
-  mmx1_glow_set(options_get(o, "mmx1.visual.glow", "off"));
-  mmx1_glow_set_world(options_get_bool(o, "mmx1.visual.glow_world", false));
-  mmx1_glow_set_aura(options_get_bool(o, "mmx1.visual.charge_aura", false));
-  mmx1_glow_set_trail(options_get_bool(o, "mmx1.visual.dash_trail", false));
-  mmx1_glow_set_light(options_get_bool(o, "mmx1.visual.scene_light", false));
-  mmx1_glow_set_scenery(options_get_bool(o, "mmx1.visual.glow_scenery", false));
-  mmx1_glow_set_depth(options_get_bool(o, "mmx1.visual.depth", false));
-  mmx1_glow_set_shadow(options_get_bool(o, "mmx1.visual.x_shadow", false));
-  mmx1_diff_set(options_get(o, "mmx1.difficulty", "normal"));
-  mmx1_motion_init();
+  mmx_diff_init(&k_diff);
+  mmx_glow_reset();
+  mmx_glow_init(&g_mmx1_glow);
+  mmx_glow_load_options(o, "mmx1");
+  mmx_diff_set(options_get(o, "mmx1.difficulty", "normal"));
+  mmx1_sprites_init();
+  mmx_motion_init(mmx1_playing);
   mmx1_wide_set_bars(options_get_bool(o, "mmx1.widescreen.bars", true));
   mmx1_items_set_enabled(options_get_bool(o, "mmx1.widescreen.items", true));
   set_hud(o);
@@ -279,44 +376,23 @@ static void init(const Options *o) {
 
 /* De volta ao hub: outro jogo pode vir em seguida. */
 static void leave(void) {
-  mmx1_glow_set("off");
-  mmx1_glow_set_world(false);
-  mmx1_glow_set_aura(false);
-  mmx1_glow_set_trail(false);
-  mmx1_glow_set_light(false);
-  mmx1_glow_set_scenery(false);
-  mmx1_glow_set_depth(false);
-  mmx1_glow_set_shadow(false);
-  mmx1_motion_set(false);
+  mmx_glow_off();
+  mmx_motion_set(false);
   mmx1_wide_leave();
   snes_frame_set_overlay(NULL, NULL);
 }
 
 static void apply_option(const Options *o, const char *key) {
   const char *k = key + 5; /* depois de "mmx1." */
-  if (strcmp(k, "difficulty") == 0) mmx1_diff_set(options_get(o, key, "normal"));
+  if (strcmp(k, "difficulty") == 0) mmx_diff_set(options_get(o, key, "normal"));
   if (strcmp(k, "widescreen.items") == 0) mmx1_items_set_enabled(options_get_bool(o, key, true));
-  if (strcmp(k, "visual.glow") == 0) mmx1_glow_set(options_get(o, key, "off"));
-  if (strcmp(k, "visual.glow_world") == 0) mmx1_glow_set_world(options_get_bool(o, key, false));
-  if (strcmp(k, "visual.charge_aura") == 0) mmx1_glow_set_aura(options_get_bool(o, key, false));
-  if (strcmp(k, "visual.dash_trail") == 0) mmx1_glow_set_trail(options_get_bool(o, key, false));
-  if (strcmp(k, "visual.scene_light") == 0) mmx1_glow_set_light(options_get_bool(o, key, false));
-  if (strcmp(k, "visual.glow_scenery") == 0) mmx1_glow_set_scenery(options_get_bool(o, key, false));
-  if (strcmp(k, "visual.depth") == 0) mmx1_glow_set_depth(options_get_bool(o, key, false));
-  if (strcmp(k, "visual.x_shadow") == 0) mmx1_glow_set_shadow(options_get_bool(o, key, false));
+  mmx_glow_apply_option(o, key);
 }
 
 static void after_load(void) {
-  mmx1_motion_reset();
+  mmx1_sprites_reset();
+  mmx_motion_reset();
   mmx1_wide_after_load();
-}
-
-static bool save_summary(char *text, size_t n) {
-  Mmx1SaveSummary sv;
-  if (!mmx1_save_summary(&sv)) return false;
-  snprintf(text, n, tr("%d de 8 chefes, %d corações, %d sub-tanques, %d peças da armadura."), sv.bosses, sv.hearts,
-           sv.tanks, sv.armor);
-  return true;
 }
 
 const SnesGame g_mmx1_game = {
@@ -331,23 +407,23 @@ const SnesGame g_mmx1_game = {
     .init = init,
     .leave = leave,
     .apply_option = apply_option,
-    .set_interp = mmx1_motion_set,
+    .set_interp = mmx_motion_set,
     .after_load = after_load,
     .set_wide_extra = mmx1_wide_set_extra,
     .wide_bars = mmx1_wide_bars,
-    .after_image = mmx1_glow_after_frame,
-    .present_image = mmx1_glow_image,
-    .present = mmx1_glow_present,
+    .after_image = mmx_glow_after_frame,
+    .present_image = mmx_glow_image,
+    .present = mmx_glow_present,
     .msu_init = msu_init,
     .msu_set_enabled = mmx_msu_set_enabled,
     .msu_after_frame = mmx_msu_after_frame,
     .msu_spc_stale = mmx_msu_spc_stale,
     .msu_after_load = mmx_msu_after_load,
-    .save_init = mmx1_save_init,
-    .save_set_auto = mmx1_save_set_auto,
-    .save_exists = mmx1_save_exists,
-    .save_after_frame = mmx1_save_after_frame,
-    .save_load = mmx1_save_load,
+    .save_init = save_init,
+    .save_set_auto = mmx_save_set_auto,
+    .save_exists = mmx_save_exists,
+    .save_after_frame = mmx_save_after_frame,
+    .save_load = mmx_save_load,
     .save_summary = save_summary,
     /* Laço de espera do X1: $8080A1: LDA $0B9D; BEQ, até o NMI. */
     .overclock_factor = 3,
