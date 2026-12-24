@@ -15,6 +15,7 @@
 #include "mmx_motion.h"
 #include "mmx_msu.h"
 #include "mmx_save.h"
+#include "mmx_wide.h"
 #include "snes_frame.h"
 #include "ui/i18n.h"
 
@@ -409,7 +410,7 @@ const SnesGame g_mmx1_game = {
     .apply_option = apply_option,
     .set_interp = mmx_motion_set,
     .after_load = after_load,
-    .set_wide_extra = mmx1_wide_set_extra,
+    .set_wide_extra = mmx_wide_set_extra,
     .wide_bars = mmx1_wide_bars,
     .after_image = mmx_glow_after_frame,
     .present_image = mmx_glow_image,

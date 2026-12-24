@@ -26,9 +26,6 @@ void mmx1_wide_reset(void);
 /* Depois de carregar um estado ou reiniciar o console: esquece quais grupos de
  * gráficos estão na VRAM até o próximo READY. */
 void mmx1_wide_after_load(void);
-/* Pixels a mais de cada lado no próximo quadro (0 = desligado). Liga o PPU
- * largo e os ganchos juntos. */
-void mmx1_wide_set_extra(int extra);
 /* De volta ao hub: tira o PPU largo e os ganchos de desenho. */
 void mmx1_wide_leave(void);
 void mmx1_wide_set_bars(bool on);
