@@ -4,7 +4,7 @@
 
 Maverick Hub é um hub de recompilações estáticas da série Mega Man X (X1 a X6), pensado para Android (portáteis como o Odin 2) e com build de PC para desenvolvimento. O código original do jogo vira C nativo; o que ainda não foi recompilado roda num emulador de hardware embutido, quadro a quadro, conferido contra a ROM original.
 
-Por cima do jogo vem um remaster opcional. Toda melhoria começa desligada, e o jogo original continua acessível:
+Por cima do jogo vem um remaster opcional. As melhorias começam desligadas, e o jogo original continua acessível. A exceção é a lentidão do console nas cenas cheias, que já vem retirada (`mmx1.slowdown = on` no arquivo de opções a devolve):
 
 - widescreen real (o cenário e os objetos são preparados além dos 256 pixels da tela original);
 - 120 fps por interpolação, em telas de 120 Hz;
@@ -16,7 +16,7 @@ Por cima do jogo vem um remaster opcional. Toda melhoria começa desligada, e o 
 
 O jogo não é distribuído. O usuário fornece a própria ROM (X1 a X3, SNES) ou imagem de disco (X4 a X6, PS1); o app confere o SHA-256 e gera o código localmente. Nenhuma arte, música ou fonte da Capcom faz parte do repositório.
 
-Situação: o X1 roda no desktop e no Android com as melhorias acima. O X2 (com o chip Cx4 emulado) roda no desktop com as mesmas melhorias, menos duas, e ainda não foi jogado num aparelho. X3 a X6 aparecem no hub como "em breve". Detalhes em `docs/ai/estado-atual.md`.
+Situação: o X1 roda no desktop e no Android com as melhorias acima. O X2 e o X3 (com o chip Cx4 emulado) rodam no desktop com as mesmas melhorias e ainda não foram jogados num aparelho. X4 a X6 aparecem no hub como "em breve". Detalhes em `docs/ai/estado-atual.md`.
 
 Contexto completo em `docs/context/projeto.md`. Instruções para IA em `docs/ai/instrucoes.md`. Como compilar e rodar: `docs/build.md` (desktop) e `docs/android.md`.
 
@@ -24,7 +24,7 @@ Contexto completo em `docs/context/projeto.md`. Instruções para IA em `docs/ai
 
 Maverick Hub is a hub of static recompilations of the Mega Man X series (X1 to X6), built for Android (handhelds such as the Odin 2), with a PC build for development. The game's original code is turned into native C; anything not yet recompiled runs on a built-in hardware emulator, checked frame by frame against the original ROM.
 
-On top of the game comes an optional remaster. Every enhancement starts off, and the original game is always available:
+On top of the game comes an optional remaster. Enhancements start off, and the original game is always available. The one exception is the console's slowdown in busy scenes, which is already removed (`mmx1.slowdown = on` in the options file brings it back):
 
 - true widescreen (scenery and objects are prepared beyond the original 256-pixel screen);
 - 120 fps through interpolation, on 120 Hz displays;
@@ -36,7 +36,7 @@ On top of the game comes an optional remaster. Every enhancement starts off, and
 
 The game is not distributed. Users supply their own ROM (X1 to X3, SNES) or disc image (X4 to X6, PS1); the app checks its SHA-256 and generates the code locally. No Capcom art, music or fonts are part of this repository.
 
-Status: X1 runs on desktop and Android with the enhancements above. X2 (with the Cx4 chip emulated) runs on desktop with all but two of them and has not been played on a device yet. X3 to X6 show in the hub as "coming soon". Documentation is in Portuguese (`docs/`).
+Status: X1 runs on desktop and Android with the enhancements above. X2 and X3 (with the Cx4 chip emulated) run on desktop with the same enhancements and have not been played on a device yet. X4 to X6 show in the hub as "coming soon". Documentation is in Portuguese (`docs/`).
 
 ## Estrutura / Layout
 
@@ -46,7 +46,7 @@ mmx-hub/
   docs/
     build.md                 compilar, rodar, opções e ferramentas de teste
     android.md               build e testes no Android
-    context/                 visão do projeto, plano da V1, estudos do X1 e do X2
+    context/                 visão do projeto, plano da V1, estudos do X1, do X2 e do X3
     ai/                      regras e estado atual para a IA que trabalha no repositório
   third_party/               snesrecomp (MIT, submódulo, traz o LakeSnes) e licenças
   tests/                     testes do core (CTest)
@@ -67,8 +67,8 @@ mmx-hub/
     snes/                    laço do programa (app/), quadro do SNES, ganchos de PC, Cx4, fork do PPU do LakeSnes (widescreen, 120 fps)
   games/
     main.c                   o programa: lista de jogos do hub
-    common/                  melhorias comuns ao X1 e ao X2, que têm o mesmo motor
-    mmx1/, mmx2/
+    common/                  melhorias comuns ao X1, ao X2 e ao X3, que têm o mesmo motor
+    mmx1/, mmx2/, mmx3/
       config/                hash da ROM (rom.toml), regras da recompilação (recomp.toml)
       src/                   módulo do jogo: endereços, tabelas e o que é só dele
       scripts/               entradas de controle reproduzíveis para testes

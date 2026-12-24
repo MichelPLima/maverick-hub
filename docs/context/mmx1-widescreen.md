@@ -472,6 +472,45 @@ canos à direita, antes tarja). Estado: scratch/octo_fundo/odin.sav;
 andando para longe do limite e voltando, com 120 fps, sem quadro com a
 margem preta.
 
+### Paredes pela grade de telas (segunda metade do Spark Mandrill)
+
+Revisão de 24/12/2026, a pedido do usuário ("tava meio estranha no widescreen").
+Daqui em diante a seção "Sala estreita", logo abaixo, só vale nas outras fases.
+Defeitos vistos, do segundo poço à arena:
+
+- um bloco cor-de-rosa (telas vazias do mapa, com lixo) na chegada ao segundo
+  poço, em x 5632;
+- tarja azul-escura na queda para o corredor de baixo;
+- escada e pilares duplicados no poço e na sala do subchefe, onde a margem
+  espelhava a sala inteira.
+
+`side_walls` (games/mmx1/src/mmx1_wide.c, gancho novo de `MmxMarginGame`) lê a
+grade de telas do BG1 ($7E:E800, 32 por linha, 0 = vazia) nas linhas em que a
+câmera está. Com tela vizinha, a margem mostra o mapa de verdade; sem ela, a
+parede da beira continua, repetindo os 16 px dela (`WALL_STRIP`,
+`ppu_wide_set_map_edge_period`). A regra substitui a sala estreita e a tarja com
+a câmera entre x 2560 e 6816 (`SHAFTS_FROM`, `SHAFTS_TO`). Dali em diante a
+margem já chega à porta do chefe, e a tarja continua, como nas outras fases: sem
+ela a porta aparecia dobrada. No BG2, os canos acabam em x 2944 e o cenário do
+trecho final em 3712; a emenda também vira beira.
+
+Conferido por imagem, da entrada à sala do chefe, com margem 71, em 4:3 e com as
+opções do Odin (120 fps, scanlines, luz, profundidade e sombra) nos três save
+states do usuário (`antes-do-pilar`, `antes-do-subchefe`, `sem-bolha`).
+
+### Lâmpadas dos vaga-lumes (trechos escuros do Spark Mandrill)
+
+A luz dos vaga-lumes (inimigo $37) é uma janela da PPU, com uma beira por linha
+via HDMA. O jogo calcula as beiras de 0 a 255 ($87:A7F6), então na tela larga a
+lâmpada ficava apagada na margem direita, solta do vaga-lume na esquerda e
+cortada no fim do 4:3. games/mmx1/src/mmx1_lamp.c refaz as beiras sem corte, com
+quatro ganchos ($87:A6B2, A7F6, A835 e A8B0; a rotina não é recompilada), e
+entrega uma linha por vez à PPU (`ppu_wide_set_window_lines`, agora por janela).
+Achar a tabela que está na tela (o jogo alterna duas) é de
+games/common/mmx_window.c, o mesmo código dos fachos do Cx4 no X2 e no X3.
+Depois que o vaga-lume sai pela esquerda, a luz se fecha numa faixa que cruza a
+tela: é do jogo, igual em 4:3.
+
 ### Sala estreita (poço do Spark Mandrill)
 
 Relato do Odin (18/12/2026, Spark Mandrill, câmera em x 2816 com os dois
@@ -766,7 +805,8 @@ com a câmera em 0.
 
 Pedido do usuário em 16/12/2026: com widescreen, mostrar por fase o que
 ainda falta pegar. `mmx1.widescreen.items` (padrão on; menu Melhorias > Itens
-da fase), em games/mmx1/src/mmx1_items.c.
+da fase). O desenho e a animação ficam em games/common/mmx_items.c (comum ao X3
+desde 24/12/2026); a tabela das fases do X1, em games/mmx1/src/mmx1_items.c.
 
 Na margem direita, espelhando a barra de vida (que fica a 9 px da borda
 esquerda, de y = 12 para baixo), um emblema de 14 x 16 para cada item que
@@ -851,6 +891,22 @@ Correções no código comum, que valem também para o X1:
 
 As 296 imagens de regressão do X1 em widescreen (introdução e oito fases)
 ficaram iguais às de antes da mudança.
+
+## Mudanças que vieram com o X3 (24/12/2026)
+
+- **Trecho acelerado** (docs/context/mmx1-lentidao.md): as cargas a mais das
+  margens não tiram mais tempo da lógica do jogo. É a única diferença do X1 em
+  widescreen: o jogo fica mais perto do 4:3, e as cenas mudam de instante.
+- **Primeiras linhas apagadas**: as margens tomam as beiras da primeira linha
+  acesa (`fillPending` no ppu.c).
+- **Soma de cor com a tela apagada pela janela**: não é mais dividida por dois.
+- **Saída da fase**: a sala do chefe escurece larga antes da tela da arma nova.
+- **Emblemas** dos itens em games/common/mmx_items.c.
+
+Conferido contra o executável de antes, no X1 e no X2: em 4:3, 684 arquivos de
+RAM e imagem e 42 capturas em janela com todos os efeitos visuais, tudo igual.
+Em widescreen sem lentidão (em que o trecho acelerado não muda nada), as
+102 imagens são iguais e a RAM só difere em restos de pilha.
 
 ## Falta
 

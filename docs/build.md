@@ -38,7 +38,7 @@ cmake --build --preset windows-debug      (ou windows-release)
 ctest --preset windows-debug
 ```
 
-Os testes `rom_mmx1` e `rom_mmx2` só são registrados se a ROM de cada jogo estiver em `roms/`.
+Os testes `rom_mmx1`, `rom_mmx2` e `rom_mmx3` só são registrados se a ROM de cada jogo estiver em `roms/`.
 
 ## 4. Rodar
 
@@ -47,17 +47,18 @@ Um programa só, `maverick-hub.exe`, roda todos os jogos (até 24/12/2026 ele se
 ```
 build\windows-msvc\Release\maverick-hub.exe "roms\Mega Man X (USA) (Rev 1).sfc"
 build\windows-msvc\Release\maverick-hub.exe "roms\Mega Man X2 (USA).sfc"
+build\windows-msvc\Release\maverick-hub.exe "roms\Mega Man X3 (USA).sfc"
 ```
 
-O jogo é descoberto pelo SHA-256 da ROM, conferido contra os `games/*/config/rom.toml`; `--game mmx1` ou `--game mmx2` escolhe sem depender dela. Sem o caminho da ROM (e sem `--headless`), abre o hub: a ROM pode ser arrastada para a janela e fica guardada nas opções.
+O jogo é descoberto pelo SHA-256 da ROM, conferido contra os `games/*/config/rom.toml`; `--game mmx1`, `mmx2` ou `mmx3` escolhe sem depender dela. Sem o caminho da ROM (e sem `--headless`), abre o hub: a ROM pode ser arrastada para a janela e fica guardada nas opções.
 
 A janela, o vídeo, o áudio e a entrada são do core do hub (core/host, core/video, core/audio, core/input); o snesrecomp roda sempre headless por baixo. No hub, Tab (Y no controle, ou a engrenagem de cada jogo no toque) abre as opções do jogo antes de jogar. No jogo: Esc ou F1 abre o menu de opções (pausa), F2 troca o filtro, F3 a proporção, F11 tela cheia, F12 grava uma captura na pasta de dados do usuário, F5 salva o estado e F8 carrega (um lugar só, também no menu: Salvar estado, Carregar estado).
 
 ### Opções (maverick-hub.cfg)
 
-O arquivo fica na pasta de dados do usuário (`%APPDATA%\maverick-hub\maverick-hub.cfg` no Windows; na primeira vez, o `%APPDATA%\mmx-hub\mmx-hub.cfg` do nome antigo é copiado para lá) e é gravado pelo menu a cada mudança. `--options arquivo` usa outro arquivo; `--set chave=valor` muda uma opção só nesta execução (pode repetir, não grava). Toda melhoria vem desligada.
+O arquivo fica na pasta de dados do usuário (`%APPDATA%\maverick-hub\maverick-hub.cfg` no Windows; na primeira vez, o `%APPDATA%\mmx-hub\mmx-hub.cfg` do nome antigo é copiado para lá) e é gravado pelo menu a cada mudança. `--options arquivo` usa outro arquivo; `--set chave=valor` muda uma opção só nesta execução (pode repetir, não grava). Toda melhoria vem desligada, menos uma: os três jogos rodam sem a lentidão do console (ver `mmx1.slowdown`).
 
-As opções `mmx1.*` da tabela valem para o X2 com `mmx2.` no começo (`mmx2.widescreen`, `mmx2.difficulty`...), menos `widescreen.items` e `visual.glow_scenery`, que ele ainda não tem. As faixas do MSU-1 no X2 são a música $XX − $11 (de $12 a $31).
+As opções `mmx1.*` da tabela valem para os outros jogos com o nome deles no começo (`mmx2.widescreen`, `mmx3.difficulty`...). As opções são as mesmas nos três. As faixas do MSU-1 no X2 e no X3 são a música $XX − $11 (de $12 a $31).
 
 | Chave | Valores (padrão primeiro) | O que faz |
 |---|---|---|
@@ -78,7 +79,7 @@ As opções `mmx1.*` da tabela valem para o X2 com `mmx2.` no começo (`mmx2.wid
 | `mmx1.widescreen.hud` | edge, center | barras da HUD original nas bordas da tela larga (como na 4:3) ou onde o jogo põe |
 | `mmx1.widescreen.items` | on, off | itens da fase que faltam pegar (coração, sub-tanque, armadura) na margem direita; menu Melhorias > Itens da fase |
 | `ui.language` | auto, pt, en, es | idioma do hub e dos menus (auto: o do sistema; fora dos três, inglês) |
-| `mmx1.overclock` | off, on | sem lentidão: CPU emulada 3x mais rápida em relação à PPU (ver `docs/context/mmx1-lentidao.md`); menu Melhorias > Sem lentidão |
+| `mmx1.slowdown` | off, on | on devolve a lentidão do console nas cenas cheias; off (padrão) deixa a CPU emulada 3x mais rápida em relação à PPU (ver `docs/context/mmx1-lentidao.md`). Fora do menu, só aqui ou com `--set`. Sem janela (`--headless`) o padrão é on, para comparar com a ROM e repetir os trajetos gravados. A chave antiga `mmx1.overclock` é ignorada |
 | `video.sprite_unlimited` | off, on | a PPU desenha todos os sprites de cada linha, sem o limite de 32 sprites e 34 tiles; o jogo lê as mesmas flags de excesso ($213E); menu Melhorias > Sprites sem limite |
 | `mmx1.autosave` | off, on | salvamento automático do progresso (o que a senha guarda) ao pegar um item e ao vencer um chefe, com um disquete no canto da tela; o menu "Carregar jogo salvo" volta à seleção de fases com ele, e ao abrir o jogo com um salvamento ele pergunta se carrega (ver `docs/context/mmx1-salvamento.md`); menu Melhorias > Salvamento automático |
 | `mmx1.visual.glow` | off, soft, normal, strong | brilho dos tiros do X: halo com a cor do tiro e rastro curto, só na imagem (ver `docs/context/mmx1-brilho.md`); menu Aprimoramentos visuais > Brilho dos tiros |
@@ -86,7 +87,7 @@ As opções `mmx1.*` da tabela valem para o X2 com `mmx2.` no começo (`mmx2.wid
 | `mmx1.visual.charge_aura` | off, on | aura em volta do X na cor da carga, enquanto o tiro carrega; menu Aprimoramentos visuais > Aura da carga |
 | `mmx1.visual.dash_trail` | off, on | imagens do X que ficam para trás no dash; menu Aprimoramentos visuais > Rastro do dash |
 | `mmx1.visual.scene_light` | off, on | tiros, carga e explosões iluminam o cenário em volta; menu Aprimoramentos visuais > Luz no cenário |
-| `mmx1.visual.glow_scenery` | off, on | lava, fios e luzes do cenário brilham (catálogo por fase em `games/mmx1/src/mmx1_scenery.c`, ver `docs/context/mmx1-brilho.md`); menu Aprimoramentos visuais > Cenário que brilha |
+| `mmx1.visual.glow_scenery` | off, on | lava, fios e luzes do cenário brilham (catálogo por fase em `games/<jogo>/src/<jogo>_scenery.c`, ver `docs/context/mmx1-brilho.md`); menu Aprimoramentos visuais > Cenário que brilha |
 | `mmx1.visual.depth` | off, on | o fundo distante (BG2) fica desfocado, menos saturado e enevoado na cor média dele; menu Aprimoramentos visuais > Profundidade |
 | `mmx1.visual.x_shadow` | off, on | tiros, carga e explosões perto do X projetam a sombra dele no terreno próximo (BG1 e BG3), do lado oposto à luz; menu Aprimoramentos visuais > Sombra do X |
 | `mmx1.difficulty` | very_easy, easy, normal, hard, nightmare | dificuldade (ver `docs/context/mmx1-dificuldade.md`) |
@@ -123,18 +124,20 @@ Opções:
 - `--option-at "quadro:chave=valor[,...]"` (ou `MMX_OPTION_AT`): muda uma opção no quadro dado, pelo mesmo caminho do menu, só nesta execução (não grava no arquivo de opções do usuário; até 17/12/2026 gravava). Cada item leva o próprio quadro: `5600:a=off,5600:b=off`. Testes de ligar e desligar no meio do jogo; funciona no Android pelos argumentos do `am start`.
 - `--options arquivo` e `--set chave=valor`: ver "Opções".
 
-Variáveis de depuração (os endereços dos exemplos são do X1; os do X2 estão em docs/context/mmx2-motor.md):
+Variáveis de depuração (os endereços dos exemplos são do X1; os dos outros estão em docs/context/mmx2-motor.md e mmx3-motor.md):
 
 - `MMX_SOUND_TRACE=1`: lista os comandos da fila de som e as trocas de música ($7EFFFD).
 - `MMX_VOICE_TRACE=1`: amostra, ganho e volume de cada voz do DSP por quadro.
 - `MMX_SOUND_INJECT="quadro:cmd:param,..."`: põe comandos na fila de som.
 - `MMX_RAM_DUMP="N:pasta"`: grava WRAM (128 KiB), OAM (512) e a tabela alta do OAM (32) a cada N quadros.
 - `MMX_RAM_POKE="quadro:endereço:valor,..."`: escreve bytes na WRAM depois do quadro (hexa).
+- `MMX_ROM_POKE="BBAAAA:valor,..."`: troca bytes da ROM carregada, só na memória (endereço LoROM em hexa). Serve para mudar um ponto de retorno e entrar em qualquer lugar da fase.
 - `MMX_PPU_INFO=quadro`: mostra o modo e os registradores dos planos de fundo e dos sprites. Com `MMX_PPU_DUMP=arquivo`, grava nesse quadro a VRAM, a CGRAM, o OAM e o OAM alto, crus. Com a luz no cenário ou o cenário que brilha ligados, grava também `arquivo.maps`: largura e altura (16 bits cada), o mapa das camadas da imagem (0 fundo, 1 a 4 BG1 a BG4, mais 0x40 nos tiles com prioridade, 0x80 | entrada do OAM, 5 tarja) e o índice da CGRAM de cada pixel.
 - `MMX_AUDIO_CAPTURE=arquivo.wav`: no headless, grava o áudio mixado.
 - `MMX_HUB_TEST=arquivo.png` e `MMX_MENU_TEST=1`: capturas do hub e do menu para testes (`MMX_MENU_TEST=N` põe o cursor no item N do menu do jogo; negativo conta do fim). `MMX_HUB_OPTIONS_TEST=N` abre as opções do jogo no hub com o cursor no item N; `MMX_HUB_NOTICE="texto"` põe um recado no rodapé delas.
-- `MMX_HUB_AUTOPLAY=N`: o hub começa o jogo sozinho N vezes (com a ROM já guardada nas opções); `MMX_TO_HUB_AT=quadro` faz "Voltar ao hub" nesse quadro. Juntos testam a ida e a volta. `MMX_HUB_SELECT="0,1"` escolhe o jogo de cada visita (0 é o X1, 1 o X2).
-- `MMX_OVERCLOCK=N`: com `mmx1.overclock = on`, troca o fator do overclock (testes).
+- `MMX_HUB_AUTOPLAY=N`: o hub começa o jogo sozinho N vezes (com a ROM já guardada nas opções); `MMX_TO_HUB_AT=quadro` faz "Voltar ao hub" nesse quadro. Juntos testam a ida e a volta. `MMX_HUB_SELECT="0,1"` escolhe o jogo de cada visita (0 é o X1, 1 o X2, 2 o X3).
+- `MMX_OVERCLOCK=N`: com a lentidão desligada (`mmx1.slowdown = off`), troca o fator do overclock (testes).
+- Trajetos gravados em janela: passe `--set mmx1.slowdown=on`. Sem isso as telas carregam mais cedo e o trajeto se perde.
 - `MMX_SAVE_PATH=arquivo` e `MMX_STATE_DIR=pasta/`: lugar do salvamento automático e do save state (testes). Em headless, sem elas, os dois ficam desligados, para não mexer nos do usuário. `MMX_SAVE_LOAD=1` (headless) carrega o salvamento no boot. `MMX_STATE_AT="s:N,l:M,g:K"` salva o estado depois do quadro N, carrega depois do M e carrega o jogo salvo depois do K.
 - `MMX_RAM_HOLD="endereço:valor,..."`: escreve os bytes na WRAM depois de cada quadro (vida infinita para testes de trajeto: `0BCF:10`). Com `MMX_RAM_HOLD_UNTIL=N`, só até o quadro N.
 - `MMX_PC_TRACE="BBAAAA,..."`: escreve no stderr o quadro, o PC e A, X e Y cada vez que a CPU emulada passa por um desses endereços (só o que roda no interpretador; com `--recomp on` a rotina precisa estar excluída).
@@ -166,6 +169,18 @@ Senhas: `python -I games/mmx1/scripts/password_pad.py 844121764423` gera o traje
 | `hunter1.pad` | 5000 | o mesmo com os oito chefes vencidos: primeira fase dos X-Hunters |
 
 Gerados por `games/mmx2/scripts/stage_pads.py`; as senhas, por `games/mmx2/scripts/password_pad.py`.
+
+### Trajetos do X3 (games/mmx3/scripts/pads)
+
+| Pad | Até o quadro | O que cobre |
+|---|---|---|
+| `intro.pad` | 8000 | boot, título, GAME START, a conversa com o Zero e o começo da fase de introdução |
+| `menus.pad` | 3600 | OPTION MODE (troca as teclas), volta ao título, PASS WORD com uma senha inválida |
+| `attract.pad` | 18000 | sem entrada: abertura, título e demonstrações |
+| `hornet.pad`, `buffalo.pad`, `beetle.pad`, `seahorse.pad`, `catfish.pad`, `crawfish.pad`, `rhino.pad`, `tiger.pad` | 5000 | senha sem chefes vencidos, seleção de fases (pronta no 2400) e o começo da fase |
+| `doppler1.pad` | 5000 | o mesmo com os oito chefes vencidos (seleção pronta no 2750): primeira fase do laboratório |
+
+Gerados por `games/mmx3/scripts/stage_pads.py`; as senhas, por `games/mmx3/scripts/password_pad.py`.
 
 Os quadros valem para a ROM base do rom.toml. Para conferir um trajeto novo, use `SNESRECOMP_SHOT_FRAMES` e veja os PNGs. Com save states perto do ponto que interessa, cada tentativa leva segundos.
 
@@ -217,7 +232,7 @@ Para o X2 é o mesmo ciclo com outros nomes. Os profiles saem dos trajetos de `g
 python -I tools/recompiler/build_gen.py "roms/Mega Man X2 (USA).sfc" scratch/x2/prof_all.txt games/mmx2/gen --prefix mmx2 --config games/mmx2/config/recomp.toml --fibers
 ```
 
-Os endereços do X2 ficam nos bancos $00-$3F, e a tabela `[recomp.wram]` do recomp.toml diz de onde ler o código que o jogo copia para a WRAM (docs/context/mmx2-motor.md).
+Os endereços do X2 ficam nos bancos $00-$3F, e a tabela `[recomp.wram]` do recomp.toml diz de onde ler o código que o jogo copia para a WRAM (docs/context/mmx2-motor.md). O X3 é igual, trocando `mmx2` por `mmx3` e a ROM (docs/context/mmx3-motor.md).
 
 Opções úteis do bisect_compare.py:
 

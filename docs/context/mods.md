@@ -7,7 +7,7 @@ não traz nenhum mod: o usuário instala os seus.
 
 ## Pasta
 
-`<dados do usuário>/mods/<jogo>/` (X1: `mods/mmx1`, X2: `mods/mmx2`). No Windows os dados ficam
+`<dados do usuário>/mods/<jogo>/` (X1: `mods/mmx1`, X2: `mods/mmx2`, X3: `mods/mmx3`). No Windows os dados ficam
 em `%APPDATA%\maverick-hub\`; no Android, em `Android/data/org.maverickhub.app/files/`
 (dá para abrir pelo USB). `mmx1.mods.dir` troca a pasta (testes).
 

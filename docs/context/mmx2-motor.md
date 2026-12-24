@@ -65,7 +65,7 @@ programa dele desdobra cada objeto em peças.
   tem o x inteiro da peça, $BD é "próxima peça", $DA é o fim da lista e $EC, o
   OAM cheio. O resultado fica em $6000-$61FF.
 - O dono de cada entrada do OAM (120 fps, brilho) sai juntando os dois ganchos:
-  games/mmx2/src/mmx2_sprites.c e games/common/mmx_sprites.
+  games/common/mmx_cx4_sprites.c e games/common/mmx_sprites.
 - O chip recorta as peças em y, mas não em x: grava só 9 bits. No 4:3 não faz
   diferença; no widescreen uma peça distante daria a volta e apareceria do
   outro lado, então o gancho em $72 faz o recorte em x.
@@ -169,22 +169,30 @@ em mmx2_game.c.
 
 Quadros perdidos ($09CF menos $09CB) nos trajetos das fases, do 2450 ao 5000,
 com vida infinita, contando só o jogo (telas de carregamento e recomeços de
-fora). Cada fase tem de 1.000 a 1.500 quadros de jogo:
+fora). Cada fase tem de 1.000 a 1.500 quadros de jogo. Medido em 24/12/2026,
+já com o trecho acelerado:
 
 | Fase | original | widescreen | widescreen + "Sem lentidão" |
 |---|---|---|---|
-| Bubble Crab | 5 | 166 | 0 |
-| X-Hunters 1 | 1 | 131 | 0 |
-| Morph Moth | 14 | 83 | 0 |
-| Flame Stag | 0 | 33 | 0 |
-| Crystal Snail (700 quadros no widescreen) | 17 | 17 | 0 |
-| Wire Sponge | 0 | 14 | 0 |
-| Overdrive Ostrich | 0 | 9 | 0 |
-| Magna Centipede | 0 | 7 | 0 |
+| Bubble Crab | 5 | 112 | 0 |
+| Morph Moth | 14 | 108 | 0 |
+| Crystal Snail | 17 | 28 | 0 |
+| Magna Centipede | 0 | 20 | 0 |
+| X-Hunters 1 | 1 | 14 | 0 |
+| Wire Sponge | 0 | 12 | 0 |
 | Wheel Gator | 0 | 1 | 0 |
+| Flame Stag, Overdrive Ostrich | 0 | 0 | 0 |
 
-O widescreen deixa mais objetos vivos: com ele vale ligar "Sem lentidão". O
-laço de espera é o $00:8100-$00:8105. O `--compare` não liga o overclock: para
+**Trecho acelerado** (24/12/2026, `snes_overclock_section`, vale para os três
+jogos): carregar as linhas e colunas de tiles das margens é trabalho que o
+console não teria, e tirava tempo da lógica do jogo. Enquanto ele roda, a CPU
+emulada fica mais rápida; no resto do quadro, não. Antes disso o X-Hunters 1
+perdia 131 quadros e o Flame Stag, 33. O que sobra vem dos objetos a mais
+vivos na tela larga.
+
+Desde 24/12/2026 os três jogos rodam sempre sem lentidão
+(docs/context/mmx1-lentidao.md); as duas primeiras colunas valem com
+`mmx2.slowdown = on`. O laço de espera é o $00:8100-$00:8105. O `--compare` não liga o overclock: para
 medir, use `MMX_RAM_DUMP` e os dois contadores.
 
 Custo da emulação no PC de desenvolvimento, sem o código recompilado, por
@@ -228,6 +236,11 @@ O que é só do X2:
 - **Janela fechada**: a última luta fecha a janela da PPU em 1 pixel na beira
   (0-0). A margem copia o que vale na beira, e ficava preta. Uma janela de 1
   pixel na beira agora não apaga nada na tela larga (`ppu_inWindow`).
+- **Facho de luz** (24/12/2026): as beiras calculadas pelo Cx4 são guardadas sem
+  corte, e a margem continua o facho (games/common/mmx_cx4_beam.c, feito para o
+  X3; docs/context/mmx3-motor.md).
+- **Saída da fase** (24/12/2026): a sala do chefe escurece com a imagem larga e só
+  depois a tela da arma nova passa para 256 px.
 - **Tremor de tela**: as beiras de espelho aceitam a câmera até 16 px fora do
   limite (`WIDE_EDGE_SHAKE`), senão o espelho piscava nas quedas do Violen.
 
@@ -238,6 +251,59 @@ Sponge e Snail, sala do Zero e do Sigma, segundo Sigma, forma em linhas, saída
 de fase, arma nova, senha, pausa e seleção. Falta ver as salas dos X-Hunters
 nas fases da Moth, da Centipede e do Gator.
 
+## Itens da fase
+
+Emblemas do que falta pegar, como no X1 (docs/context/mmx1-widescreen.md): opção
+`mmx2.widescreen.items`, tabela em games/mmx2/src/mmx2_items.c. O coração (item
+$0B) e o sub-tanque (item $05) levam no parâmetro o próprio bit de $1FD3 e
+$1FD0; a peça da cápsula (objeto da fila 3, id 77) sai da fase ($29:932A, com
+$06:D721 e $06:D7DF).
+
+| Fase | Coração ($1FD3) | Sub-tanque ($1FD0) | Armadura ($1FD0) |
+|---|---|---|---|
+| 1 Morph Moth | $01 | – | corpo $04 |
+| 2 Wire Sponge | $80 | $40 | – |
+| 3 Bubble Crab | $40 | $80 | – |
+| 4 Flame Stag | $02 | $20 | – |
+| 5 Magna Centipede | $08 | $10 | – |
+| 6 Crystal Snail | $10 | – | capacete $01 |
+| 7 Overdrive Ostrich | $04 | – | pernas $08 |
+| 8 Wheel Gator | $20 | – | braços $02 |
+
+Na seleção de fases o chefe sob o cursor sai de $1E81 (linhas de 9 bytes). O
+Shoryuken (terceira fase dos X-Hunters) é segredo e não aparece. Os emblemas
+somem com a barra do chefe ($1F1F) e na saída da fase ($D2 = $0A). Conferido por
+imagem: seleção (os oito chefes), as oito fases, o coração do Morph Moth pego de
+verdade, a luta com seis chefes e a volta à seleção depois de vencer dois.
+
+## Cenário que brilha
+
+games/mmx2/src/mmx2_scenery.c, levantado como no X1 (docs/context/mmx1-brilho.md)
+em todos os pontos de retorno e nos trechos entre eles:
+
+| Fase | Plano | CGRAM | O que é | Halo / luz |
+|---|---|---|---|---|
+| 1 Morph Moth | BG1 | $47 | tubo aceso do casulo | 60 / 60 |
+| 2 Wire Sponge | BG2 | $71 | luzinhas da sala do chefe | 255 / 60 |
+| 3 Bubble Crab | BG1 | $47, $4A, $4D-$4E, $5C | lâmpadas do prédio submerso | 200-255 / 40-90 |
+| 3 Bubble Crab | BG2 | $62-$63, $6E | plantas e luzes do fundo | 90, 200 / 0 |
+| 4 Flame Stag | BG2 | $68-$69, $6D | lava que sobe e o reflexo nos canos | 150 / 255 |
+| 5 Magna Centipede | BG1 | $19-$1B, $1C-$1D | luz azul dos trilhos, lâmpadas do piso | 170, 230 / 40, 50 |
+| 6 Crystal Snail | BG1 | $3D-$3E, $45-$46 | cristais azuis, tubos de luz | 150, 130 / 90 |
+| 6 Crystal Snail | BG2 | $7C | luzinhas do túnel | 230 / 0 |
+| 7 Overdrive Ostrich | BG1 | $38-$39 | lâmpadas do teto da base | 200 / 130 |
+| 8 Wheel Gator | BG1 | $41-$42 | lâmpadas do teto | 200 / 110 |
+| 8 Wheel Gator | BG1 | $31, $38-$39 | olho do dinossauro | 130, 90 / 120, 90 |
+| 10 X-Hunters 2 | BG2 | $54-$57 | luzes das torres | 210 / 60 |
+| 12 X-Hunters 4 | BG1 | $39-$3A | base das cápsulas da revanche | 170 / 90 |
+| Sigma em linhas | BG3 | $01-$03 | a cabeça em aramado verde | 220 / 110 |
+
+A última entrada só vale com o inimigo 94 na tela: os diálogos do BG3 usam as
+mesmas posições da paleta. Olhado e deixado de fora: a grade cor-de-rosa atrás
+das torres do Wire Sponge (BG2 $79; na sala do chefe a mesma cor pinta canos), as
+lâmpadas do segundo trecho do Overdrive Ostrich (BG1 $48-$49, a cor das vigas),
+a introdução e as fases 1 e 3 dos X-Hunters (nada com cor só de luz).
+
 ## Recompilação
 
 Perfis dos trajetos de games/mmx2/scripts/pads, 513 rotinas na lista e 453
@@ -247,9 +313,6 @@ demonstração até o quadro 4600, e as nove fases do 2450 ao 4600.
 
 ## Falta
 
-- "Itens da fase" (emblemas do que falta pegar): a tabela de itens do X2 não
-  foi feita.
-- Catálogo do cenário que brilha.
 - Trajetos que joguem as fases até o fim: os de hoje cobrem o começo. As cenas
   adiante foram vistas por ponto de retorno e escrita na RAM, não jogando.
 - Jogar no Odin.

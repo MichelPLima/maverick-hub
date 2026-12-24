@@ -254,7 +254,10 @@ Partes do cenário que têm luz própria (lava, fios, lâmpadas) ganham halo e,
 com a luz no cenário ligada, também iluminam em volta. Catálogo em
 games/mmx1/src/mmx1_scenery.c: fase ($1F7A), plano (BG1 a BG4) e faixa de
 índices da CGRAM, com a força do halo e da luz em volta (0 a 255). Vale só
-jogando ($D1 = 2 com $D2 = 4).
+jogando ($D1 = 2 com $D2 = 4). Desde 24/12/2026 quem aplica o catálogo é
+`mmx_glow_scenery_tables` (games/common/mmx_glow.c), e o X3 tem o dele
+(games/mmx3/src/mmx3_scenery.c), assim como o X2
+(games/mmx2/src/mmx2_scenery.c; tabela em docs/context/mmx2-motor.md).
 
 Como cada entrada foi levantada:
 

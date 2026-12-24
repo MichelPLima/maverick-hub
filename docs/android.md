@@ -2,7 +2,7 @@
 
 O app Android é o mesmo hub do desktop (core/, backends/ e games/), compilado como biblioteca nativa (`libmain.so`) dentro de um projeto Gradle em platform/android. O SDL2 é compilado da fonte (licença zlib) pelo mesmo CMakeLists.txt da raiz.
 
-**O APK leva o código gerado das ROMs** (games/mmx1/gen e games/mmx2/gen, quando existem). Ele serve para uso pessoal, no aparelho de quem tem a ROM, e não pode ser distribuído. Sem o gen de um jogo, ele roda só no interpretador.
+**O APK leva o código gerado das ROMs** (games/mmx1/gen, games/mmx2/gen e games/mmx3/gen, quando existem). Ele serve para uso pessoal, no aparelho de quem tem a ROM, e não pode ser distribuído. Sem o gen de um jogo, ele roda só no interpretador.
 
 ## Pré-requisitos
 
@@ -97,5 +97,13 @@ adb shell am start -n org.maverickhub.app/.HubActivity --es args "'--recomp on -
 - O X2 roda com `--game mmx2 --recomp on --fibers on`: 453 rotinas, backend asm-x86_64, Cx4, sem erro da seleção de fases até o começo do Bubble Crab. Com widescreen, 120 fps, brilho, luz, profundidade e sombra ligados, os shaders compilaram no OpenGL ES 3.0 (o cenário com eles ligados não foi olhado no emulador, que desenha por software e roda devagar).
 - Emulação em 9 a 13 ms por quadro no emulador, com o código recompilado e sem melhorias.
 - Instalado no Odin em 24/12/2026, 14:39; ainda não aberto lá.
+
+## Resultados do X3 (24/12/2026, emulador x86_64)
+
+- APK release com os três jogos (9,1 MB). O X3 usa `rom-mmx3.bin` na pasta de dados.
+- `--game mmx3 --recomp on --fibers on`: 530 rotinas (42 cedem a vez), começo da fase do Blast Hornet com widescreen, brilho, luz, profundidade, sombra e emblemas dos itens. Emulação em 13,6 ms por quadro. X1 e X2 abertos com o mesmo APK.
+- Ao fechar (Voltar no hub ou "Sair do jogo"), o processo do app acaba junto com a atividade (`HubActivity.onDestroy`, 24/12/2026). Sem isso o Android guardava o processo, e a abertura seguinte rodava o main nativo com as variáveis da vez anterior: o app fechava na hora.
+- Logo depois de o emulador ligar, a tela inicial do Android pode passar na frente do app aberto por `am start`: espere uns 20 s.
+- Não instalado no Odin.
 
 O ícone do app sai de `tools/art/app_icon.py` (desenho próprio com a fonte pesada do core), que grava os `res/mipmap-*/ic_launcher.png`.
