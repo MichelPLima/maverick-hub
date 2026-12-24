@@ -29,6 +29,8 @@ void mmx1_wide_after_load(void);
 /* Pixels a mais de cada lado no próximo quadro (0 = desligado). Liga o PPU
  * largo e os ganchos juntos. */
 void mmx1_wide_set_extra(int extra);
+/* De volta ao hub: tira o PPU largo e os ganchos de desenho. */
+void mmx1_wide_leave(void);
 void mmx1_wide_set_bars(bool on);
 void mmx1_wide_set_hud_edge(bool on);
 /* Pixels da margem esquerda e da direita do último quadro que ficam além dos

@@ -28,6 +28,8 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+#include "app/snes_game.h" /* SnesPresent */
+
 /* Registra os ganchos (antes de snes_hooks_install). */
 void mmx1_glow_init(void);
 /* Esquece o que foi visto (o jogo recomeçou). */
@@ -47,21 +49,13 @@ bool mmx1_glow_enabled(void);
  * de cada tiro na imagem do quadro e anda o histórico dos rastros. */
 void mmx1_glow_after_frame(void);
 
-/* Qual imagem foi enviada ao vídeo (com 120 fps a tela mostra o quadro
- * anterior, depois o do meio). */
-typedef enum Mmx1GlowImage {
-  MMX1_GLOW_CURRENT,  /* a do último quadro (snes_frame_image) */
-  MMX1_GLOW_PREVIOUS, /* a do quadro anterior (guardada pelo 120 fps) */
-  MMX1_GLOW_MIDDLE,   /* a do meio (snes_frame_interp) */
-} Mmx1GlowImage;
-
 /* Depois de video_upload_game: manda a máscara e os rastros dessa imagem (w x
  * h, a mesma que foi enviada). Desligado, não faz nada. */
-void mmx1_glow_present(Mmx1GlowImage which, int w, int h);
+void mmx1_glow_present(SnesPresent which, int w, int h);
 
 /* Antes de video_upload_game: a imagem com o rastro do dash por cima (uma
  * cópia), ou a própria img se não há rastro. */
-const uint32_t *mmx1_glow_image(Mmx1GlowImage which, const uint32_t *img, int w, int h);
+const uint32_t *mmx1_glow_image(SnesPresent which, const uint32_t *img, int w, int h);
 
 extern const char *const mmx1_glow_values[];
 extern const char *const mmx1_glow_labels[];

@@ -3,5 +3,7 @@
 | Código | Onde está | Origem | Licença |
 |---|---|---|---|
 | Fork do `snes/ppu.c` do LakeSnes (widescreen e 120 fps) | backends/snes/lakesnes/ppu.c | LakeSnes, commit f07a9e0 (submódulo ext/LakeSnes do snesrecomp) | MIT, texto em [licenses/LakeSnes.txt](licenses/LakeSnes.txt) e ao lado do fork |
+| Fork do `snes/cart.c` do LakeSnes (cartucho com Cx4) | backends/snes/lakesnes/cart.c | LakeSnes, commit f07a9e0 | MIT, texto em [licenses/LakeSnes.txt](licenses/LakeSnes.txt) |
+| Cx4 (HG51B), portado do ares para C | backends/snes/cx4/cx4.c | ares, commit 620acad1fa87ad7e04abc1994621e21932693064 (component/processor/hg51b e sfc/coprocessor/hitachidsp) | ISC, texto em [licenses/ares.txt](licenses/ares.txt) e ao lado do código |
 
 Os submódulos (snesrecomp, com o LakeSnes dentro) trazem as próprias licenças.

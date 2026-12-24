@@ -823,11 +823,11 @@ void mmx1_glow_after_frame(void) {
 
 /* ---- rastro do dash ------------------------------------------------------ */
 
-const uint32_t *mmx1_glow_image(Mmx1GlowImage which, const uint32_t *img, int w, int h) {
+const uint32_t *mmx1_glow_image(SnesPresent which, const uint32_t *img, int w, int h) {
   if (!s_trail || !img) return img;
-  const Frame *f = which == MMX1_GLOW_PREVIOUS ? &s_frames[s_cur ^ 1] : &s_frames[s_cur];
+  const Frame *f = which == SNES_PRESENT_PREVIOUS ? &s_frames[s_cur ^ 1] : &s_frames[s_cur];
   if (f->w != w || f->h != h) return img;
-  const uint8_t *ent = which == MMX1_GLOW_MIDDLE ? snes_frame_interp_glow() : f->ent;
+  const uint8_t *ent = which == SNES_PRESENT_MIDDLE ? snes_frame_interp_glow() : f->ent;
   if (!ent) return img;
   /* Do mais velho para o mais novo, para o mais novo ficar por cima. */
   const Stamp *draw[AFTER_COUNT];
@@ -1088,10 +1088,10 @@ static bool reveal_setup(VideoReveal *r, const uint8_t *colors, int w) {
   return true;
 }
 
-static void present_light(Mmx1GlowImage which, const Frame *cur, const Frame *f, int w, int h, const uint8_t *emit) {
-  const uint8_t *layers = which == MMX1_GLOW_MIDDLE ? snes_frame_interp_layers() : f->layers;
+static void present_light(SnesPresent which, const Frame *cur, const Frame *f, int w, int h, const uint8_t *emit) {
+  const uint8_t *layers = which == SNES_PRESENT_MIDDLE ? snes_frame_interp_layers() : f->layers;
   /* A imagem do meio usa as entradas do OAM do último quadro. */
-  const Frame *ents = which == MMX1_GLOW_MIDDLE ? cur : f;
+  const Frame *ents = which == SNES_PRESENT_MIDDLE ? cur : f;
   if (!layers) return;
   float weight[256];
   for (int i = 0; i < 256; i++) weight[i] = 0;
@@ -1130,7 +1130,7 @@ static void present_light(Mmx1GlowImage which, const Frame *cur, const Frame *f,
     const Light *L = &f->lights[i];
     if (!emits(L->cat)) continue;
     float x = L->px[0], y = L->py[0];
-    if (which == MMX1_GLOW_MIDDLE && L->npts >= 2) {
+    if (which == SNES_PRESENT_MIDDLE && L->npts >= 2) {
       x = (L->px[0] + L->px[1]) * 0.5f;
       y = (L->py[0] + L->py[1]) * 0.5f;
     }
@@ -1151,22 +1151,22 @@ static void present_light(Mmx1GlowImage which, const Frame *cur, const Frame *f,
   static VideoShadow sh;
   if (shadow) shadow_sources(&sh, ents, f, layers, w, h, lights, cats, n, scale);
   static VideoReveal rv;
-  const uint8_t *colors = which == MMX1_GLOW_MIDDLE ? snes_frame_interp_colors() : f->colors;
+  const uint8_t *colors = which == SNES_PRESENT_MIDDLE ? snes_frame_interp_colors() : f->colors;
   bool reveal = s_light && n > 0 && playing(snes_frame_wram()) && reveal_setup(&rv, colors, w);
   video_upload_reveal(reveal ? &rv : NULL);
   video_upload_light(layers, w, h, w, weight, lights, n, s_light ? emit : NULL, 1.0f, f->depth ? &depth : NULL,
                      shadow ? &sh : NULL);
 }
 
-void mmx1_glow_present(Mmx1GlowImage which, int w, int h) {
+void mmx1_glow_present(SnesPresent which, int w, int h) {
   if (!s_on) return;
   const Frame *cur = &s_frames[s_cur], *prev = &s_frames[s_cur ^ 1];
   /* Quadro do meio com cenário que brilha: máscara e emissão pelos mapas
    * dele (o cenário rolou). */
-  bool mid_scenery = which == MMX1_GLOW_MIDDLE && cur->scenery && cur->w == w && cur->h == h &&
+  bool mid_scenery = which == SNES_PRESENT_MIDDLE && cur->scenery && cur->w == w && cur->h == h &&
                      snes_frame_interp_layers() && snes_frame_interp_colors();
   bool mid_emit = false;
-  const Frame *lf = which == MMX1_GLOW_PREVIOUS ? prev : cur;
+  const Frame *lf = which == SNES_PRESENT_PREVIOUS ? prev : cur;
   if (s_light || lf->depth || (s_shadow && lf->has_player)) {
     const uint8_t *emit = lf->has_emit ? lf->emit : NULL;
     if (mid_scenery && s_light) {
@@ -1177,11 +1177,11 @@ void mmx1_glow_present(Mmx1GlowImage which, int w, int h) {
     if (lf->w == w && lf->h == h) present_light(which, cur, lf, w, h, emit);
   }
   if (s_level <= 0 && !s_world && !s_aura && !s_scenery) return;
-  const Frame *f = which == MMX1_GLOW_PREVIOUS ? prev : cur;
+  const Frame *f = which == SNES_PRESENT_PREVIOUS ? prev : cur;
   if (f->w != w || f->h != h) return;
   const uint8_t *mask = f->mask;
   const uint32_t *color = f->has_color ? f->color : NULL;
-  if (which == MMX1_GLOW_MIDDLE) {
+  if (which == SNES_PRESENT_MIDDLE) {
     /* A imagem do meio tem os sprites do último quadro (as entradas dele),
      * sem os fantasmas: eles vão no meio do caminho desde o quadro desenhado
      * (o anterior). */
@@ -1211,7 +1211,7 @@ void mmx1_glow_present(Mmx1GlowImage which, int w, int h) {
     const Light *L = &f->lights[i];
     if (L->npts < 2 || !L->glow) continue;
     float hx = L->px[0], hy = L->py[0];
-    if (which == MMX1_GLOW_MIDDLE) {
+    if (which == SNES_PRESENT_MIDDLE) {
       /* No quadro do meio a cabeça fica entre a posição de agora e a anterior. */
       hx = (L->px[0] + L->px[1]) * 0.5f;
       hy = (L->py[0] + L->py[1]) * 0.5f;

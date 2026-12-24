@@ -49,6 +49,11 @@ bool snes_hooks_add(uint32_t addr, SnesHookFn fn, void *user) {
   return true;
 }
 
+void snes_hooks_clear(void) {
+  s_count = 0;
+  memset(s_filter, 0, sizeof(s_filter));
+}
+
 void snes_hooks_install(void) {
   if (s_installed || !s_count) return;
   s_prev = g_cpuRecompHook;

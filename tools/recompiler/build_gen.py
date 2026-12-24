@@ -38,8 +38,10 @@ build_gen.py: gera o C recompilado de um jogo a partir de um log de profile.
    (func_table_call_jsr/func_table_call) por snes_call_jsr/snes_call_jsl de
    backends/snes/snes_call.h, cujo fallback para o interpretador não empilha
    retorno sentinela:
-     const GenRoutine gen_routines[]; const int gen_routine_count;
-     const GenTasks gen_tasks;
+     const GenRoutine <prefix>_gen_routines[]; const int <prefix>_gen_routine_count;
+     const GenTasks <prefix>_gen_tasks;
+   Todos os símbolos levam o prefixo do jogo (<prefix>_gen_808000), para o
+   código gerado de vários jogos caber no mesmo executável.
 
 Tudo em <gen> é derivado da ROM e não pode ir para o git.
 """
@@ -54,7 +56,7 @@ REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)
 SNESRECOMP_TOOLS = os.path.join(REPO, "third_party", "snesrecomp", "tools")
 AUTOGEN_EXT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "autogen_ext.py")
 # Versão do formato da tabela acrescentada ao .c; o executável confere.
-GEN_TABLE_VERSION = 4
+GEN_TABLE_VERSION = 5
 
 sys.path.insert(0, SNESRECOMP_TOOLS)
 from callgraph import insn_len, resolve_table  # noqa: E402
@@ -261,7 +263,7 @@ def main():
     ap.add_argument("rom")
     ap.add_argument("profile")
     ap.add_argument("gen_dir")
-    ap.add_argument("--prefix", default="game")
+    ap.add_argument("--prefix", default="game", help="id do jogo: nome do arquivo e prefixo dos símbolos")
     ap.add_argument("--config", help="recomp.toml com [recomp].avoid, [recomp.exclude] e [recomp.tasks]")
     ap.add_argument("--fibers", action="store_true",
                     help="gera também as rotinas que alcançam um ponto de troca de tarefa "
@@ -370,6 +372,9 @@ def main():
     text = text.replace("func_table_call_jsr(", "snes_call_jsr(").replace("func_table_call(", "snes_call_jsl(")
     text = text.replace("#include <snesrecomp/gen_ops.h>",
                         "#include <snesrecomp/gen_ops.h>\n#include \"snes_call.h\"", 1)
+    # O autogen.py nomeia tudo gen_*; dois jogos têm rotinas no mesmo endereço.
+    prefix = args.prefix
+    text = re.sub(r"\bgen_(?=[0-9A-F]{6}\b|register_all\b)", f"{prefix}_gen_", text)
     with open(out_c, "w", encoding="utf-8", newline="\n") as f:
         f.write(text)
     lifted = [int(a, 16) for a in REGISTER_RE.findall(text)]
@@ -378,21 +383,21 @@ def main():
 
     table = ["", "/* Tabela acrescentada por tools/recompiler/build_gen.py. */",
              "typedef struct GenRoutine { unsigned addr; int is_long; int needs_fiber; int entry_p; } GenRoutine;",
-             f"const int gen_table_version = {GEN_TABLE_VERSION};",
-             "const GenRoutine gen_routines[] = {"]
+             f"const int {prefix}_gen_table_version = {GEN_TABLE_VERSION};",
+             f"const GenRoutine {prefix}_gen_routines[] = {{"]
     for addr in lifted:
         table.append(f"    {{0x{addr:06X}, {1 if routines[addr][1] == 'JSL' else 0}, "
                      f"{1 if addr in needs_fiber else 0}, 0x{routines[addr][0] & 0x30:02X}}},")
     if not lifted:
         table.append("    {0, 0, 0, 0},")
     table.append("};")
-    table.append(f"const int gen_routine_count = {len(lifted)};")
+    table.append(f"const int {prefix}_gen_routine_count = {len(lifted)};")
     table.append("/* [recomp.tasks] do recomp.toml (não vem da ROM). */")
     table.append("typedef struct GenTasks { unsigned task_id, task_start; const unsigned *yield; int yield_count;"
                  " const unsigned *exit; int exit_count; } GenTasks;")
     table.append(f"static const unsigned gen_task_yield[] = {{{addr_list(tasks['yield'])}}};")
     table.append(f"static const unsigned gen_task_exit[] = {{{addr_list(tasks['exit'])}}};")
-    table.append(f"const GenTasks gen_tasks = {{0x{tasks['task_id'] or 0:06X}, 0x{tasks['task_start'] or 0:06X}, "
+    table.append(f"const GenTasks {prefix}_gen_tasks = {{0x{tasks['task_id'] or 0:06X}, 0x{tasks['task_start'] or 0:06X}, "
                  f"gen_task_yield, {len(tasks['yield'])}, gen_task_exit, {len(tasks['exit'])}}};")
     with open(out_c, "a", encoding="utf-8", newline="\n") as f:
         f.write("\n".join(table) + "\n")

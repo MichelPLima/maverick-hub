@@ -1,19 +1,21 @@
 /*
- * Mega Man X (X1) — executável de desktop.
+ * Programa dos jogos de SNES do hub: ver snes_game.h.
  *
- * Estado atual: roda a ROM original no modo "timed" do snesrecomp (CPU do
- * LakeSnes com temporização real) e troca rotinas por código recompilado à
- * medida que forem registradas. Sem nenhuma rotina registrada, é o jogo
- * original rodando na infraestrutura do projeto.
+ * Roda a ROM original no modo "timed" do snesrecomp (CPU do LakeSnes com
+ * temporização real) e troca rotinas por código recompilado. Sem nenhuma
+ * rotina em uso, é o jogo original rodando na infraestrutura do projeto.
  *
  * Uso:
- *   mmx1 [--headless] [--record out.mp4] <rom> [--config rom.toml]
- *        [--profile N] [--recomp off|validate|on] [--fibers off|on]
+ *   maverick-hub [--game id] [--headless] [--record out.mp4] <rom>
+ *        [--config rom.toml] [--profile N] [--recomp off|validate|on]
+ *        [--fibers off|on] ...
  *
+ *   --game     o jogo (mmx1, mmx2...). Sem ele, a ROM diz qual é, pelo
+ *              SHA-256
  *   --config   rom.toml usado na conferência (padrão: o do repositório)
  *   --profile  liga o profiler de chamadas JSR/JSL e, ao sair, imprime no
  *              stderr as N rotinas mais chamadas (entrada do build_gen.py)
- *   --recomp   o que fazer com as rotinas geradas em games/mmx1/gen:
+ *   --recomp   o que fazer com as rotinas geradas em games/<id>/gen:
  *                off       não usa (padrão): tudo roda na CPU emulada
  *                validate  roda a ROM, mas confere cada rotina gerada contra
  *                          a original a cada chamada; relatório ao sair
@@ -99,14 +101,8 @@ extern Snes *snesrecomp_get_snes(void);
 #include "mods/mods.h"
 #include "mods/patch.h"
 #include "util/fs.h"
-#include "mmx1_msu.h"
-#include "mmx1_items.h"
-#include "mmx1_save.h"
+#include "snes_game.h"
 #include "snes_overclock.h"
-#include "mmx1_wide.h"
-#include "mmx1_diff.h"
-#include "mmx1_glow.h"
-#include "mmx1_motion.h"
 #include "snes_hooks.h"
 #include "options/options.h"
 #include "pad_script.h"
@@ -120,31 +116,26 @@ extern Snes *snesrecomp_get_snes(void);
 #include "ui/save_icon.h"
 #include "video/video.h"
 
-/* Texto do games/mmx1/config/rom.toml, embutido pelo CMake (k_mmx1_rom_toml). */
-#include "mmx1_rom_toml.h"
+/* O jogo desta execução (ou o escolhido no hub). */
+static const SnesGame *const *g_games;
+static int g_game_count;
+static const SnesGame *g_game;
 
-#ifdef MMX1_HAS_GEN
-/* Gerados por tools/recompiler/build_gen.py em games/mmx1/gen/mmx1_gen.c. */
-#define MMX1_GEN_TABLE_VERSION 4
-typedef struct GenRoutine {
-  unsigned addr;
-  int is_long;
-  int needs_fiber;
-  int entry_p; /* bits M/X do P com que o código foi gerado */
-} GenRoutine;
-typedef struct GenTasks {
-  unsigned task_id, task_start;
-  const unsigned *yield;
-  int yield_count;
-  const unsigned *exit;
-  int exit_count;
-} GenTasks;
-extern const int gen_table_version;
-extern const GenRoutine gen_routines[];
-extern const int gen_routine_count;
-extern const GenTasks gen_tasks;
-void gen_register_all(void);
-#endif
+/* Mensagens no stderr com o id do jogo na frente. */
+#define LOG(...) (fprintf(stderr, "%s: ", g_game ? g_game->id : "hub"), fprintf(stderr, __VA_ARGS__))
+
+/* Chave de opção do jogo atual: "widescreen" -> "mmx1.widescreen". O texto
+ * vale até a oitava chamada seguinte. */
+static const char *game_key(const char *name) {
+  static char buf[8][96];
+  static int next;
+  char *b = buf[next++ & 7];
+  snprintf(b, sizeof(buf[0]), "%s.%s", g_game->id, name);
+  return b;
+}
+static bool game_opt_bool(const Options *o, const char *name, bool def) {
+  return options_get_bool(o, game_key(name), def);
+}
 
 typedef enum RecompMode { RECOMP_OFF, RECOMP_VALIDATE, RECOMP_ON } RecompMode;
 
@@ -180,7 +171,7 @@ static struct {
 static int g_interp_shot_n = 0;
 static const char *g_load_state = NULL;
 static long g_start_frame = 0; /* quadro do --load-state */
-static bool g_widescreen;      /* mmx1.widescreen */
+static bool g_widescreen;      /* <id>.widescreen */
 static bool g_interp;          /* video.interpolation (120 fps) */
 static Uint64 g_perf_interp, g_perf_swap; /* --perf: quadro do meio e espera na troca de buffers */
 static bool g_held_valid; /* 120 fps: há um quadro anterior guardado */
@@ -188,11 +179,11 @@ static const char *g_option_at; /* --option-at (ou MMX_OPTION_AT): testes */
 
 /* 120 fps só faz sentido numa tela de 100 Hz ou mais (ou sem vsync). */
 static bool interp_display_ok(void) { return host_display_hz() >= 100 || !host_vsync(); }
-static int g_wide_fixed = -1;  /* mmx1.widescreen.extra: pixels de cada lado; -1 = pela janela */
+static int g_wide_fixed = -1;  /* <id>.widescreen.extra: pixels de cada lado; -1 = pela janela */
 
 /* Pixels a mais de cada lado para preencher a janela (ou o fixo da opção). */
 static int wide_extra(bool headless) {
-  if (!g_widescreen) return 0;
+  if (!g_widescreen || !g_game->set_wide_extra) return 0;
   if (g_wide_fixed >= 0) return g_wide_fixed;
   if (headless) return 64;
   int fw, fh;
@@ -208,23 +199,18 @@ static int wide_extra(bool headless) {
   return extra < 0 ? 0 : extra;
 }
 static long g_exit_frame = -1;
-static unsigned long g_irq_timing_frames, g_slot6_timing_frames, g_nmi_flag_frames,
-    g_nmi_count_frames; /* ver mmx1_compare_mask */
 
 static void report_at_exit(void) {
   if (g_profile_top > 0) recomp_timed_profile_dump(g_profile_top);
   if (g_recomp_mode == RECOMP_VALIDATE) recomp_timed_validate_report();
   if (g_recomp_mode == RECOMP_ON && !g_fibers)
-    fprintf(stderr, "mmx1: %lu chamadas desviadas para código recompilado\n",
+    LOG("%lu chamadas desviadas para código recompilado\n",
             recomp_timed_intercept_hits());
   if (g_fibers) snes_tasks_report();
   if (g_recomp_mode == RECOMP_ON) snes_call_report();
   if (g_compare) {
     snes_compare_report();
-    fprintf(stderr, "mmx1: ignorados por temporização: $0BA0 (cadeia de IRQ) em %lu quadros, "
-            "slot 6 em %lu quadros, $0B9D/$A0 (fim do laço do escalonador) em %lu quadros, "
-            "$0B9E (NMI na virada do quadro) em %lu quadros\n",
-            g_irq_timing_frames, g_slot6_timing_frames, g_nmi_flag_frames, g_nmi_count_frames);
+    if (g_game && g_game->compare_report) g_game->compare_report();
   }
 }
 
@@ -244,7 +230,7 @@ static int cmp_unsigned(const void *a, const void *b) {
 static bool load_only_list(const char *path) {
   FILE *f = fopen(path, "r");
   if (!f) {
-    fprintf(stderr, "mmx1: não foi possível ler %s\n", path);
+    LOG("não foi possível ler %s\n", path);
     return false;
   }
   char line[256];
@@ -268,171 +254,83 @@ static bool load_only_list(const char *path) {
   return true;
 }
 
-#ifdef MMX1_HAS_GEN
+static const SnesGenRoutine *gen_routine(int i) { return &g_game->gen->routines[i]; }
+static int gen_count(void) { return *g_game->gen->routine_count; }
+
 static bool routine_selected(int i) {
-  int end = g_range_end < 0 || g_range_end > gen_routine_count ? gen_routine_count : g_range_end;
+  int end = g_range_end < 0 || g_range_end > gen_count() ? gen_count() : g_range_end;
   int begin = g_range_begin < 0 ? 0 : g_range_begin;
   if (i < begin || i >= end) return false;
   if (!g_only_set) return true;
   if (g_only_n == 0) return false;
-  unsigned key = gen_routines[i].addr;
+  unsigned key = gen_routine(i)->addr;
   return bsearch(&key, g_only, (size_t)g_only_n, sizeof(unsigned), cmp_unsigned) != NULL;
 }
-#endif
 
 /* Registra as rotinas geradas. Com fibers, a interceptação é do backend de
  * tarefas e precisa vir depois de recomp_timed_recomp_enable (ver main). */
 static bool setup_recomp(RecompMode mode) {
   if (mode == RECOMP_OFF) return true;
-#ifdef MMX1_HAS_GEN
-  if (gen_table_version != MMX1_GEN_TABLE_VERSION) {
-    fprintf(stderr, "mmx1: games/mmx1/gen foi gerado por outra versão do build_gen.py;"
-                    " gere de novo\n");
+  if (!g_game->gen) {
+    LOG("este build não tem código gerado (games/%s/gen).\n"
+        "  Gere com tools/recompiler/build_gen.py e rode o CMake de novo.\n", g_game->id);
     return false;
   }
-  gen_register_all();
+  if (*g_game->gen->version != SNES_GEN_TABLE_VERSION) {
+    LOG("games/%s/gen foi gerado por outra versão do build_gen.py; gere de novo\n", g_game->id);
+    return false;
+  }
+  g_game->gen->register_all();
   if (g_fibers) return true;
   int used = 0, skipped = 0;
-  for (int i = 0; i < gen_routine_count; i++) {
+  for (int i = 0; i < gen_count(); i++) {
     if (!routine_selected(i)) continue;
-    if (gen_routines[i].needs_fiber) { /* cede a vez: só com --fibers on */
+    const SnesGenRoutine *gr = gen_routine(i);
+    if (gr->needs_fiber) { /* cede a vez: só com --fibers on */
       skipped++;
       continue;
     }
     if (mode == RECOMP_VALIDATE)
-      recomp_timed_add_validate(gen_routines[i].addr, gen_routines[i].is_long != 0);
+      recomp_timed_add_validate(gr->addr, gr->is_long != 0);
     else
-      recomp_timed_add_intercept(gen_routines[i].addr, gen_routines[i].is_long != 0);
+      recomp_timed_add_intercept(gr->addr, gr->is_long != 0);
     used++;
   }
-  fprintf(stderr, "mmx1: %d rotinas geradas, modo %s: %d usadas, %d precisam de fiber\n",
-          gen_routine_count, mode == RECOMP_VALIDATE ? "validate" : "on", used, skipped);
+  LOG("%d rotinas geradas, modo %s: %d usadas, %d precisam de fiber\n", gen_count(),
+      mode == RECOMP_VALIDATE ? "validate" : "on", used, skipped);
   return true;
-#else
-  fprintf(stderr,
-          "mmx1: este build não tem código gerado (games/mmx1/gen/mmx1_gen.c).\n"
-          "  Gere com tools/recompiler/build_gen.py e rode o CMake de novo.\n");
-  return false;
-#endif
 }
 
 static bool setup_fibers(void) {
-#ifdef MMX1_HAS_GEN
+  const SnesGenTasks *gt = g_game->gen->tasks;
   SnesTaskConfig cfg;
   memset(&cfg, 0, sizeof(cfg));
-  cfg.task_id_addr = gen_tasks.task_id;
-  cfg.task_start_pc = gen_tasks.task_start;
-  if (gen_tasks.yield_count > SNES_TASKS_MAX_POINTS || gen_tasks.exit_count > SNES_TASKS_MAX_POINTS ||
-      !gen_tasks.task_id) {
-    fprintf(stderr, "mmx1: [recomp.tasks] incompleto ou grande demais no código gerado\n");
+  cfg.task_id_addr = gt->task_id;
+  cfg.task_start_pc = gt->task_start;
+  if (gt->yield_count > SNES_TASKS_MAX_POINTS || gt->exit_count > SNES_TASKS_MAX_POINTS || !gt->task_id) {
+    LOG("[recomp.tasks] incompleto ou grande demais no código gerado\n");
     return false;
   }
-  cfg.yield_count = gen_tasks.yield_count;
-  for (int i = 0; i < cfg.yield_count; i++) cfg.yield_points[i] = gen_tasks.yield[i];
-  cfg.exit_count = gen_tasks.exit_count;
-  for (int i = 0; i < cfg.exit_count; i++) cfg.exit_points[i] = gen_tasks.exit[i];
+  cfg.yield_count = gt->yield_count;
+  for (int i = 0; i < cfg.yield_count; i++) cfg.yield_points[i] = gt->yield[i];
+  cfg.exit_count = gt->exit_count;
+  for (int i = 0; i < cfg.exit_count; i++) cfg.exit_points[i] = gt->exit[i];
   if (!snes_tasks_enable(&cfg)) return false;
   int used = 0, fiber_only = 0;
-  for (int i = 0; i < gen_routine_count; i++) {
+  for (int i = 0; i < gen_count(); i++) {
     if (!routine_selected(i)) continue;
-    snes_tasks_add_intercept(gen_routines[i].addr, gen_routines[i].is_long != 0,
-                             (uint8_t)gen_routines[i].entry_p);
+    const SnesGenRoutine *gr = gen_routine(i);
+    snes_tasks_add_intercept(gr->addr, gr->is_long != 0, (uint8_t)gr->entry_p);
     used++;
-    fiber_only += gen_routines[i].needs_fiber != 0;
+    fiber_only += gr->needs_fiber != 0;
   }
-  fprintf(stderr, "mmx1: %d rotinas geradas, modo on com fibers: %d usadas (%d cedem a vez)\n",
-          gen_routine_count, used, fiber_only);
-  return true;
-#else
-  return false;
-#endif
-}
-
-/* Comparador por quadro: o que não importa no fim de um quadro do X1
- * (ver docs/context/mmx1-escalonador.md). */
-static void mark_dead_stacks(const uint8_t *wram, uint8_t *ignore) {
-  /* Pilha do escalonador e das tarefas: o que fica abaixo do S é lixo de
-   * interrupções e chamadas antigas, e depende de quando o NMI caiu. */
-  for (int slot = 0; slot < 7; slot++) {
-    const uint8_t *t = wram + 0x30 + slot * 0x10;
-    uint16_t top = (uint16_t)(t[6] | (t[7] << 8)); /* $36,x: topo */
-    uint16_t base = (uint16_t)(top - 0x3F);
-    uint16_t live = (uint16_t)(t[4] | (t[5] << 8)); /* $34,x: S salvo */
-    uint16_t last_dead = t[0] == 2 && live >= base && live <= top ? live : top;
-    if (top >= 0x013F && top <= 0x02BF) snes_compare_mark(ignore, 0x7E0000u + base, 0x7E0000u + last_dead);
-  }
-  snes_compare_mark(ignore, 0x7E02C0, 0x7E02FF); /* pilha do escalonador */
-}
-
-static void mmx1_compare_mask(const uint8_t *rom, const uint8_t *rec, const uint8_t *before,
-                              uint8_t *ignore) {
-  mark_dead_stacks(rom, ignore);
-  mark_dead_stacks(rec, ignore);
-  /* $0BA0: a cadeia de IRQ da tela terminou. Uma rotina nativa roda de uma
-   * vez e a IRQ só é atendida quando ela volta; se demorar mais que o
-   * intervalo entre duas IRQs, uma se perde e o NMI pula os uploads daquele
-   * quadro (como um lag). É temporização, não lógica: conta à parte. */
-  if (rom[0x0BA0] != rec[0x0BA0]) {
-    g_irq_timing_frames++;
-    snes_compare_mark(ignore, 0x7E0BA0, 0x7E0BA0);
-  }
-  /* Fim do laço do escalonador. $0B9D: o NMI grava $FF e o laço zera em
-   * $8080CC, depois de passar por todos os slots. $A0: o slot em que o laço
-   * está ($60 = slot 6, o descompressor, que fica com a CPU até o NMI). No
-   * mesmo quadro lógico e sem tarefa dos slots 0 a 5 rodando, um lado ainda
-   * percorrendo os slots e o outro já no fim (ou no slot 6) é temporização:
-   * o código nativo chega lá antes. */
-  bool loop_flag = rom[0x0B9D] != rec[0x0B9D] && (rom[0x0B9D] | rec[0x0B9D]) == 0xFF &&
-                   (rom[0x0B9D] == 0 || rec[0x0B9D] == 0);
-  bool loop_slot = rom[0xA0] != rec[0xA0] && (rom[0xA0] == 0x60 || rec[0xA0] == 0x60);
-  if (loop_flag || loop_slot) {
-    g_nmi_flag_frames++;
-    snes_compare_mark(ignore, 0x7E0B9D, 0x7E0B9D);
-    snes_compare_mark(ignore, 0x7E00A0, 0x7E00A0);
-  }
-  /* $0B9E conta NMIs. Cada quadro é comparado a partir do mesmo estado, então
-   * uma diferença de 1 quer dizer que o NMI caiu antes da virada do quadro de
-   * um lado e depois do outro (o código nativo chega antes a uma escrita em
-   * $4200 que dispara o NMI). Se o handler fez algo diferente, aparece nos
-   * outros bytes. */
-  if ((uint8_t)(rom[0x0B9E] - rec[0x0B9E] + 1) <= 2 && rom[0x0B9E] != rec[0x0B9E]) {
-    g_nmi_count_frames++;
-    snes_compare_mark(ignore, 0x7E0B9E, 0x7E0B9E);
-  }
-  /* Estado do slot 6 (descompressor): rodando ou já terminado depende de
-   * quanto ele andou até o NMI. */
-  if ((rom[0x90] != rec[0x90] && (rom[0x90] == 3 || rec[0x90] == 3)) || rom[0xF4] != rec[0xF4]) {
-    g_slot6_timing_frames++;
-    snes_compare_mark(ignore, 0x7E0090, 0x7E009F);
-    snes_compare_mark(ignore, 0x7E00F4, 0x7E00F4);
-  }
-  /* Descompressor do slot 6 ($F4 ligado): ele cede a vez conforme o momento
-   * do NMI, então o quanto andou por quadro depende da temporização. A saída
-   * vai para o banco $7F a partir de $7F0000 e pode passar de $7F8000; o
-   * ponteiro de escrita fica em registrador. No banco $7F, um byte só é
-   * ignorado se um dos lados ainda não o escreveu neste quadro (igual ao
-   * início do quadro): a frente de escrita. Se os dois escreveram valores
-   * diferentes, é divergência. */
-  if (rom[0xF4] || rec[0xF4] || before[0xF4]) {
-    snes_compare_mark(ignore, 0x7E0000, 0x7E0002); /* contadores do laço dele */
-    snes_compare_mark(ignore, 0x7E00F5, 0x7E00FB);
-    for (uint32_t i = 0x10000; i < 0x20000; i++)
-      if (rom[i] != rec[i] && (rom[i] == before[i] || rec[i] == before[i]))
-        snes_compare_mark(ignore, 0x7E0000 + i, 0x7E0000 + i);
-  }
-}
-
-/* A lógica do quadro terminou se nenhuma tarefa dos slots 0 a 5 está rodando
- * (estado 3). O slot 6 é o descompressor, que roda até o NMI. */
-static bool mmx1_frame_done(const uint8_t *wram) {
-  for (int slot = 0; slot < 6; slot++)
-    if (wram[0x30 + slot * 0x10] == 3) return false;
+  LOG("%d rotinas geradas, modo on com fibers: %d usadas (%d cedem a vez)\n", gen_count(), used, fiber_only);
   return true;
 }
 
 static void print_usage(void) {
   fprintf(stderr,
-          "uso: mmx1 [--headless] [--record out.mp4] <rom> [--config rom.toml]\n"
+          "uso: maverick-hub [--game id] [--headless] [--record out.mp4] <rom> [--config rom.toml]\n"
           "          [--profile N] [--recomp off|validate|on] [--recomp-range a:b]\n"
           "          [--recomp-only arquivo]\n"
           "          [--fibers off|on] [--compare N] [--pad arquivo]\n"
@@ -445,10 +343,10 @@ static void print_usage(void) {
 /* rom.toml: o do --config, ou o embutido. */
 static char g_rom_toml_buf[8192];
 static const char *rom_toml_text(const char *config_path) {
-  if (!config_path) return k_mmx1_rom_toml;
+  if (!config_path) return g_game->rom_toml;
   FILE *f = fopen(config_path, "rb");
   if (!f) {
-    fprintf(stderr, "mmx1: não foi possível abrir %s\n", config_path);
+    LOG("não foi possível abrir %s\n", config_path);
     return NULL;
   }
   size_t n = fread(g_rom_toml_buf, 1, sizeof(g_rom_toml_buf) - 1, f);
@@ -461,21 +359,20 @@ static bool verify_rom(const char *toml, const char *rom_path) {
   RomSpec spec;
   char err[512];
   if (!toml || !rom_spec_parse(toml, "rom.toml", &spec, err, sizeof(err))) {
-    fprintf(stderr, "mmx1: %s\n", err);
+    LOG("%s\n", err);
     return false;
   }
   RomVerifyResult result;
   RomVerifyStatus status = rom_verify_file(rom_path, &spec, &result);
   if (status == ROM_VERIFY_OK) {
-    fprintf(stderr, "mmx1: ROM conferida: %s%s\n", spec.title,
+    LOG("ROM conferida: %s%s\n", spec.title,
             result.had_copier_header ? " (header de copiador ignorado)" : "");
     return true;
   }
   if (status == ROM_VERIFY_IO_ERROR) {
-    fprintf(stderr, "mmx1: não foi possível ler %s\n", rom_path);
+    LOG("não foi possível ler %s\n", rom_path);
   } else {
-    fprintf(stderr,
-            "mmx1: a ROM não é a esperada (%s).\n"
+    LOG("a ROM não é a esperada (%s).\n"
             "  esperado: %s, sha256 %s\n"
             "  recebido: sha256 %s\n",
             rom_verify_status_name(status), spec.title, spec.sha256, result.sha256);
@@ -537,18 +434,19 @@ static const char *const k_volume_labels[] = {"0%", "10%", "20%", "30%", "40%", 
 #define SOON "Em desenvolvimento: ainda não disponível."
 
 /* Mods (core/mods): pacotes MSU-1 e patches de tradução na pasta
- * <dados do usuário>/mods/mmx1. As escolhas do menu são montadas na hora,
+ * <dados do usuário>/mods/<jogo>. As escolhas do menu são montadas na hora,
  * pelo que estiver instalado. */
 #define MAX_MOD_CHOICES 48
 #define MOD_LABEL_MAX 28
 static ModList g_mods;
 static char g_mods_root[1100];
-static char g_legacy_msu[1100], g_legacy_prefix[128]; /* pasta msu1/mmx1, de antes dos mods */
+static char g_legacy_msu[1100], g_legacy_prefix[128]; /* pasta msu1/<jogo>, de antes dos mods */
 static bool g_legacy_has;
 static const char *g_music_values[MAX_MOD_CHOICES + 3], *g_music_labels[MAX_MOD_CHOICES + 3];
 static const char *g_patch_values[MAX_MOD_CHOICES + 2], *g_patch_labels[MAX_MOD_CHOICES + 2];
 static char g_mod_label_buf[2 * MAX_MOD_CHOICES][MOD_LABEL_MAX + 4];
 static char g_music_help[160], g_patch_help[160];
+static char g_music_key[96], g_patch_key[96]; /* "<id>.mods.music" e "<id>.mods.patch" */
 static char g_patched_rom[1200]; /* ROM com o patch aplicado, pronta para carregar */
 
 static void mods_refresh(void) {
@@ -590,43 +488,46 @@ static void mods_refresh(void) {
 static void mods_setup(const Options *o) {
   const char *pref = host_pref_path();
   char def_root[1100];
-  snprintf(def_root, sizeof(def_root), "%smods%cmmx1", pref,
+  snprintf(def_root, sizeof(def_root), "%smods%c%s", pref,
 #ifdef _WIN32
-           '\\'
+           '\\',
 #else
-           '/'
+           '/',
 #endif
-  );
-  snprintf(g_mods_root, sizeof(g_mods_root), "%s", options_get(o, "mmx1.mods.dir", def_root));
+           g_game->id);
+  snprintf(g_music_key, sizeof(g_music_key), "%s.mods.music", g_game->id);
+  snprintf(g_patch_key, sizeof(g_patch_key), "%s.mods.patch", g_game->id);
+  snprintf(g_mods_root, sizeof(g_mods_root), "%s", options_get(o, game_key("mods.dir"), def_root));
   char def_legacy[1100];
-  snprintf(def_legacy, sizeof(def_legacy), "%smsu1/mmx1", pref);
-  snprintf(g_legacy_msu, sizeof(g_legacy_msu), "%s", options_get(o, "mmx1.msu1.dir", def_legacy));
+  snprintf(def_legacy, sizeof(def_legacy), "%smsu1/%s", pref, g_game->id);
+  snprintf(g_legacy_msu, sizeof(g_legacy_msu), "%s", options_get(o, game_key("msu1.dir"), def_legacy));
   int tracks = 0;
   char track_dir[1100];
   g_legacy_has = mods_find_tracks(g_legacy_msu, track_dir, sizeof(track_dir), g_legacy_prefix,
                                   sizeof(g_legacy_prefix), &tracks);
   if (g_legacy_has) {
     snprintf(g_legacy_msu, sizeof(g_legacy_msu), "%s", track_dir);
-    const char *prefix = options_get(o, "mmx1.msu1.prefix", NULL);
+    const char *prefix = options_get(o, game_key("msu1.prefix"), NULL);
     if (prefix) snprintf(g_legacy_prefix, sizeof(g_legacy_prefix), "%s", prefix);
   }
   mods_refresh();
 }
 
 /* Música: o pacote escolhido em Mods > Músicas. Sem escolha gravada, vale a
- * opção antiga mmx1.msu1 (pasta msu1/mmx1). */
+ * opção antiga <id>.msu1 (pasta msu1/<id>). */
 static void apply_music_mod(const Options *o) {
-  const char *v = options_get(o, "mmx1.mods.music", NULL);
-  if (!v) v = options_get_bool(o, "mmx1.msu1", false) ? "msu1" : "off";
+  if (!g_game->msu_set_enabled) return;
+  const char *v = options_get(o, g_music_key, NULL);
+  if (!v) v = game_opt_bool(o, "msu1", false) ? "msu1" : "off";
   const Mod *m = mods_find(&g_mods, MOD_MUSIC, v);
   if (m) {
     msu_pcm_set_location(m->path, m->prefix);
-    mmx1_msu_set_enabled(true);
+    g_game->msu_set_enabled(true);
   } else if (strcmp(v, "msu1") == 0 && g_legacy_has) {
     msu_pcm_set_location(g_legacy_msu, g_legacy_prefix);
-    mmx1_msu_set_enabled(true);
+    g_game->msu_set_enabled(true);
   } else {
-    mmx1_msu_set_enabled(false);
+    g_game->msu_set_enabled(false);
   }
 }
 
@@ -648,7 +549,7 @@ static size_t ips_header_skip(const char *name) {
  * -1 = erro (mensagem em err). */
 static int prepare_patched_rom(const Options *o, const char *rom_path, char *err, size_t err_n) {
   g_patched_rom[0] = 0;
-  const char *v = options_get(o, "mmx1.mods.patch", "off");
+  const char *v = options_get(o, g_patch_key, "off");
   if (strcmp(v, "off") == 0) return 0;
   const Mod *m = mods_find(&g_mods, MOD_PATCH, v);
   if (!m) {
@@ -674,7 +575,7 @@ static int prepare_patched_rom(const Options *o, const char *rom_path, char *err
     snprintf(err, err_n, "%s: %s.", m->name, tr(rom ? patch_status_text(st) : "não foi possível ler a ROM"));
     return -1;
   }
-  snprintf(g_patched_rom, sizeof(g_patched_rom), "%smmx1-mod.sfc", host_pref_path());
+  snprintf(g_patched_rom, sizeof(g_patched_rom), "%s%s-mod.sfc", host_pref_path(), g_game->id);
   bool ok = fs_write_all(g_patched_rom, out, out_n);
   free(out);
   if (!ok) {
@@ -682,20 +583,21 @@ static int prepare_patched_rom(const Options *o, const char *rom_path, char *err
     g_patched_rom[0] = 0;
     return -1;
   }
-  fprintf(stderr, "mmx1: tradução %s aplicada (%s)\n", m->name, m->id);
+  LOG("tradução %s aplicada (%s)\n", m->name, m->id);
   return 1;
 }
 
 /* "Jogo - Opções" no idioma atual (refeito quando o idioma muda). */
 static char g_options_title[128];
-static const char *g_options_game = "Mega Man X";
+static const char *g_options_game = "";
 static const char *options_title(const char *game) {
   g_options_game = game;
   snprintf(g_options_title, sizeof(g_options_title), "%s - %s", game, tr("Opções"));
   return g_options_title;
 }
 
-static const MenuItem k_menu_items[] = {
+/* Começo do menu, antes das seções do jogo (SnesGame.menu). */
+static const MenuItem k_menu_head[] = {
     {MENU_ITEM_HEADER, "Geral", NULL, NULL, NULL, 0, 0, NULL},
     {MENU_ITEM_CHOICE, "Idioma", "ui.language", i18n_values, i18n_labels, 0, 0, NULL},
     {MENU_ITEM_HEADER, "Vídeo", NULL, NULL, NULL, 0, 0, NULL},
@@ -709,40 +611,12 @@ static const MenuItem k_menu_items[] = {
 #ifndef __ANDROID__ /* no Android é sempre tela cheia */
     {MENU_ITEM_CHOICE, "Tela cheia", "video.fullscreen", k_off_on, k_no_yes, 0, 0, NULL},
 #endif
-    {MENU_ITEM_HEADER, "Jogo", NULL, NULL, NULL, 0, 0, NULL},
-    {MENU_ITEM_CHOICE, "Dificuldade", "mmx1.difficulty", mmx1_diff_values, mmx1_diff_labels, MMX1_DIFF_DEFAULT, 0, NULL},
-    {MENU_ITEM_HEADER, "Melhorias", NULL, NULL, NULL, 0, 0, NULL},
-    {MENU_ITEM_CHOICE, "Widescreen", "mmx1.widescreen", k_off_on, k_no_yes, 0, 0, NULL},
-    {MENU_ITEM_CHOICE, "Itens da fase", "mmx1.widescreen.items", k_off_on, k_no_yes, 1, 0, NULL,
-     "Com widescreen: na margem, o que falta pegar na fase."},
-    {MENU_ITEM_CHOICE, "120 fps", "video.interpolation", k_off_on, k_no_yes, 0, 0, NULL},
-    {MENU_ITEM_CHOICE, "Sem lentidão", "mmx1.overclock", k_off_on, k_no_yes, 0, 0, NULL,
-     "CPU do console mais rápida: acaba a lentidão das cenas cheias."},
-    {MENU_ITEM_CHOICE, "Sprites sem limite", "video.sprite_unlimited", k_off_on, k_no_yes, 0, 0, NULL,
-     "Mostra todos os sprites de cada linha: nada some nas cenas cheias."},
-    {MENU_ITEM_CHOICE, "Salvamento automático", "mmx1.autosave", k_off_on, k_no_yes, 0, 0, NULL,
-     "Grava o progresso ao pegar um item e ao vencer um chefe."},
-    /* Remaster visual: efeitos novos por cima da imagem original. */
-    {MENU_ITEM_HEADER, "Aprimoramentos visuais", NULL, NULL, NULL, 0, 0, NULL},
-    {MENU_ITEM_CHOICE, "Brilho dos tiros", "mmx1.visual.glow", mmx1_glow_values, mmx1_glow_labels, 0, 0, NULL,
-     "Os tiros do X brilham com a própria cor e deixam rastro."},
-    {MENU_ITEM_CHOICE, "Brilho dos inimigos", "mmx1.visual.glow_world", k_off_on, k_no_yes, 0, 0, NULL,
-     "Tiros dos inimigos, explosões e itens também brilham."},
-    {MENU_ITEM_CHOICE, "Aura da carga", "mmx1.visual.charge_aura", k_off_on, k_no_yes, 0, 0, NULL,
-     "Enquanto o tiro carrega, o X brilha em volta na cor da carga."},
-    {MENU_ITEM_CHOICE, "Rastro do dash", "mmx1.visual.dash_trail", k_off_on, k_no_yes, 0, 0, NULL,
-     "No dash, imagens do X ficam para trás."},
-    {MENU_ITEM_CHOICE, "Luz no cenário", "mmx1.visual.scene_light", k_off_on, k_no_yes, 0, 0, NULL,
-     "Tiros, carga e explosões iluminam o cenário em volta."},
-    {MENU_ITEM_CHOICE, "Cenário que brilha", "mmx1.visual.glow_scenery", k_off_on, k_no_yes, 0, 0, NULL,
-     "Lava, fios e luzes do cenário brilham em algumas fases."},
-    {MENU_ITEM_CHOICE, "Profundidade", "mmx1.visual.depth", k_off_on, k_no_yes, 0, 0, NULL,
-     "O fundo distante fica suave e enevoado, como se estivesse longe."},
-    {MENU_ITEM_CHOICE, "Sombra do X", "mmx1.visual.x_shadow", k_off_on, k_no_yes, 0, 0, NULL,
-     "Tiros e explosões perto do X projetam a sombra dele no cenário."},
+};
+/* Fim do menu, depois das seções do jogo. */
+static const MenuItem k_menu_tail[] = {
     {MENU_ITEM_HEADER, "Mods", NULL, NULL, NULL, 0, 0, NULL},
-    {MENU_ITEM_CHOICE, "Músicas", "mmx1.mods.music", g_music_values, g_music_labels, 0, 0, NULL, g_music_help},
-    {MENU_ITEM_CHOICE, "Tradução", "mmx1.mods.patch", g_patch_values, g_patch_labels, 0, 0, NULL, g_patch_help},
+    {MENU_ITEM_CHOICE, "Músicas", g_music_key, g_music_values, g_music_labels, 0, 0, NULL, g_music_help},
+    {MENU_ITEM_CHOICE, "Tradução", g_patch_key, g_patch_values, g_patch_labels, 0, 0, NULL, g_patch_help},
     {MENU_ITEM_HEADER, "Áudio", NULL, NULL, NULL, 0, 0, NULL},
     {MENU_ITEM_CHOICE, "Volume", "audio.volume", k_volume_values, k_volume_labels, 10, 0, NULL},
     {MENU_ITEM_HEADER, "Controle", NULL, NULL, NULL, 0, 0, NULL},
@@ -771,16 +645,13 @@ typedef struct Frontend {
 } Frontend;
 
 /* Sem lentidão: overclock da CPU emulada (backends/snes/snes_overclock). O
- * laço de espera do X1 ($8080A1: LDA $0B9D; BEQ, até o NMI) anda no tempo
- * normal. MMX_OVERCLOCK=N troca o fator (testes). */
-#define MMX1_OVERCLOCK_FACTOR 3
-#define MMX1_IDLE_FIRST 0x8080A1
-#define MMX1_IDLE_LAST 0x8080A6
+ * laço de espera do jogo (até o NMI) anda no tempo normal. MMX_OVERCLOCK=N
+ * troca o fator (testes). */
 static void apply_overclock(const Options *eff) {
-  int factor = options_get_bool(eff, "mmx1.overclock", false) ? MMX1_OVERCLOCK_FACTOR : 1;
+  int factor = g_game->overclock_factor > 1 && game_opt_bool(eff, "overclock", false) ? g_game->overclock_factor : 1;
   const char *env = getenv("MMX_OVERCLOCK");
   if (env && factor > 1) factor = atoi(env);
-  snes_overclock_set_idle(MMX1_IDLE_FIRST, MMX1_IDLE_LAST);
+  snes_overclock_set_idle(g_game->idle_first, g_game->idle_last);
   snes_overclock_set(factor);
 }
 
@@ -791,31 +662,28 @@ static void apply_option(Frontend *fe, const char *key) {
   if (strcmp(key, "audio.volume") == 0) audio_set_volume(options_get_int(fe->eff, key, 100));
   if (strcmp(key, "input.touch") == 0) touch_init(fe->eff);
   if (strcmp(key, "video.perf_hud") == 0) perf_hud_set_enabled(options_get_bool(fe->eff, key, false));
-  if (strcmp(key, "mmx1.mods.music") == 0) apply_music_mod(fe->eff);
   if (strcmp(key, "ui.language") == 0) {
     i18n_set(options_get(fe->eff, key, "auto"));
     mods_refresh();
     options_title(g_options_game);
   }
-  if (strcmp(key, "mmx1.difficulty") == 0) mmx1_diff_set(options_get(fe->eff, key, "normal"));
-  if (strcmp(key, "mmx1.widescreen.items") == 0) mmx1_items_set_enabled(options_get_bool(fe->eff, key, true));
-  if (strcmp(key, "mmx1.overclock") == 0) apply_overclock(fe->eff);
-  if (strcmp(key, "mmx1.autosave") == 0) mmx1_save_set_auto(options_get_bool(fe->eff, key, false));
-  if (strcmp(key, "mmx1.visual.glow") == 0) mmx1_glow_set(options_get(fe->eff, key, "off"));
-  if (strcmp(key, "mmx1.visual.glow_world") == 0) mmx1_glow_set_world(options_get_bool(fe->eff, key, false));
-  if (strcmp(key, "mmx1.visual.charge_aura") == 0) mmx1_glow_set_aura(options_get_bool(fe->eff, key, false));
-  if (strcmp(key, "mmx1.visual.dash_trail") == 0) mmx1_glow_set_trail(options_get_bool(fe->eff, key, false));
-  if (strcmp(key, "mmx1.visual.scene_light") == 0) mmx1_glow_set_light(options_get_bool(fe->eff, key, false));
-  if (strcmp(key, "mmx1.visual.glow_scenery") == 0) mmx1_glow_set_scenery(options_get_bool(fe->eff, key, false));
-  if (strcmp(key, "mmx1.visual.depth") == 0) mmx1_glow_set_depth(options_get_bool(fe->eff, key, false));
-  if (strcmp(key, "mmx1.visual.x_shadow") == 0) mmx1_glow_set_shadow(options_get_bool(fe->eff, key, false));
   if (strcmp(key, "video.sprite_unlimited") == 0) snes_frame_set_sprite_limit(!options_get_bool(fe->eff, key, false));
   if (strcmp(key, "video.interpolation") == 0) {
     g_interp = options_get_bool(fe->eff, key, false);
     snes_frame_set_interp(g_interp);
-    mmx1_motion_set(g_interp);
+    if (g_game->set_interp) g_game->set_interp(g_interp);
   }
-  if (strcmp(key, "mmx1.widescreen") == 0) {
+  /* Do jogo: as que o laço comum aplica, e o resto com o módulo dele. */
+  size_t n = strlen(g_game->id);
+  if (strncmp(key, g_game->id, n) != 0 || key[n] != '.') return;
+  const char *name = key + n + 1;
+  if (strcmp(name, "mods.music") == 0) {
+    apply_music_mod(fe->eff);
+  } else if (strcmp(name, "overclock") == 0) {
+    apply_overclock(fe->eff);
+  } else if (strcmp(name, "autosave") == 0) {
+    if (g_game->save_set_auto) g_game->save_set_auto(options_get_bool(fe->eff, key, false));
+  } else if (strcmp(name, "widescreen") == 0) {
     g_widescreen = options_get_bool(fe->eff, key, false);
     /* Ligado numa janela estreita: alarga a janela para 16:9. */
     if (g_widescreen && wide_extra(false) < 32) {
@@ -823,6 +691,8 @@ static void apply_option(Frontend *fe, const char *key) {
       host_drawable_size(&fw, &fh);
       host_set_window_size(fh * 16 / 9, fh);
     }
+  } else if (g_game->apply_option) {
+    g_game->apply_option(fe->eff, key);
   }
 }
 
@@ -838,23 +708,23 @@ static void cycle_choice(Frontend *fe, const char *key, const char *const *names
   int cur = options_get_choice(fe->eff, key, names, def);
   set_option(fe, key, names[(cur + 1) % count]);
   apply_video_options(fe->eff);
-  fprintf(stderr, "mmx1: %s = %s\n", key, options_get(fe->eff, key, ""));
+  LOG("%s = %s\n", key, options_get(fe->eff, key, ""));
 }
 
 /* Save state (um lugar só) na pasta de dados do usuário. Ao lado, um byte
- * com o estado do MSU-1 (mmx1_msu_spc_stale), que não está na máquina. */
+ * com o estado do MSU-1 (msu_spc_stale), que não está na máquina. */
 static char g_state_dir[1100]; /* pasta do save state; vazio = desligado */
 static bool state_paths(char *sav, char *msu, size_t n) {
   if (!g_state_dir[0]) return false;
-  snprintf(sav, n, "%smmx1-estado.sav", g_state_dir);
-  snprintf(msu, n, "%smmx1-estado.msu", g_state_dir);
+  snprintf(sav, n, "%s%s-estado.sav", g_state_dir, g_game->id);
+  snprintf(msu, n, "%s%s-estado.msu", g_state_dir, g_game->id);
   return true;
 }
 
 static bool save_state_slot(void) {
   char sav[1200], msu[1200];
   if (!state_paths(sav, msu, sizeof(sav)) || !snesrecomp_save_state(sav)) return false;
-  uint8_t stale = mmx1_msu_spc_stale() ? 1 : 0;
+  uint8_t stale = g_game->msu_spc_stale && g_game->msu_spc_stale() ? 1 : 0;
   fs_write_all(msu, &stale, 1);
   save_icon_show();
   return true;
@@ -865,67 +735,28 @@ static bool load_state_slot(void) {
   if (!state_paths(sav, msu, sizeof(sav)) || !fs_exists(sav) || !snesrecomp_load_state(sav)) return false;
   size_t size = 0;
   uint8_t *stale = fs_read_all(msu, &size, 16);
-  mmx1_msu_after_load(stale && size >= 1 && stale[0]);
+  if (g_game->msu_after_load) g_game->msu_after_load(stale && size >= 1 && stale[0]);
   free(stale);
-  mmx1_motion_reset();
-  mmx1_wide_after_load();
+  if (g_game->after_load) g_game->after_load();
   g_held_valid = false;
   return true;
 }
 
 /* Carregar jogo salvo: reinicia o console com o carregamento armado
- * (mmx1_save): ele vai direto para a seleção de fases com o progresso. */
+ * (save_load): ele vai direto para a seleção de fases com o progresso. */
 static bool load_saved_game(void) {
-  if (!mmx1_save_load()) return false;
+  if (!g_game->save_load || !g_game->save_load()) return false;
   snesrecomp_reset();
-  mmx1_msu_after_load(false);
-  mmx1_wide_after_load();
+  if (g_game->msu_after_load) g_game->msu_after_load(false);
+  if (g_game->after_load) g_game->after_load();
   g_held_valid = false;
   return true;
 }
 
 static void take_screenshot(Frontend *fe) {
   char path[1200];
-  snprintf(path, sizeof(path), "%smmx1_%04d.png", host_pref_path(), fe->shot_counter++);
+  snprintf(path, sizeof(path), "%s%s_%04d.png", host_pref_path(), g_game->id, fe->shot_counter++);
   snes_frame_write_png(path);
-}
-
-/* MMX_SOUND_TRACE: lista os comandos que o jogo põe na fila de som
- * ($0B72,x comando, $0B73,x parâmetro, escrita em $0BA3; ver mmx1-som.md). */
-static void trace_sound_queue(long frame) {
-  static int last = -1, last_song = -1;
-  const uint8_t *ram = snes_frame_wram();
-  if (ram[0xFFFD] != last_song) {
-    fprintf(stderr, "som: quadro %ld musica=$%02X\n", frame, ram[0xFFFD]);
-    last_song = ram[0xFFFD];
-  }
-  int wr = ram[0x0BA3] & 0x1E;
-  if (last < 0) last = wr;
-  while (last != wr) {
-    fprintf(stderr, "som: quadro %ld cmd=$%02X param=$%02X\n", frame, ram[0x0B72 + last], ram[0x0B73 + last]);
-    last = (last + 2) & 0x1E;
-  }
-}
-
-/* MMX_SOUND_INJECT="quadro:cmd:param,...": põe comandos na fila de som
- * (experimentos com o driver do SPC). */
-static void inject_sound(long frame) {
-  const char *spec = getenv("MMX_SOUND_INJECT");
-  while (spec && *spec) {
-    long f;
-    unsigned cmd, param;
-    if (sscanf(spec, "%ld:%x:%x", &f, &cmd, &param) != 3) break;
-    if (f == frame) {
-      uint8_t *ram = snes_frame_wram();
-      int x = ram[0x0BA3] & 0x1E;
-      ram[0x0B72 + x] = (uint8_t)cmd;
-      ram[0x0B73 + x] = (uint8_t)param;
-      ram[0x0BA3] = (uint8_t)((x + 2) & 0x1E);
-      fprintf(stderr, "som: quadro %ld injetado cmd=$%02X param=$%02X\n", frame, cmd, param);
-    }
-    spec = strchr(spec, ',');
-    if (spec) spec++;
-  }
 }
 
 /* MMX_SPRITE_LOG=1: avisa os quadros em que alguma linha passou de 32
@@ -1036,40 +867,6 @@ static void pc_trace_init(void) {
   }
 }
 
-/* MMX_OBJ_TRACE=arquivo: registra cada objeto das filas de inimigos ($0E68,
- * 15 x $40) e de itens ($1628, 16 x $30) que surge ou some, com o x na tela
- * (x - $1E4D), e as mudanças de vida do X ($0BCF) e dos inimigos (+$27).
- * Depuração do widescreen e da dificuldade. */
-static void trace_objects(long frame) {
-  static FILE *f;
-  static uint8_t was[32];
-  const char *path = getenv("MMX_OBJ_TRACE");
-  if (!f) f = fopen(path, "w");
-  if (!f) return;
-  const uint8_t *r = snes_frame_wram();
-  int cam = r[0x1E4D] | (r[0x1E4E] << 8);
-  static int last_hp = -1;
-  static uint8_t last_ehp[15];
-  int hp = r[0x0BCF] & 0x7F;
-  if (hp != last_hp) fprintf(f, "%ld vidaX %d %d\n", frame, last_hp, hp);
-  last_hp = hp;
-  for (int i = 0; i < 15; i++) {
-    uint8_t e = r[0x0E68 + i * 0x40 + 0x27] & 0x7F;
-    if (r[0x0E68 + i * 0x40] && e != last_ehp[i]) fprintf(f, "%ld vidaI %d %d %d %d\n", frame, i, r[0x0E68 + i * 0x40 + 0x0A], last_ehp[i], e);
-    last_ehp[i] = e;
-  }
-  for (int i = 0; i < 31; i++) {
-    unsigned base = i < 15 ? 0x0E68u + (unsigned)i * 0x40u : 0x1628u + (unsigned)(i - 15) * 0x30u;
-    uint8_t on = r[base] != 0;
-    if (on != was[i]) {
-      int x = r[base + 5] | (r[base + 6] << 8);
-      fprintf(f, "%ld %s %d %d %d\n", frame, on ? "nasce" : "some", i, x - cam, r[base + 0x0A]);
-      was[i] = on;
-    }
-  }
-  fflush(f);
-}
-
 static void poke_ram(long frame) {
   const char *spec = getenv("MMX_RAM_POKE");
   while (spec && *spec) {
@@ -1127,7 +924,7 @@ static void write_window_shot(const char *path, int fw, int fh) {
 
 static void shutdown_frontend(Frontend *fe, bool headless) {
   if (fe->dirty && fe->path && !options_save(fe->file, fe->path))
-    fprintf(stderr, "mmx1: não foi possível gravar as opções em %s\n", fe->path);
+    LOG("não foi possível gravar as opções em %s\n", fe->path);
   audio_shutdown();
   if (!headless) video_shutdown();
   hub_input_shutdown();
@@ -1165,7 +962,7 @@ static void migrate_old_options(const char *pref, const char *path) {
   fclose(in);
 }
 
-/* Jogos do hub. Só o X1 tem módulo por enquanto. */
+/* Jogos do hub. Quem tem módulo (g_games) ganha o rom_toml em run_hub. */
 static HubGame k_hub_games[] = {
     {"mmx1", "Mega Man X", "SNES", 1993, NULL},
     {"mmx2", "Mega Man X2", "SNES", 1994, NULL},
@@ -1174,19 +971,49 @@ static HubGame k_hub_games[] = {
     {"mmx5", "Mega Man X5", "PS1", 2000, NULL},
     {"mmx6", "Mega Man X6", "PS1", 2001, NULL},
 };
+#define HUB_GAME_COUNT (int)(sizeof(k_hub_games) / sizeof(k_hub_games[0]))
 static Hub g_hub;
+
+static const SnesGame *find_game(const char *id) {
+  for (int i = 0; i < g_game_count; i++)
+    if (strcmp(g_games[i]->id, id) == 0) return g_games[i];
+  return NULL;
+}
+
+/* Troca o jogo atual: chaves, pasta de mods e título do menu. */
+static void select_game(const SnesGame *g, const Options *eff) {
+  if (g_game == g && g_mods_root[0]) return;
+  g_game = g;
+  options_title(g->title);
+  mods_setup(eff);
+}
+
+/* Itens do menu do jogo atual, na ordem: começo, seções do jogo e fim. */
+#define MENU_ITEM_MAX 96
+static int all_menu_items(MenuItem *out) {
+  int n = 0;
+  for (size_t i = 0; i < sizeof(k_menu_head) / sizeof(k_menu_head[0]); i++) out[n++] = k_menu_head[i];
+  for (int i = 0; i < g_game->menu_count && n < MENU_ITEM_MAX / 2; i++) out[n++] = g_game->menu[i];
+  for (size_t i = 0; i < sizeof(k_menu_tail) / sizeof(k_menu_tail[0]); i++) {
+    if (k_menu_tail[i].key == g_music_key && !g_game->msu_set_enabled) continue;
+    if (k_menu_tail[i].action == ACTION_LOAD_SAVE && !g_game->save_load) continue;
+    out[n++] = k_menu_tail[i];
+  }
+  return n;
+}
 
 /* Opções do jogo abertas pela engrenagem do hub, antes de jogar: as mesmas
  * do menu do jogo, trocando "Voltar ao jogo" e "Sair do jogo" por "Voltar". */
-#define MENU_ITEM_COUNT (int)(sizeof(k_menu_items) / sizeof(k_menu_items[0]))
-static MenuItem k_hub_menu_items[MENU_ITEM_COUNT + 4];
+static MenuItem k_hub_menu_items[MENU_ITEM_MAX];
 static int hub_menu_items(void) {
   int n = 0;
-  for (int i = 0; i < MENU_ITEM_COUNT; i++) {
-    if (k_menu_items[i].kind == MENU_ITEM_ACTION) continue;
-    k_hub_menu_items[n++] = k_menu_items[i];
+  MenuItem all[MENU_ITEM_MAX];
+  int count = all_menu_items(all);
+  for (int i = 0; i < count; i++) {
+    if (all[i].kind == MENU_ITEM_ACTION) continue;
+    k_hub_menu_items[n++] = all[i];
     /* Instalar fica logo depois das escolhas de mods. */
-    if (k_menu_items[i].key && strcmp(k_menu_items[i].key, "mmx1.mods.patch") == 0) {
+    if (all[i].key == g_patch_key) {
       MenuItem install = {MENU_ITEM_ACTION, "Instalar mod", NULL, NULL, NULL, 0, ACTION_INSTALL_MOD, NULL,
 #ifdef __ANDROID__
                           "Escolha um .zip (pacote MSU-1 ou tradução), .ips ou .bps."
@@ -1217,18 +1044,20 @@ static int hub_menu_items(void) {
  * o jogo veio do hub. Com a recompilação ligada não há volta: a tabela das
  * rotinas e as fibers ficam presas a esta ROM (e uma tradução escolhida
  * depois pediria tudo interpretado). */
-static MenuItem k_game_menu_items[MENU_ITEM_COUNT + 1];
+static MenuItem k_game_menu_items[MENU_ITEM_MAX];
 static bool g_states_ok; /* save state e salvamento: só com o jogo interpretado (--recomp off) e sem --compare */
 static int game_menu_items(bool with_hub) {
   int n = 0;
-  for (int i = 0; i < MENU_ITEM_COUNT; i++) {
-    int a = k_menu_items[i].kind == MENU_ITEM_ACTION ? k_menu_items[i].action : 0;
+  MenuItem all[MENU_ITEM_MAX];
+  int count = all_menu_items(all);
+  for (int i = 0; i < count; i++) {
+    int a = all[i].kind == MENU_ITEM_ACTION ? all[i].action : 0;
     if (!g_states_ok && (a == ACTION_SAVE_STATE || a == ACTION_LOAD_STATE || a == ACTION_LOAD_SAVE)) continue;
-    if (with_hub && k_menu_items[i].kind == MENU_ITEM_ACTION && k_menu_items[i].action == ACTION_QUIT) {
+    if (with_hub && a == ACTION_QUIT) {
       MenuItem hub = {MENU_ITEM_ACTION, "Voltar ao hub", NULL, NULL, NULL, 0, ACTION_HUB, NULL, NULL};
       k_game_menu_items[n++] = hub;
     }
-    k_game_menu_items[n++] = k_menu_items[i];
+    k_game_menu_items[n++] = all[i];
   }
   return n;
 }
@@ -1259,10 +1088,10 @@ static bool install_mod(Frontend *fe, const char *path) {
     if (!mine) continue;
     char part[64];
     if (m->kind == MOD_MUSIC) {
-      set_option(fe, "mmx1.mods.music", m->id);
+      set_option(fe, g_music_key, m->id);
       snprintf(part, sizeof(part), tr(m->tracks == 1 ? "1 faixa" : "%d faixas"), m->tracks);
     } else {
-      set_option(fe, "mmx1.mods.patch", m->id);
+      set_option(fe, g_patch_key, m->id);
       snprintf(part, sizeof(part), "%s", tr("patch"));
     }
     size_t w = strlen(what);
@@ -1275,23 +1104,33 @@ static bool install_mod(Frontend *fe, const char *path) {
 /* Opção mudada no hub: o que o jogo ainda não começou (música, 120 fps) é
  * lido das opções quando ele começa. */
 static void apply_option_hub(Frontend *fe, const char *key) {
-  if (strcmp(key, "mmx1.mods.music") == 0 || strcmp(key, "video.interpolation") == 0) return;
+  if (strcmp(key, g_music_key) == 0 || strcmp(key, "video.interpolation") == 0 ||
+      strcmp(key, "video.sprite_unlimited") == 0)
+    return;
+  size_t n = strlen(g_game->id);
+  if (strncmp(key, g_game->id, n) == 0 && key[n] == '.' && strcmp(key + n + 1, "widescreen") != 0) return;
   apply_option(fe, key);
 }
 
 /* Tela inicial. Devolve true com a ROM escolhida em g_hub.rom_path, ou false
  * se o usuário saiu. */
-static bool run_hub(Frontend *fe, const char *x1_rom_toml) {
-  k_hub_games[0].rom_toml = x1_rom_toml;
-  hub_init(&g_hub, k_hub_games, (int)(sizeof(k_hub_games) / sizeof(k_hub_games[0])));
+static bool run_hub(Frontend *fe) {
+  int was = g_hub.games ? g_hub.selected : 0; /* de volta de um jogo: o cursor fica nele */
+  for (int i = 0; i < HUB_GAME_COUNT; i++) {
+    const SnesGame *g = find_game(k_hub_games[i].id);
+    k_hub_games[i].rom_toml = g ? g->rom_toml : NULL;
+  }
+  hub_init(&g_hub, k_hub_games, HUB_GAME_COUNT);
+  g_hub.selected = was;
+  if (getenv("MMX_HUB_SELECT")) g_hub.selected = atoi(getenv("MMX_HUB_SELECT")) % HUB_GAME_COUNT; /* testes */
   Menu menu;
   memset(&menu, 0, sizeof(menu));
   menu.items = k_hub_menu_items;
   menu.count = hub_menu_items();
   bool menu_open = false;
   bool hub_test = getenv("MMX_HUB_TEST") != NULL; /* testes: captura e sai */
-  if (getenv("MMX_HUB_OPTIONS_TEST")) { /* testes: abre as opções do primeiro jogo (valor: item do cursor) */
-    menu.title = options_title("Mega Man X");
+  if (getenv("MMX_HUB_OPTIONS_TEST")) { /* testes: abre as opções do jogo (valor: item do cursor) */
+    menu.title = options_title(g_game->title);
     menu_reset(&menu);
     int at = atoi(getenv("MMX_HUB_OPTIONS_TEST"));
     if (at > 0 && at < menu.count) menu.cursor = at;
@@ -1301,7 +1140,15 @@ static bool run_hub(Frontend *fe, const char *x1_rom_toml) {
   static int autoplay = -1; /* testes: MMX_HUB_AUTOPLAY=N joga N vezes sem tocar em nada */
   if (autoplay < 0) autoplay = getenv("MMX_HUB_AUTOPLAY") ? atoi(getenv("MMX_HUB_AUTOPLAY")) : 0;
   for (;;) {
-    if (autoplay > 0 && hub_check_saved_rom(&g_hub, 0, fe->eff)) {
+    {
+      /* As opções, os mods e a ROM são do jogo do cursor. */
+      const SnesGame *sel = find_game(g_hub.games[g_hub.selected].id);
+      if (sel && sel != g_game) {
+        select_game(sel, fe->eff);
+        menu.count = hub_menu_items();
+      }
+    }
+    if (autoplay > 0 && hub_check_saved_rom(&g_hub, g_hub.selected, fe->eff)) {
       char err[256];
       autoplay--;
       if (prepare_patched_rom(fe->eff, g_hub.rom_path, err, sizeof(err)) >= 0) return true;
@@ -1366,6 +1213,13 @@ static bool run_hub(Frontend *fe, const char *x1_rom_toml) {
       if (actions[i] == INPUT_ACTION_DROP_FILE) ev = hub_drop_file(&g_hub, host_dropped_file());
       else ev = hub_handle(&g_hub, actions[i], fe->eff);
       if (ev == HUB_EVENT_QUIT) return false;
+      if (ev == HUB_EVENT_LAUNCH || ev == HUB_EVENT_OPTIONS || ev == HUB_EVENT_ROM_SET) {
+        /* O toque escolhe e confirma no mesmo evento: o jogo atual acompanha. */
+        const SnesGame *sel = find_game(g_hub.games[g_hub.selected].id);
+        if (!sel) continue;
+        select_game(sel, fe->eff);
+        menu.count = hub_menu_items();
+      }
       if (ev == HUB_EVENT_LAUNCH) {
         /* Tradução com problema: fica no hub com o recado. */
         char err[256];
@@ -1414,11 +1268,8 @@ static bool run_hub(Frontend *fe, const char *x1_rom_toml) {
  * (B, Esc) começa do início, que não apaga nada. */
 enum { START_NEW, START_LOAD, START_QUIT };
 static int ask_saved_game(Frontend *fe, bool from_hub) {
-  Mmx1SaveSummary sv;
-  if (!mmx1_save_summary(&sv)) return START_NEW;
   static char summary[160];
-  snprintf(summary, sizeof(summary), tr("%d de 8 chefes, %d corações, %d sub-tanques, %d peças da armadura."),
-           sv.bosses, sv.hearts, sv.tanks, sv.armor);
+  if (!g_game->save_summary || !g_game->save_summary(summary, sizeof(summary))) return START_NEW;
   MenuItem items[2] = {
       {MENU_ITEM_ACTION, "Carregar jogo salvo", NULL, NULL, NULL, 0, ACTION_LOAD_SAVE, NULL, summary},
       {MENU_ITEM_ACTION, "Começar do início", NULL, NULL, NULL, 0, ACTION_RESUME, NULL,
@@ -1474,7 +1325,23 @@ static int ask_saved_game(Frontend *fe, bool from_hub) {
   }
 }
 
-int main(int argc, char **argv) {
+/* A ROM da linha de comando é de qual jogo? Pelo SHA-256; sem nenhum que
+ * bata, o primeiro (a conferência seguinte dá o erro). */
+static const SnesGame *detect_game(const char *rom_path) {
+  for (int i = 0; i < g_game_count; i++) {
+    RomSpec spec;
+    RomVerifyResult result;
+    char err[256];
+    if (rom_spec_parse(g_games[i]->rom_toml, "rom.toml", &spec, err, sizeof(err)) &&
+        rom_verify_file(rom_path, &spec, &result) == ROM_VERIFY_OK)
+      return g_games[i];
+  }
+  return g_games[0];
+}
+
+int snes_app_main(int argc, char **argv, const SnesGame *const *games, int game_count) {
+  g_games = games;
+  g_game_count = game_count;
   host_log_to_system();
   bool record = false;
   for (int i = 1; i < argc; i++)
@@ -1487,10 +1354,17 @@ int main(int argc, char **argv) {
   const char *rom_path = NULL;
   const char *config_path = NULL; /* NULL: o rom.toml embutido */
   const char *options_path = NULL;
+  const char *game_id = NULL;
   const char *sets[64];
   int set_n = 0;
   for (int i = 1; i < argc; i++) {
-    if (strcmp(argv[i], "--options") == 0 && i + 1 < argc) {
+    if (strcmp(argv[i], "--game") == 0 && i + 1 < argc) {
+      game_id = argv[++i];
+      if (!find_game(game_id)) {
+        fprintf(stderr, "hub: jogo desconhecido: %s\n", game_id);
+        return 2;
+      }
+    } else if (strcmp(argv[i], "--options") == 0 && i + 1 < argc) {
       options_path = argv[++i];
     } else if (strcmp(argv[i], "--set") == 0 && i + 1 < argc) {
       if (set_n == 64 || !strchr(argv[i + 1], '=')) {
@@ -1594,11 +1468,11 @@ int main(int argc, char **argv) {
     return 2;
   }
   if (g_fibers && g_recomp_mode != RECOMP_ON) {
-    fprintf(stderr, "mmx1: --fibers on só vale com --recomp on\n");
+    LOG("--fibers on só vale com --recomp on\n");
     return 2;
   }
   if (g_fibers && g_save_state_n) {
-    fprintf(stderr, "mmx1: --save-state não vale com --fibers on\n");
+    LOG("--save-state não vale com --fibers on\n");
     return 2;
   }
 
@@ -1607,12 +1481,10 @@ int main(int argc, char **argv) {
    * dependam da máquina), depois os --set, que não são gravados. */
   Frontend fe;
   memset(&fe, 0, sizeof(fe));
-  fe.menu.title = options_title("Mega Man X");
+  g_game = game_id ? find_game(game_id) : rom_path ? detect_game(rom_path) : g_games[0];
   fe.menu.items = k_game_menu_items;
-  fe.menu.count = game_menu_items(false);
   /* Testes: desenha o menu por cima sem pausar, para o --window-shot. */
   bool menu_test = getenv("MMX_MENU_TEST") != NULL;
-  menu_reset(&fe.menu);
   fe.file = options_create();
   fe.eff = options_create();
   if (!fe.file || !fe.eff) return 1;
@@ -1639,7 +1511,7 @@ int main(int argc, char **argv) {
   hc.fullscreen = options_get_bool(fe.eff, "video.fullscreen", false);
   hc.vsync = options_get_bool(fe.eff, "video.vsync", true);
   /* Com widescreen, a janela abre em 16:9 na mesma altura. */
-  bool wide_default = options_get_bool(fe.eff, "mmx1.widescreen", false);
+  bool wide_default = game_opt_bool(fe.eff, "widescreen", false);
   hc.window_w = options_get_int(fe.eff, "video.window_width", wide_default ? 224 * 4 * 16 / 9 : 256 * 4);
   hc.window_h = options_get_int(fe.eff, "video.window_height", 224 * 4);
   if (!host_init(&hc) || (!headless && !video_init(host_is_gles()))) return 1;
@@ -1655,8 +1527,10 @@ int main(int argc, char **argv) {
   touch_init(fe.eff);
 
   i18n_set(options_get(fe.eff, "ui.language", "auto"));
-  options_title("Mega Man X");
-  mods_setup(fe.eff);
+  select_game(g_game, fe.eff);
+  fe.menu.title = options_title(g_game->title);
+  fe.menu.count = game_menu_items(false);
+  menu_reset(&fe.menu);
 
   /* Sem ROM na linha de comando: a tela inicial do hub escolhe o jogo e a ROM.
    * "Voltar ao hub" volta para cá com o snesrecomp ainda de pé (desligá-lo
@@ -1665,7 +1539,7 @@ int main(int argc, char **argv) {
   bool started = false;
 back_to_hub:
   if (from_hub) {
-    if (!run_hub(&fe, rom_toml_text(config_path))) {
+    if (!run_hub(&fe)) {
       if (started) {
         audio_shutdown();
         video_shutdown();
@@ -1681,23 +1555,23 @@ back_to_hub:
   if (!from_hub) { /* pelo hub, o patch já foi aplicado antes de sair dele */
     char err[256];
     if (prepare_patched_rom(fe.eff, rom_path, err, sizeof(err)) < 0) {
-      fprintf(stderr, "mmx1: %s\n", err);
+      LOG("%s\n", err);
       return 1;
     }
   }
   if (g_patched_rom[0]) {
     /* O código recompilado é da ROM original: com patch, tudo interpretado. */
-    if (g_recomp_mode != RECOMP_OFF) fprintf(stderr, "mmx1: com tradução, a recompilação fica desligada\n");
+    if (g_recomp_mode != RECOMP_OFF) LOG("com tradução, a recompilação fica desligada\n");
     g_recomp_mode = RECOMP_OFF;
     g_fibers = false;
   }
 
-  if (!started && !snesrecomp_init("Mega Man X", 3)) {
-    fprintf(stderr, "mmx1: falha ao iniciar o snesrecomp\n");
+  if (!started && !snesrecomp_init(g_game->title, 3)) {
+    LOG("falha ao iniciar o snesrecomp\n");
     return 1;
   }
   if (!snesrecomp_load_rom(g_patched_rom[0] ? g_patched_rom : rom_path)) {
-    fprintf(stderr, "mmx1: falha ao carregar a ROM\n");
+    LOG("falha ao carregar a ROM\n");
     snesrecomp_shutdown();
     return 1;
   }
@@ -1722,45 +1596,34 @@ back_to_hub:
     atexit(report_at_exit);
   }
   g_states_ok = g_recomp_mode == RECOMP_OFF && !g_compare;
+  fe.menu.title = options_title(g_game->title);
   fe.menu.count = game_menu_items(from_hub && !headless && g_recomp_mode == RECOMP_OFF && !g_compare);
 
   /* Melhorias com ganchos de PC: depois da recompilação e das fibers. */
-  char msu_dir[1200];
-  snprintf(msu_dir, sizeof(msu_dir), "%smsu1/mmx1", host_pref_path());
-  mmx1_msu_init(fe.eff, msu_dir);
-  apply_music_mod(fe.eff);
+  snes_hooks_clear(); /* os do jogo anterior, na volta do hub */
+  if (g_game->msu_init) {
+    char msu_dir[1200];
+    snprintf(msu_dir, sizeof(msu_dir), "%smsu1/%s", host_pref_path(), g_game->id);
+    g_game->msu_init(fe.eff, msu_dir);
+    apply_music_mod(fe.eff);
+  }
   perf_hud_set_enabled(options_get_bool(fe.eff, "video.perf_hud", false));
   perf_hud_set_display_hz(host_display_hz());
-  mmx1_wide_reset();
-  mmx1_wide_init();
-  mmx1_items_init();
-  mmx1_diff_init();
-  mmx1_glow_reset();
-  mmx1_glow_init();
-  mmx1_glow_set(options_get(fe.eff, "mmx1.visual.glow", "off"));
-  mmx1_glow_set_world(options_get_bool(fe.eff, "mmx1.visual.glow_world", false));
-  mmx1_glow_set_aura(options_get_bool(fe.eff, "mmx1.visual.charge_aura", false));
-  mmx1_glow_set_trail(options_get_bool(fe.eff, "mmx1.visual.dash_trail", false));
-  mmx1_glow_set_light(options_get_bool(fe.eff, "mmx1.visual.scene_light", false));
-  mmx1_glow_set_scenery(options_get_bool(fe.eff, "mmx1.visual.glow_scenery", false));
-  mmx1_glow_set_depth(options_get_bool(fe.eff, "mmx1.visual.depth", false));
-  mmx1_glow_set_shadow(options_get_bool(fe.eff, "mmx1.visual.x_shadow", false));
   snes_frame_set_sprite_limit(!options_get_bool(fe.eff, "video.sprite_unlimited", false));
   pc_trace_init();
-  mmx1_diff_set(options_get(fe.eff, "mmx1.difficulty", "normal"));
-  g_widescreen = options_get_bool(fe.eff, "mmx1.widescreen", false);
+  g_widescreen = game_opt_bool(fe.eff, "widescreen", false);
+  g_wide_fixed = options_get_int(fe.eff, game_key("widescreen.extra"), -1);
   g_interp = options_get_bool(fe.eff, "video.interpolation", false);
   snes_frame_set_interp(g_interp || g_interp_shot_n > 0);
-  mmx1_motion_init();
-  mmx1_motion_set(g_interp || g_interp_shot_n > 0);
-  if (getenv("MMX_MOTION_OFF")) mmx1_motion_set(false); /* teste: casamento pelo desenho */
-  g_wide_fixed = options_get_int(fe.eff, "mmx1.widescreen.extra", -1);
-  mmx1_wide_set_bars(options_get_bool(fe.eff, "mmx1.widescreen.bars", true));
-  mmx1_items_set_enabled(options_get_bool(fe.eff, "mmx1.widescreen.items", true));
+  if (g_game->init) g_game->init(fe.eff);
+  if (g_game->set_interp) {
+    g_game->set_interp(g_interp || g_interp_shot_n > 0);
+    if (getenv("MMX_MOTION_OFF")) g_game->set_interp(false); /* teste: casamento pelo desenho */
+  }
   if (!g_compare) apply_overclock(fe.eff);
   {
     char save_path[1200];
-    snprintf(save_path, sizeof(save_path), "%smmx1-progresso.txt", host_pref_path());
+    snprintf(save_path, sizeof(save_path), "%s%s-progresso.txt", host_pref_path(), g_game->id);
     snprintf(g_state_dir, sizeof(g_state_dir), "%s", host_pref_path());
     /* Testes: MMX_SAVE_PATH e MMX_STATE_DIR (terminada em barra) trocam os
      * lugares; headless, só com elas, para não mexer nos do usuário. */
@@ -1768,14 +1631,12 @@ back_to_hub:
       snprintf(save_path, sizeof(save_path), "%s", getenv("MMX_SAVE_PATH") ? getenv("MMX_SAVE_PATH") : "");
     if (headless || getenv("MMX_STATE_DIR"))
       snprintf(g_state_dir, sizeof(g_state_dir), "%s", getenv("MMX_STATE_DIR") ? getenv("MMX_STATE_DIR") : "");
-    mmx1_save_init(save_path);
-    mmx1_save_set_auto(g_states_ok && options_get_bool(fe.eff, "mmx1.autosave", false));
-    /* Testes: MMX_SAVE_LOAD=1 carrega o salvamento de MMX_SAVE_PATH no boot. */
-    if (headless && getenv("MMX_SAVE_LOAD")) mmx1_save_load();
-  }
-  {
-    const char *hud = options_get(fe.eff, "mmx1.widescreen.hud", "edge");
-    mmx1_wide_set_hud_edge(strcmp(hud, "center") != 0);
+    if (g_game->save_init) {
+      g_game->save_init(save_path);
+      g_game->save_set_auto(g_states_ok && game_opt_bool(fe.eff, "autosave", false));
+      /* Testes: MMX_SAVE_LOAD=1 carrega o salvamento de MMX_SAVE_PATH no boot. */
+      if (headless && getenv("MMX_SAVE_LOAD")) g_game->save_load();
+    }
   }
   snes_hooks_install();
 
@@ -1788,11 +1649,11 @@ back_to_hub:
     SnesCompareConfig cmp;
     memset(&cmp, 0, sizeof(cmp));
     cmp.ignore = getenv("MMX_CMP_IGNORE");
-    cmp.logical_frame_addr = 0x7E0B9B; /* contador de quadros lógicos do escalonador */
+    cmp.logical_frame_addr = g_game->logical_frame_addr;
     cmp.max_report = g_compare < 0 ? 1 : g_compare;
     cmp.stop_on_diff = g_compare < 0;
-    cmp.frame_mask = mmx1_compare_mask;
-    cmp.frame_done = mmx1_frame_done;
+    cmp.frame_mask = g_game->compare_mask;
+    cmp.frame_done = g_game->frame_done;
     if (!snes_compare_init(&cmp)) {
       snesrecomp_shutdown();
       return 1;
@@ -1803,10 +1664,10 @@ back_to_hub:
   bool legacy_pad = getenv("SNESRECOMP_PAD_SCRIPT") != NULL;
   bool sound_trace = getenv("MMX_SOUND_TRACE") != NULL;
   bool voice_trace = getenv("MMX_VOICE_TRACE") != NULL;
-  bool sound_inject = getenv("MMX_SOUND_INJECT") != NULL;
+  const char *sound_inject = getenv("MMX_SOUND_INJECT");
   bool ram_poke = getenv("MMX_RAM_POKE") != NULL;
   bool ram_hold = getenv("MMX_RAM_HOLD") != NULL;
-  bool obj_trace = getenv("MMX_OBJ_TRACE") != NULL;
+  const char *obj_trace = getenv("MMX_OBJ_TRACE");
   started = true;
   long frame = g_start_frame;
   long frames_run = 0; /* desde o início do processo (variáveis do snesrecomp) */
@@ -1820,8 +1681,9 @@ back_to_hub:
      * de teste que dependa do boot (MMX_SAVE_ASK_TEST força a pergunta). */
     bool test_run = g_load_state || menu_test || legacy_pad || snes_pad_script_count() > 0 || g_shot_n ||
                     g_window_shot_n || g_interp_shot_n || g_exit_frame >= 0 || getenv("MMX_STATE_AT");
-    bool ask = options_get_bool(fe.eff, "mmx1.autosave", false) && !test_run;
-    if (!headless && g_states_ok && (ask || getenv("MMX_SAVE_ASK_TEST")) && mmx1_save_exists()) {
+    bool ask = game_opt_bool(fe.eff, "autosave", false) && !test_run;
+    if (!headless && g_states_ok && (ask || getenv("MMX_SAVE_ASK_TEST")) && g_game->save_exists &&
+        g_game->save_exists()) {
       int choice = ask_saved_game(&fe, from_hub);
       if (choice == START_QUIT) running = false;
       if (choice == START_LOAD) load_saved_game();
@@ -1953,23 +1815,23 @@ back_to_hub:
     if (legacy_pad) recomp_input_update(); /* SNESRECOMP_PAD_SCRIPT do snesrecomp */
     snes_pad_script_apply();
     if (g_compare) snes_compare_before_frame();
-    mmx1_wide_set_extra(wide_extra(headless));
+    if (g_game->set_wide_extra) g_game->set_wide_extra(wide_extra(headless));
     Uint64 perf_t0 = SDL_GetPerformanceCounter();
     snes_frame_run();
     Uint64 perf_t1 = SDL_GetPerformanceCounter();
     {
       /* Widescreen: tarja preta na margem além dos limites da sala, sem cobrir a HUD. */
-      int bl, br;
-      mmx1_wide_bars(&bl, &br);
+      int bl = 0, br = 0;
+      if (g_game->wide_bars) g_game->wide_bars(&bl, &br);
       snes_frame_mask_wide(bl, br);
     }
-    mmx1_glow_after_frame();
+    if (g_game->after_image) g_game->after_image();
     Uint64 lt_glow = SDL_GetPerformanceCounter();
     if (g_compare && !snes_compare_after_frame()) break;
     frame++;
     frames_run++;
-    mmx1_msu_after_frame();
-    if (g_states_ok && mmx1_save_after_frame()) save_icon_show();
+    if (g_game->msu_after_frame) g_game->msu_after_frame();
+    if (g_states_ok && g_game->save_after_frame && g_game->save_after_frame()) save_icon_show();
     /* Testes: MMX_STATE_AT="s:N,l:M,g:K" salva o estado depois do quadro N,
      * carrega depois do M (como F5 e F8) e carrega o jogo salvo depois do K. */
     if (g_states_ok && getenv("MMX_STATE_AT")) {
@@ -1984,12 +1846,12 @@ back_to_hub:
         if (at) at++;
       }
     }
-    if (sound_trace) trace_sound_queue(frame);
+    if (sound_trace && g_game->trace_sound) g_game->trace_sound(frame);
     if (voice_trace) trace_voices(frame);
-    if (sound_inject) inject_sound(frame);
+    if (sound_inject && g_game->inject_sound) g_game->inject_sound(frame, sound_inject);
     if (ram_poke) poke_ram(frame);
     if (ram_hold) hold_ram(frame);
-    if (obj_trace) trace_objects(frame);
+    if (obj_trace && g_game->trace_objects) g_game->trace_objects(frame, obj_trace);
     g_trace_frame = frame + 1;
     ppu_info(frame);
     sprite_log(frame);
@@ -2043,7 +1905,7 @@ back_to_hub:
         if (first_of_image) {
           int w = 0, h = 0;
           const uint32_t *img = NULL;
-          Mmx1GlowImage glow_img = MMX1_GLOW_CURRENT;
+          SnesPresent which = SNES_PRESENT_CURRENT;
           if (!twice) {
             img = snes_frame_image(&w, &h);
           } else if (!second_half) {
@@ -2052,7 +1914,7 @@ back_to_hub:
               img = held;
               w = held_w;
               h = held_h;
-              glow_img = MMX1_GLOW_PREVIOUS;
+              which = SNES_PRESENT_PREVIOUS;
             } else {
               img = snes_frame_image(&w, &h);
             }
@@ -2060,12 +1922,12 @@ back_to_hub:
             Uint64 it0 = SDL_GetPerformanceCounter();
             img = g_held_valid ? snes_frame_interp(0.5f, &w, &h) : NULL;
             g_perf_interp += SDL_GetPerformanceCounter() - it0;
-            if (img) glow_img = MMX1_GLOW_MIDDLE;
+            if (img) which = SNES_PRESENT_MIDDLE;
             else img = snes_frame_image(&w, &h); /* sem par: já o quadro novo */
           }
-          img = mmx1_glow_image(glow_img, img, w, h);
+          if (g_game->present_image) img = g_game->present_image(which, img, w, h);
           video_upload_game(img, w, h, w);
-          mmx1_glow_present(glow_img, w, h);
+          if (g_game->present) g_game->present(which, w, h);
         }
         int fw, fh;
         host_drawable_size(&fw, &fh);
@@ -2152,11 +2014,12 @@ back_to_hub:
   }
 
   if (fe.dirty && fe.path && !options_save(fe.file, fe.path))
-    fprintf(stderr, "mmx1: não foi possível gravar as opções em %s\n", fe.path);
+    LOG("não foi possível gravar as opções em %s\n", fe.path);
   if (to_hub) {
     msu_pcm_stop();
-    mmx1_wide_set_extra(0);
+    if (g_game->set_wide_extra) g_game->set_wide_extra(0);
     snes_frame_set_wide(0);
+    if (g_game->leave) g_game->leave();
     rom_path = NULL;
     g_patched_rom[0] = 0;
     goto back_to_hub;

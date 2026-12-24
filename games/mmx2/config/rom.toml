@@ -1,0 +1,10 @@
+# ROM base do Mega Man X2 (X2).
+# A ROM não vai para o repositório: o usuário a fornece e o hub confere o hash.
+
+[rom]
+title = "Mega Man X2 (USA)"
+region = "USA"
+revision = 0
+format = "sfc"     # sem header de copiador de 512 bytes
+size = 1572864     # bytes (12 Mbit)
+sha256 = "f3246755f608a1e1dc9c848b61da3b824c7853b29b3be40df6fc7f2793a887ed"

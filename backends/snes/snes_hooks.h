@@ -32,6 +32,8 @@ typedef bool (*SnesHookFn)(SnesHookCpu *cpu, void *user);
  * recompilação e as fibers, para ficar por fora dos ganchos delas. */
 bool snes_hooks_add(uint32_t addr, SnesHookFn fn, void *user);
 void snes_hooks_install(void);
+/* Tira todos os ganchos (troca de jogo pelo hub). Continua instalado. */
+void snes_hooks_clear(void);
 
 /* Registradores. A e índices sempre em 16 bits; o chamador sabe a largura
  * pelo código original. */

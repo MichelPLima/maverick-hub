@@ -3,7 +3,7 @@
 bisect_compare.py: acha as rotinas geradas que divergem da ROM original,
 usando o comparador por quadro do mmx1 (--compare) e testes em grupo.
 
-  python -I tools/recompiler/bisect_compare.py <mmx1.exe> <rom> <gen dir> <trabalho>
+  python -I tools/recompiler/bisect_compare.py <maverick-hub.exe> <rom> <gen dir> <trabalho>
          [--base lista.txt] [--frames 4500] [--jobs 12] [--group 10] [--fibers]
          [--pad arquivo.pad] [--load-state N:estado.sav]
 

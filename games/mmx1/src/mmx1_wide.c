@@ -761,6 +761,11 @@ void mmx1_wide_set_extra(int extra) {
   s_extra_hooks = extra > 0;
 }
 
+void mmx1_wide_leave(void) {
+  mmx1_wide_set_extra(0);
+  mmx1_wide_reset();
+}
+
 void mmx1_wide_set_bars(bool on) { s_bars = on; }
 
 /* ---- HUD nas bordas ------------------------------------------------------
