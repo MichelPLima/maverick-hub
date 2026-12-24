@@ -1,6 +1,6 @@
 # Estado atual
 
-**24/12/2026: o X2 entrou no hub** (branch `feat/mmx2`, commits locais, sem push). Roda no desktop com as melhorias do X1; o APK compila e o X2 abriu no emulador, mas nada disso foi instalado no Odin. O resumo está em "X2 no hub", no fim de "Feito"; o motor, em docs/context/mmx2-motor.md. A partir daqui o programa se chama `maverick-hub.exe`: onde este arquivo cita `mmx1.exe`, `mmx1/src/main.c`, `mmx1_msu`, `mmx1_motion`, `mmx1_diff` ou `mmx1_save`, vale hoje backends/snes/app e games/common.
+**24/12/2026: o X2 entrou no hub** (branch `feat/mmx2`, commits locais, sem push). Roda no desktop com as melhorias do X1; o APK compila e o X2 abriu no emulador, e o APK foi instalado no Odin em 24/12, 14:39 (ainda não aberto lá). O resumo está em "X2 no hub", no fim de "Feito"; o motor, em docs/context/mmx2-motor.md. A partir daqui o programa se chama `maverick-hub.exe`: onde este arquivo cita `mmx1.exe`, `mmx1/src/main.c`, `mmx1_msu`, `mmx1_motion`, `mmx1_diff` ou `mmx1_save`, vale hoje backends/snes/app e games/common.
 
 Fase: trabalho da V1 (definição em docs/context/projeto.md, plano em docs/context/v1-plano.md). No desktop já existem as melhorias da V1: hub, filtros, MSU-1, widescreen e 120 fps, todas atrás de opção desligada. A HUD nova saiu em 15/12/2026, a pedido do usuário. O Android compila e roda no emulador (docs/android.md). Falta testar num aparelho arm64, a cobertura das fases dos chefes e o acabamento (lista em "Próximo passo").
 
@@ -201,7 +201,7 @@ O trabalho da V1 até o segundo retorno do Odin está commitado (e3c8afd e os do
   - **Medido**: com widescreen o X2 perde quadros (até 166 em 1.400 no Bubble Crab); com "Sem lentidão", nenhum em 12.600 quadros de jogo.
   - **Correções que valem também para o X1**: blocos do mapa trocados na margem, seta de texto do BG3 duplicada na margem, janela de 1 px, espelho no tremor de tela, barra de vida debaixo d'água e peça do X que ia parar na borda ao passar por uma porta em x 232 (docs/context/mmx1-widescreen.md, "Mudanças que vieram com o X2").
   - **Conferido no X1**: 61 de 62 saídas de regressão iguais às do executável anterior (a outra é o cursor do menu, que pisca pelo relógio), 296 imagens em widescreen iguais, comparador da fase 4 com 0 divergências; ctest 7/7.
-  - **Android**: APK de 24/12, 13:54, em platform/android/app/build/outputs/apk/release (7,2 MB). Visto no emulador x86_64: hub, menu e o começo do Bubble Crab. **Não instalado no Odin.**
+  - **Android**: APK de 24/12, 13:54, em platform/android/app/build/outputs/apk/release (7,2 MB). Visto no emulador x86_64: hub, menu e o começo do Bubble Crab. Instalado no Odin em 24/12, 14:39, com o aval do usuário, por cima da versão anterior; opções, progresso e save state do X1 conferidos iguais depois (cópia em scratch/odin_2412). O save state dele abre na versão nova no PC, com a mesma imagem da anterior. App não aberto no aparelho.
 
 ## Resultado atual
 
@@ -282,9 +282,11 @@ Resultado anterior (14/12/2026):
 
 As cinco decisões técnicas de 14/12/2026 estão na seção "Decisões técnicas" de docs/context/projeto.md: execução híbrida, validação por quadro lógico, fibers para o escalonador, contribuições upstream e diferencial em relação ao mstan.
 
+Em 24/12/2026 o usuário decidiu que o código do motor comum ao X1 e ao X2 fica em games/common. É uma exceção à regra de docs/ai/instrucoes.md (código de mais de um jogo em core ou backends): esses dois seguem para o que serve ao hub inteiro ou ao console.
+
 ## Próximo passo
 
-0. **X2 (24/12/2026)**: instalar o APK no Odin (com o aval do usuário), escolher a ROM do X2 no hub e jogar. Lá, conferir widescreen com "Sem lentidão", 120 fps, som e o custo por quadro. O X1 também deve ser reaberto, porque o programa mudou por baixo. Se estiver certo, levar a `feat/mmx2` para a main. Depois: "Itens da fase" do X2 (tabela de itens por fase), catálogo do cenário que brilha e trajetos que joguem as fases até o fim.
+0. **X2 (24/12/2026)**: APK instalado no Odin; falta o usuário escolher a ROM do X2 no hub e jogar. Lá, conferir widescreen com "Sem lentidão", 120 fps, som e o custo por quadro. O X1 também deve ser reaberto, porque o programa mudou por baixo. Se estiver certo, levar a `feat/mmx2` para a main. Depois: "Itens da fase" do X2 (tabela de itens por fase), catálogo do cenário que brilha e trajetos que joguem as fases até o fim.
 0. Retorno do Odin de 18/12/2026 (Ride Armor, coração, cápsula, pausa, navio, mais o céu e o navio da superfície do Launch Octopus) e a sombra do X, com o começo da fase em espelho: commit 4a8d719 e APK de 18/12, 13:21, instalado no Odin. Falta o usuário conferir lá (ligar "Sombra do X" e ver como fica).
 0. Brilho dos tiros (17/12/2026): no commit dos aprimoramentos visuais (17/12, com a segunda leva); APK de 17:44 instalado no Odin; falta o usuário ligar a opção e conferir a aparência e os 120 fps lá (se aparecer "video: brilho indisponível" no logcat, os shaders não compilaram no OpenGL ES). O Storm Tornado "invisível" é do jogo: ele só é desenhado em quadros alternados (ver "Descobertas sobre o X1"); falta o usuário conferir num bsnes ou Mesen. O brilho dele agora é contínuo (fantasmas). Feitos também (só no desktop, sem commit): brilho dos inimigos, aura da carga, rastro do dash e cores (itens 1, 4 e 8 do estudo). Falta gerar o APK e o usuário ver no Odin. Itens 2, 3, 5, 6 e 7 feitos em 17/12 (quarta sessão, ver "Feito"); APK gerado (17/12, 17:44) com tudo isso e instalado no Odin; falta o usuário ver lá (shaders da luz e da profundidade no OpenGL ES, custo num aparelho).
 0. Câmera nas descidas e subidas com widescreen (Chill Penguin) corrigida (commit a0a1f4a, no GitHub, junto com o segundo retorno do Armored Armadillo); APK de 17/12, 09:30 instalado no Odin. Falta o usuário conferir no trecho do print e seguir jogando.
@@ -316,6 +318,5 @@ Próximos passos anteriores (fase 1), ainda válidos:
 
 ## Pendências de decisão
 
-- games/common (24/12/2026): as instruções mandam pôr em core ou backends o que serve para mais de um jogo. O código do motor comum ao X1 e ao X2 (e provavelmente ao X3) ficou em games/common, porque não serve ao console nem ao hub em geral. Falta o usuário dizer se aceita a exceção ou prefere mover.
 - Luz dinâmica (17/12/2026): da prévia, o usuário mandou fazer o brilho dos tiros (feito, ver "Feito"). A luz no cenário (17/12) e a sombra projetada do X (18/12) foram feitas depois, a pedido dele.
 - O nome foi decidido em 15/12/2026: Maverick Hub.

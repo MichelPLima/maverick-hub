@@ -96,6 +96,6 @@ adb shell am start -n org.maverickhub.app/.HubActivity --es args "'--recomp on -
 - APK release com o X1 e o X2 (7,2 MB). O hub mostra os dois cartões; o X2 pede a própria ROM na primeira vez (`rom-mmx2.bin` na pasta de dados).
 - O X2 roda com `--game mmx2 --recomp on --fibers on`: 453 rotinas, backend asm-x86_64, Cx4, sem erro da seleção de fases até o começo do Bubble Crab. Com widescreen, 120 fps, brilho, luz, profundidade e sombra ligados, os shaders compilaram no OpenGL ES 3.0 (o cenário com eles ligados não foi olhado no emulador, que desenha por software e roda devagar).
 - Emulação em 9 a 13 ms por quadro no emulador, com o código recompilado e sem melhorias.
-- Não instalado nem visto no Odin.
+- Instalado no Odin em 24/12/2026, 14:39; ainda não aberto lá.
 
 O ícone do app sai de `tools/art/app_icon.py` (desenho próprio com a fonte pesada do core), que grava os `res/mipmap-*/ic_launcher.png`.
