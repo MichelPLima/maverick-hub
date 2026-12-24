@@ -1,7 +1,8 @@
 # X1: dificuldade
 
 Estado em 15/12/2026. Opção `mmx1.difficulty` (menu Jogo > Dificuldade),
-padrão `normal`. Código em games/mmx1/src/mmx1_diff.c.
+padrão `normal`. Código em
+games/common/mmx_diff.c (comum ao X2), com os endereços do X1 em mmx1_game.c.
 
 | Valor | No menu | Dano no X | Dano nos inimigos |
 |---|---|---|---|
@@ -63,7 +64,7 @@ Com a escala de dano isso quebrava (achado em 16/12/2026, relato do Odin):
   não termina. No Pesadelo, o mesmo no primeiro golpe.
 
 Por isso, enquanto houver um objeto com id 50 vivo, os dois ganchos deixam o
-dano original (`scripted_fight` em mmx1_diff.c). Conferido do estado do
+dano original (`scripted_fight`). Conferido do estado do
 quadro 19900 do trajeto até o Vile, nos cinco níveis, parado e atirando: a
 cena vai até o fim e a próxima fase começa. O Normal ficou idêntico (músicas
 e registro de objetos iguais byte a byte). O id 50 pode reaparecer na fase 1

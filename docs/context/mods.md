@@ -1,12 +1,13 @@
 # Mods: músicas MSU-1 e traduções
 
 Estado em 15/12/2026. Código comum em core/mods (patch.c: IPS e BPS; mods.c:
-leitura e instalação da pasta), uso no X1 em games/mmx1/src/main.c. O projeto
+leitura e instalação da pasta), uso em backends/snes/app/snes_app.c, igual
+nos dois jogos (pastas `mods/mmx1` e `mods/mmx2`). O projeto
 não traz nenhum mod: o usuário instala os seus.
 
 ## Pasta
 
-`<dados do usuário>/mods/<jogo>/` (X1: `mods/mmx1`). No Windows os dados ficam
+`<dados do usuário>/mods/<jogo>/` (X1: `mods/mmx1`, X2: `mods/mmx2`). No Windows os dados ficam
 em `%APPDATA%\maverick-hub\`; no Android, em `Android/data/org.maverickhub.app/files/`
 (dá para abrir pelo USB). `mmx1.mods.dir` troca a pasta (testes).
 

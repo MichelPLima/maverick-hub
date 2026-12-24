@@ -16,7 +16,7 @@ Por cima do jogo vem um remaster opcional. Toda melhoria começa desligada, e o 
 
 O jogo não é distribuído. O usuário fornece a própria ROM (X1 a X3, SNES) ou imagem de disco (X4 a X6, PS1); o app confere o SHA-256 e gera o código localmente. Nenhuma arte, música ou fonte da Capcom faz parte do repositório.
 
-Situação: o X1 roda no desktop e no Android com as melhorias acima; X2 a X6 aparecem no hub como "em breve". Detalhes em `docs/ai/estado-atual.md`.
+Situação: o X1 roda no desktop e no Android com as melhorias acima. O X2 (com o chip Cx4 emulado) roda no desktop com as mesmas melhorias, menos duas, e ainda não foi jogado num aparelho. X3 a X6 aparecem no hub como "em breve". Detalhes em `docs/ai/estado-atual.md`.
 
 Contexto completo em `docs/context/projeto.md`. Instruções para IA em `docs/ai/instrucoes.md`. Como compilar e rodar: `docs/build.md` (desktop) e `docs/android.md`.
 
@@ -36,7 +36,7 @@ On top of the game comes an optional remaster. Every enhancement starts off, and
 
 The game is not distributed. Users supply their own ROM (X1 to X3, SNES) or disc image (X4 to X6, PS1); the app checks its SHA-256 and generates the code locally. No Capcom art, music or fonts are part of this repository.
 
-Status: X1 runs on desktop and Android with the enhancements above; X2 to X6 show in the hub as "coming soon". Documentation is in Portuguese (`docs/`).
+Status: X1 runs on desktop and Android with the enhancements above. X2 (with the Cx4 chip emulated) runs on desktop with all but two of them and has not been played on a device yet. X3 to X6 show in the hub as "coming soon". Documentation is in Portuguese (`docs/`).
 
 ## Estrutura / Layout
 
@@ -46,7 +46,7 @@ mmx-hub/
   docs/
     build.md                 compilar, rodar, opções e ferramentas de teste
     android.md               build e testes no Android
-    context/                 visão do projeto, plano da V1, estudos da ROM do X1
+    context/                 visão do projeto, plano da V1, estudos do X1 e do X2
     ai/                      regras e estado atual para a IA que trabalha no repositório
   third_party/               snesrecomp (MIT, submódulo, traz o LakeSnes) e licenças
   tests/                     testes do core (CTest)
@@ -64,11 +64,13 @@ mmx-hub/
     launcher/                conferência de ROM
     fiber/                   fibers para o escalonador de tarefas do jogo
   backends/
-    snes/                    quadro do SNES, ganchos de PC, fork do PPU do LakeSnes (widescreen, 120 fps)
+    snes/                    laço do programa (app/), quadro do SNES, ganchos de PC, Cx4, fork do PPU do LakeSnes (widescreen, 120 fps)
   games/
-    mmx1/
+    main.c                   o programa: lista de jogos do hub
+    common/                  melhorias comuns ao X1 e ao X2, que têm o mesmo motor
+    mmx1/, mmx2/
       config/                hash da ROM (rom.toml), regras da recompilação (recomp.toml)
-      src/                   executável do jogo, widescreen e MSU-1 do X1
+      src/                   módulo do jogo: endereços, tabelas e o que é só dele
       scripts/               entradas de controle reproduzíveis para testes
       gen/                   C gerado a partir da ROM (nunca versionado)
   platform/

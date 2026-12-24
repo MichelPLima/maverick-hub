@@ -15,8 +15,14 @@ passa para 16:9; com o widescreen ligado, a janela já abre em 16:9.
    (256..256+E-1 é a borda direita; 512-E..511 a esquerda), sem limite de
    sprites por linha nas bordas; janelas valem como na coluna 0 ou 255. O CMake
    troca o ppu.c da biblioteca lakesnes_hw pelo fork.
-2. **Ganchos do X1** (games/mmx1/src/mmx1_wide.c), porque o jogo só prepara
-   cenário e objetos para 256 pixels.
+2. **Ganchos do jogo**, porque ele só prepara cenário e objetos para 256
+   pixels. Desde 24/12/2026 o código é comum ao X1 e ao X2: a parte mecânica
+   (cenário, surgimento, "na tela?", HUD) em games/common/mmx_wide.c e as
+   regras da margem (tarja, espelhos, portas, inimigos que esperam) em
+   games/common/mmx_margin.c. games/mmx1/src/mmx1_wide.c ficou com a tabela
+   de endereços e o que é só do X1. Funções citadas abaixo como sendo do
+   mmx1_wide.c podem estar hoje num dos dois. O X2: docs/context/mmx2-motor.md,
+   "Widescreen".
 
 ## Ganchos
 
@@ -825,6 +831,26 @@ o que parece ser o sub-tanque. Falta a montagem (quais tiles, espelhados como)
 e a paleta, que só aparecem com o item de verdade na tela: criar o objeto na
 fila 0 ($1628, 16 de $30 bytes) não basta, porque os tiles dele só vão para a
 VRAM nas fases que têm o item.
+
+## Mudanças que vieram com o X2 (24/12/2026)
+
+Correções no código comum, que valem também para o X1:
+
+- **Blocos do mapa trocados pelo jogo** (gancho em $848137, rotina $848107 em
+  `[recomp.exclude]`): um bloco mudado na margem agora também vai para a tela.
+  Antes só ia o que estava perto do 4:3.
+- **BG3 com objetos ou texto**: uma linha do BG3 com tile vazio não se repete
+  na margem (`ppu_wideFindSparse`). Água e céu continuam dando a volta.
+- **Janela de 1 pixel na beira** conta como fechada na tela larga
+  (`ppu_inWindow`).
+- **Tremor de tela**: o espelho da beira do mapa aguenta a câmera até 16 px
+  fora do limite.
+- **Barra de vida sobre a tarja debaixo d'água**: a marca da HUD agora vale
+  também com o BG3 na frente.
+- **HUD**: detecção mais exata (docs/context/mmx1-hud.md).
+
+As 296 imagens de regressão do X1 em widescreen (introdução e oito fases)
+ficaram iguais às de antes da mudança.
 
 ## Falta
 

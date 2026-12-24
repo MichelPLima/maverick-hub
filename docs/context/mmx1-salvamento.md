@@ -10,7 +10,7 @@ lugar só.
 ## Salvamento automático
 
 `mmx1.autosave` (padrão off; menu Melhorias). Código em
-games/mmx1/src/mmx1_save.c; arquivo `mmx1-progresso.txt` na pasta de dados
+games/common/mmx_save.c (comum ao X2; endereços em mmx1_game.c); arquivo `mmx1-progresso.txt` na pasta de dados
 do usuário (texto: armadura e sub-tanques, corações, chefes, introdução).
 
 O que é guardado é o que a senha guarda:

@@ -38,7 +38,8 @@ Duas causas, uma em cima da outra:
    o OAM sombra já são do próximo. Sem overclock o quadro do meio saía certo
    neste trecho; com ele, embaralhado.
 
-Correção (games/mmx1/src/mmx1_motion.c, ligado junto com o 120 fps):
+Correção (games/common/mmx_motion.c e mmx_sprites.c, comuns ao X2, com os
+ganchos do X1 em mmx1_sprites.c; ligado junto com o 120 fps):
 
 - ganchos de leitura em $80D6A7, $80D764 e $80D765 (a rotina que desenha os
   sprites de cada objeto, a mesma do brilho) anotam, para cada entrada do OAM
@@ -54,7 +55,7 @@ Correção (games/mmx1/src/mmx1_motion.c, ligado junto com o 120 fps):
   outras (HUD, o que não passa por $80D6A7) seguem o casamento pelo desenho.
 
 A causa 2 também afetava o brilho, a aura da carga e o rastro do dash
-(mmx1_glow.c usa a mesma tabela de donos): com "Sem lentidão", no corredor,
+(mmx_glow.c usa a mesma tabela de donos): com "Sem lentidão", no corredor,
 nenhuma entrada do X casava na maior parte dos quadros. O brilho também usa
 duas gerações agora. Os centros das luzes e o rastro ainda leem a posição da
 RAM no fim do quadro, que com overclock pode estar um quadro adiantada (no

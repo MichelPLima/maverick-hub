@@ -81,7 +81,7 @@ A música usa as 8 vozes do DSP. Os efeitos tomam as vozes 0 e 1 enquanto tocam 
 
 ## MSU-1
 
-O módulo mmx1_msu usa ganchos de PC (backends/snes/snes_hooks):
+O módulo games/common/mmx_msu (comum ao X2) usa ganchos de PC (backends/snes/snes_hooks):
 - em `$8087C5` (música nova) e `$8087D1` (recomeço), se existir a faixa PCM da música, desvia para `$808879` com Y = `$A5`. Isso põe `$F0 $A5` na fila: a música do SPC para, e a faixa PCM toca no lugar;
 - a leitura da fila depois de cada quadro segue o jogo: `$F6` faz fade da faixa, e um `$F0` que não seja o nosso (parâmetro diferente de `$A5`) para a faixa.
 

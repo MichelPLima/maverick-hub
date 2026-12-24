@@ -23,6 +23,10 @@ curto que some em uns 7 quadros. As faíscas da carga do buster também
 brilham (sem rastro). Só muda a apresentação: os ganchos só leem a RAM e a
 imagem do jogo (`--shot`) não muda.
 
+Desde 24/12/2026 o código é comum ao X1 e ao X2 (games/common/mmx_glow.c); o
+mmx1_glow.c ficou com as filas e os tipos de objetos do X1. Os do X2 estão em
+docs/context/mmx2-motor.md, "Objetos".
+
 ## O que brilha
 
 - Tiros do X: fila em $1228, 8 vagas de $40 bytes (tipos em
@@ -72,7 +76,7 @@ x, y, tile, atributos), e `$E4` anda uma por peça. A rotina sai pelo RTS em
 $80D764 ou, com o OAM cheio, por $80D765 (PLX PLX JMP $D5CC). Chamadores: JSR
 $D6A7 em $80:D5EF, D606, D61D, D635, D64C, D663, D678, D688, D698 e D6A3.
 
-Ganchos (games/mmx1/src/mmx1_glow.c; $80D6A7 no recomp.toml):
+Ganchos (games/mmx1/src/mmx1_sprites.c; $80D6A7 no recomp.toml):
 
 - $80D6A7 guarda o objeto (X) e a primeira entrada (`$E4 & $7F`);
 - $80D764 e $80D765 guardam, para cada entrada desenhada, o dono (todo
@@ -192,7 +196,7 @@ do 120 fps.
 ## Rastro do dash
 
 Não é brilho: é desenhado na imagem antes de ir para o vídeo
-(`mmx1_glow_image`, chamado no main.c antes de `video_upload_game`), então
+(`mmx_glow_image`, chamado no snes_app.c antes de `video_upload_game`), então
 passa pelos filtros como o resto do jogo. A imagem do snes_frame (`--shot`)
 não muda.
 
@@ -224,7 +228,7 @@ Os tiros do X, as faíscas da carga e o que brilha com "Brilho dos inimigos"
 (tiros, explosões, estouros) viram luzes pontuais que clareiam o cenário em
 volta, antes dos filtros (a luz passa pelo CRT como o resto da imagem).
 
-- Luzes: as mesmas da cor e posição do brilho (`Light` em mmx1_glow.c), raio
+- Luzes: as mesmas da cor e posição do brilho (`Light` em mmx_glow.c), raio
   22 + 40 x força em pixels do jogo, potência 0,85 x força; as 16 mais fortes.
   Os objetos que só iluminam (sem "Brilho dos tiros" ou "Brilho dos
   inimigos") entram na lista sem halo nem rastro (`emits`).
@@ -303,7 +307,7 @@ sprites e a HUD não mudam.
   interior da mina e da torre); BG2 com prioridade não aparece. O chão da
   frente do Launch Octopus é BG3 com prioridade (42% da tela) e fica de fora.
 - Só jogando (`playing`: fase em andamento, sem a tela de pausa).
-- Cor da névoa: média do BG2 na imagem (`depth_haze` em mmx1_glow.c), puxada
+- Cor da névoa: média do BG2 na imagem (`depth_haze` em mmx_glow.c), puxada
   15% por quadro para a nova; com menos de 2% da tela de fundo, fica a
   anterior.
 - No vídeo, na mesma passagem da luz (`k_fs_light`, antes dos filtros): o
@@ -328,7 +332,7 @@ fortes, escurecendo o desenho até 75% em qualquer lugar perto do X: escurecia
 abaixo do normal onde a luz nem chegava, pintava o chão embaixo dos pés, e
 cada pedaço de explosão fazia a sua sombra, mudando a cada quadro.
 
-Modelo atual (`shadow_sources` em mmx1_glow.c, `VideoShadow` e `k_fs_light`
+Modelo atual (`shadow_sources` em mmx_glow.c, `VideoShadow` e `k_fs_light`
 em core/video):
 
 - Luzes: as mesmas da luz no cenário (tiros, tiros de inimigos, explosões;
@@ -384,7 +388,7 @@ cor fixa vai de 30,30,30 (apagado) a 15,15,15 (a luz que pisca) e volta; a
 paleta não muda. `MMX_PPU_INFO` mostra a matemática de cor e as janelas.
 
 O que fazemos (com a luz no cenário ligada, jogando, `reveal_setup` em
-mmx1_glow.c e `VideoReveal` em core/video): o backend guarda a matemática de
+mmx_glow.c e `VideoReveal` em core/video): o backend guarda a matemática de
 cor do fim do quadro (`snes_frame_color_math`) e expõe a CGRAM
 (`snes_frame_cgram`). Quando o jogo subtrai uma cor fixa de pelo menos 8 (de
 31; a introdução subtrai 1 a 3 no cenário da estrada e fica como está), sem

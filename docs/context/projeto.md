@@ -35,7 +35,7 @@ O hub é dividido em quatro camadas.
 
 core: tudo que é comum a todos os jogos. Launcher, seleção e verificação de ROM, opções, renderização (escala, filtros, widescreen, overlay de HUD em resolução nativa, interpolação para 120 fps), áudio com MSU-1, input (touch e gamepad) e save.
 backends: o runtime de cada console. snes primeiro, psx depois.
-games: um módulo por jogo. Contém a configuração do recompilador (hash da ROM, pontos de entrada, mapa de funções, modos M/X da CPU), os hooks de melhorias e a pasta gen com o C gerado, que nunca vai para o git.
+games: um módulo por jogo, mais games/common, com o que serve aos jogos do mesmo motor (X1 e X2). Contém a configuração do recompilador (hash da ROM, pontos de entrada, mapa de funções, modos M/X da CPU), os hooks de melhorias e a pasta gen com o C gerado, que nunca vai para o git.
 platform: desktop para desenvolver e depurar, android para o produto final.
 
 Fluxo de execução: o usuário escolhe a ROM, o hub verifica o hash, gera ou carrega o código do jogo, o backend inicializa o hardware simulado, o código recompilado roda e o core desenha o quadro aplicando widescreen, filtros e overlay.
@@ -86,6 +86,6 @@ Fica fora da V1: save em arquivo no lugar das senhas, roda de armas por atalho, 
 2. X1 jogável do início ao fim no desktop, conferido contra um emulador de referência.
 3. X1 no Android.
 4. Melhorias do X1: widescreen, MSU-1, filtros, 120 fps e o hub. Com isso fecha a V1. O save em arquivo fica para depois.
-5. Cx4 e X2.
+5. Cx4 e X2. (Em 24/12/2026 o X2 roda no desktop com as melhorias do X1; falta jogar no Odin. Ver docs/context/mmx2-motor.md.)
 6. X3.
 7. Backend PS1 e X4, X5, X6.

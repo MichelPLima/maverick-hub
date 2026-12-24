@@ -116,7 +116,7 @@ O que foi feito, e por quê:
 - **Resultado depois da bisseção (14/12/2026):** 276 das 277 rotinas geradas, 17 delas cedendo a vez. Com o pad do bisect_compare.py (boot, título e fase de introdução jogada com direita, tiro e pulo), foram 9.000 quadros com 0 divergências e 16 quadros de lag. Os yields foram 1.222, todos retomados, nenhum fora de fiber. A única rejeitada é a $80EFBE (ver "Em aberto").
 - **Interceptação com M/X de entrada:** a tabela gerada leva o P com que cada rotina foi gerada, e o gancho só intercepta quando o M/X atual bate. Uma rotina também é alcançada por JMP ou queda de fluxo com outra largura ($80813B com M/X=$30, gerada para $10; $828398 com $20, gerada para $30); nesse caso roda o original.
 
-O que o comparador por quadro precisa saber do X1 (games/mmx1/src/main.c):
+O que o comparador por quadro precisa saber do X1 (`compare_mask` em games/mmx1/src/mmx1_game.c):
 
 - **Pilha morta:** o que fica abaixo do S de cada tarefa e a pilha do escalonador ($02C0–$02FF) é lixo de interrupção e depende de quando o NMI caiu.
 - **Descompressor do slot 6:** enquanto $F4 ≠ 0, $00–$02, $F5–$FB e a frente de escrita no banco $7F dependem de quanto ele andou até o NMI. A saída começa em $7F0000 e pode passar de $7F8000 (na morte do X na fase de introdução vai até perto de $7FA9xx). O ponteiro de escrita fica em registrador, então a máscara compara com a WRAM do início do quadro: um byte do banco $7F só é ignorado se um dos lados ainda não o escreveu. Até 14/12/2026 a máscara era a faixa fixa $7F0000–$7F7FFF, o que deu um falso positivo a partir de um save state no quadro 3000 (bytes em $7F8492 e seguintes, 4 bytes à frente no lado recompilado).

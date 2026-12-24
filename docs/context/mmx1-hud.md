@@ -61,11 +61,13 @@ git. Ficaram os endereços acima e a técnica, hoje usada pelo widescreen:
 ## HUD original no widescreen
 
 Com widescreen, as barras ficariam no meio da tela larga (x = 8 da imagem
-original). games/mmx1/src/mmx1_wide.c usa os mesmos ganchos para levar as
-entradas das barras às bordas: vida e arma para x - extra (x de 9 bits, com o
-bit 8 na tabela alta), chefe para x + extra. Só entram as entradas com
-prioridade 3, tabela de tiles 0, na coluna da barra e com o bit 8 de x
-desligado. Elas voltam ao valor original (palavra baixa e byte da tabela alta)
+original). games/common/mmx_margin.c usa os mesmos ganchos, nos dois jogos,
+para levar as entradas das barras às bordas: vida e arma para x - extra (x de
+9 bits, com o bit 8 na tabela alta), chefe para x + extra. Só entram as
+entradas com o atributo exato da tabela acima, tamanho grande, sem virar, na
+coluna da barra e com o bit 8 de x desligado. Até 24/12/2026 bastavam a
+prioridade 3 e a tabela 0: sem barra de chefe na tela, uma peça do corpo do X
+em x 232 (passando por uma porta) entrava na regra e ia parar na borda. Elas voltam ao valor original (palavra baixa e byte da tabela alta)
 no começo do vblank seguinte. A opção é `mmx1.widescreen.hud` (`edge`, o
 padrão, ou `center`, onde o jogo põe).
 
