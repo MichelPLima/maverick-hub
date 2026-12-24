@@ -35,7 +35,7 @@ exit = ["8080F8"]
 # CPU emulada, então a rotina que contém o gancho não pode virar código gerado.
 "80852C" = "salvamento: desvio do boot para a seleção de fases em $808542 (games/mmx1/src/mmx1_save.c)"
 "80932B" = "salvamento: pula a tela da senha em $809341 (mmx1_save.c)"
-"8087B0" = "ganchos do MSU-1 em $8087C5 e $8087D1 (games/mmx1/src/mmx1_msu.c)"
+"8087B0" = "ganchos do MSU-1 em $8087C5 e $8087D1 (games/common/mmx_msu.c)"
 "80B5D0" = "widescreen: preenche as margens ao ligar, gancho em $80B5ED (mmx1_wide.c)"
 "80B5DE" = "widescreen: o mesmo para o BG2 (corpo comum com $80B5D0)"
 "80B620" = "widescreen: gancho da coluna nova do tilemap em $80B625/$80B636 (games/mmx1/src/mmx1_wide.c)"

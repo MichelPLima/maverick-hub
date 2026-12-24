@@ -4,6 +4,7 @@ autogen_ext.py: roda o autogen.py do snesrecomp com extensões do projeto.
 
   python -I tools/recompiler/autogen_ext.py <rom> <list.txt> <out.c>
          [--extern BBAAAA,...] [--call-width propagate|refuse|off]
+         [--wram BBAAAA=BBAAAA:N,...]
 
 --extern: endereços que o código gerado nunca deve seguir com JMP abs.
   O autogen trata `JMP abs` dentro do banco como um goto e copia o código do
@@ -25,6 +26,11 @@ autogen_ext.py: roda o autogen.py do snesrecomp com extensões do projeto.
   Alvos que não dá para analisar (pilha manipulada, salto indireto, RTI,
   pontos de --extern) continuam supondo M/X preservado.
 
+--wram: blocos de código que o jogo copia da ROM para a WRAM no boot e roda
+  de lá (destino=origem:tamanho, em hexadecimal). O decode lê a origem. Fora
+  dos blocos, código na WRAM não é analisado nem gerado. O X2 faz isso com o
+  NMI e com a espera do Cx4, que ocupa o barramento da ROM.
+
 O autogen.py fica intocado (submódulo fixado); a extensão troca funções dele
 em tempo de execução. propagate usa uma cópia adaptada de autogen.decode:
   snesrecomp, tools/autogen.py. Copyright (c) 2026 sp00nznet. Licença MIT
@@ -38,6 +44,49 @@ sys.path.insert(0, os.path.join(REPO, "third_party", "snesrecomp", "tools"))
 import autogen  # noqa: E402
 
 STATS = {"unknown_callees": set(), "changed_calls": 0}
+WRAM = []  # (destino, origem, tamanho)
+
+
+def parse_wram(text):
+    """"7E2000=088000:5DE,..." -> [(destino, origem, tamanho)]"""
+    out = []
+    for item in text.split(","):
+        if item:
+            target, rest = item.split("=")
+            source, size = rest.split(":")
+            out.append((int(target, 16), int(source, 16), int(size, 16)))
+    return out
+
+
+def wram_source(addr):
+    """Endereço da ROM de onde veio o código em addr (WRAM), ou None."""
+    for target, source, size in WRAM:
+        if target <= addr < target + size:
+            return source + addr - target
+    return None
+
+
+def has_code(addr):
+    """Dá para ler o código em addr: ROM (LoROM) ou bloco de --wram?"""
+    if (addr >> 16) in (0x7E, 0x7F):
+        return wram_source(addr) is not None
+    return bool(addr & 0x8000)
+
+
+def install_wram(blocks, modules):
+    """Troca o rom_read dos módulos por um que segue os blocos de --wram."""
+    WRAM[:] = blocks
+    original = autogen.rom_read
+
+    def rom_read(data, bank, addr):
+        if bank in (0x7E, 0x7F):
+            source = wram_source((bank << 16) | addr)
+            return original(data, source >> 16, source & 0xFFFF) if source is not None else 0
+        return original(data, bank, addr)
+
+    for module in modules:
+        module.rom_read = rom_read
+    return rom_read
 
 
 def install_extern(addresses):
@@ -77,7 +126,7 @@ def install_call_width(extern, mode):
         key = (target, m8, x8)
         if key in memo:
             return memo[key]
-        if target in extern or key in active or chain > 16:
+        if target in extern or key in active or chain > 16 or not has_code(target):
             return None
         active.add(key)
         result = set()
@@ -245,6 +294,10 @@ def main():
         if mode not in ("propagate", "refuse", "off"):
             print(f"--call-width: modo desconhecido {mode!r}")
             return 2
+    if "--wram" in args:
+        i = args.index("--wram")
+        install_wram(parse_wram(args[i + 1]), [autogen])
+        del args[i:i + 2]
     install_extern(extern)
     if mode != "off":
         install_call_width(extern, mode)

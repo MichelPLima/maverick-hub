@@ -1,0 +1,32 @@
+# Configuração da recompilação do X2, lida por tools/recompiler/build_gen.py.
+# Só endereços e motivos: nada aqui é derivado do conteúdo da ROM.
+# O escalonador é o do X1 em outros endereços: ver docs/context/mmx2-motor.md.
+# O X2 roda nos bancos $00-$3F (o X1, nos $80-$BF): os endereços daqui usam
+# essa forma, que é a que o PC tem.
+
+[recomp]
+
+# Rotinas que travam o jogo no modo on. Ficam de fora junto com todas as que
+# as alcançam.
+avoid = []
+
+[recomp.tasks]
+task_id = "7E00A0"     # byte com o slot da tarefa atual ($00, $10, ..., $60)
+task_start = "008139"  # o escalonador inicia a tarefa do slot X aqui
+# yield (1 quadro), sleep (A quadros) e yield condicional do slot 6.
+yield = ["00815F", "00816B", "008184"]
+# Saída da tarefa atual, alcançada com JMP.
+exit = ["008157"]
+
+# Código que o boot copia para a WRAM e roda de lá: o NMI com os envios de
+# vídeo ($00:801E) e os pedidos ao Cx4 ($00:CE41), que esperam o chip com o
+# barramento da ROM ocupado.
+[recomp.wram]
+"7E2000" = { rom = "088000", size = "5DE" }
+"7E2680" = { rom = "00CCF2", size = "14F" }
+
+# Exclusões manuais, com o motivo. Formato: "BBAAAA" = "motivo".
+[recomp.exclude]
+# Ganchos das melhorias (backends/snes/snes_hooks): o PC precisa passar pela
+# CPU emulada, então a rotina que contém o gancho não pode virar código gerado.
+"008465" = "ganchos do MSU-1 em $00847A e $008486 (games/common/mmx_msu.c)"

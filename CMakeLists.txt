@@ -121,7 +121,8 @@ if(MMX_BUILD_GAMES)
   set(MMX_APP_SOURCES
     games/main.c
     backends/snes/app/snes_app.c
-    games/mmx1/src/mmx1_game.c games/mmx1/src/mmx1_msu.c
+    games/common/mmx_msu.c
+    games/mmx1/src/mmx1_game.c
     games/mmx1/src/mmx1_wide.c games/mmx1/src/mmx1_diff.c games/mmx1/src/mmx1_items.c
     games/mmx1/src/mmx1_save.c games/mmx1/src/mmx1_glow.c
     games/mmx1/src/mmx1_motion.c games/mmx1/src/mmx1_scenery.c
@@ -137,7 +138,7 @@ if(MMX_BUILD_GAMES)
   endif()
   target_compile_options(maverick-hub PRIVATE ${MMX_WARNINGS})
   target_include_directories(maverick-hub PRIVATE
-    "${CMAKE_BINARY_DIR}/generated" games/mmx1/src games/mmx2/src)
+    "${CMAKE_BINARY_DIR}/generated" games/common games/mmx1/src games/mmx2/src)
 
   foreach(game mmx1 mmx2)
     # O rom.toml vai embutido no executável (o Android não tem o código-fonte).

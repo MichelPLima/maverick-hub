@@ -15,7 +15,9 @@ build_gen.py: gera o C recompilado de um jogo a partir de um log de profile.
    concatenação de vários logs. Uma rotina vista com larguras de M/X (ou tipo
    de chamada) diferentes em logs diferentes, ou diferente da lista acumulada,
    também conta como MULTI-MX. As MULTI-MX ficam em <gen>/multi_mx.txt e não
-   voltam à lista em profiles seguintes.
+   voltam à lista em profiles seguintes. Os endereços do config usam a mesma
+   forma de banco que o jogo usa ($80-$BF no X1, $00-$3F no X2). Código que o
+   jogo copia para a WRAM só entra se o bloco estiver em [recomp.wram].
    Ficam de fora as rotinas de [recomp.exclude] do config e as que alcançam,
    direta ou indiretamente, um endereço de [recomp].avoid. Os pontos de troca
    de tarefa ([recomp.tasks] yield e exit) nunca são gerados. Sem --fibers, as
@@ -59,6 +61,9 @@ AUTOGEN_EXT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "autogen_
 GEN_TABLE_VERSION = 5
 
 sys.path.insert(0, SNESRECOMP_TOOLS)
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import autogen_ext  # noqa: E402
+import callgraph  # noqa: E402
 from callgraph import insn_len, resolve_table  # noqa: E402
 from disasm65816 import OPCODES, detect_mapping, rom_read  # noqa: E402
 
@@ -93,6 +98,8 @@ def read_profile(path):
             if not m:
                 continue
             addr = int(m.group(1), 16)
+            if not autogen_ext.has_code(addr):
+                continue  # código na WRAM fora de [recomp.wram]: roda sempre o original
             if "MULTI-MX" in m.group(4):
                 multi.add(addr)
                 continue
@@ -217,12 +224,13 @@ def find_paths(data, routines, targets, exit_widths=None):
     targets = frozenset(_norm(a) for a in targets)
     memo = {a: [a] for a in targets}
     in_progress = set()
+    has_code = autogen_ext.has_code
 
     def path_from(addr, m8, x8):
         addr = _norm(addr)
         if addr in memo:
             return memo[addr]
-        if addr in in_progress:
+        if addr in in_progress or not has_code(addr):
             return None  # recursão: o ciclo é resolvido por quem entrou primeiro
         in_progress.add(addr)
         found = None
@@ -240,7 +248,8 @@ def find_paths(data, routines, targets, exit_widths=None):
 
 def load_config(path):
     """Devolve (avoid, exclude, tasks). tasks: dict com yield, exit (conjuntos),
-    task_id e task_start (inteiros ou None)."""
+    task_id e task_start (inteiros ou None). Os blocos de [recomp.wram] já
+    ficam instalados."""
     tasks = {"yield": set(), "exit": set(), "task_id": None, "task_start": None}
     if not path:
         return set(), {}, tasks
@@ -248,6 +257,10 @@ def load_config(path):
         cfg = tomllib.load(f).get("recomp", {})
     avoid = {int(a, 16) for a in cfg.get("avoid", [])}
     exclude = {int(a, 16): why for a, why in cfg.get("exclude", {}).items()}
+    blocks = [(int(a, 16), int(b["rom"], 16), int(b["size"], 16)) for a, b in cfg.get("wram", {}).items()]
+    if blocks:
+        global rom_read
+        rom_read = autogen_ext.install_wram(blocks, [autogen_ext.autogen, callgraph])
     t = cfg.get("tasks", {})
     tasks["yield"] = {int(a, 16) for a in t.get("yield", [])}
     tasks["exit"] = {int(a, 16) for a in t.get("exit", [])}
@@ -277,6 +290,7 @@ def main():
         stream.reconfigure(encoding="utf-8")  # pipes no Windows usam cp1252
     avoid, manual_exclude, tasks = load_config(args.config)
     switch_points = tasks["yield"] | tasks["exit"]
+    switch_norm = {_norm(a) for a in switch_points}
 
     os.makedirs(args.gen_dir, exist_ok=True)
     list_path = os.path.join(args.gen_dir, "routines.txt")
@@ -311,13 +325,11 @@ def main():
     detect_mapping(data)
     exit_widths = None
     if args.call_width != "off":
-        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-        import autogen_ext
-        exit_widths = autogen_ext.exit_width_analyzer(data, {_norm(a) for a in switch_points})
+        exit_widths = autogen_ext.exit_width_analyzer(data, switch_norm)
     excluded = {a: why for a, why in manual_exclude.items() if a in routines}
-    for addr in switch_points:
-        if _norm(addr) in routines:
-            excluded[_norm(addr)] = "ponto de troca de tarefa ([recomp.tasks]): roda sempre o original"
+    for addr in routines:
+        if _norm(addr) in switch_norm:
+            excluded[addr] = "ponto de troca de tarefa ([recomp.tasks]): roda sempre o original"
     if avoid:
         for addr, path in find_paths(data, routines, avoid, exit_widths).items():
             if path and addr not in excluded:
@@ -360,6 +372,8 @@ def main():
     if switch_points:
         cmd += ["--extern", ",".join(f"{a:06X}" for a in sorted(switch_points))]
     cmd += ["--call-width", args.call_width]
+    if autogen_ext.WRAM:
+        cmd += ["--wram", ",".join(f"{t:06X}={r:06X}:{n:X}" for t, r, n in autogen_ext.WRAM)]
     result = subprocess.run(cmd, capture_output=True, text=True)
     sys.stdout.write(result.stdout)
     sys.stderr.write(result.stderr)

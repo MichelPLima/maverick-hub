@@ -11,9 +11,9 @@
 #include "mmx1_glow.h"
 #include "mmx1_items.h"
 #include "mmx1_motion.h"
-#include "mmx1_msu.h"
 #include "mmx1_save.h"
 #include "mmx1_wide.h"
+#include "mmx_msu.h"
 #include "snes_frame.h"
 #include "ui/i18n.h"
 
@@ -189,6 +189,26 @@ static void trace_objects(long frame, const char *path) {
   fflush(f);
 }
 
+/* --- MSU-1 ------------------------------------------------------------------ */
+
+/* As músicas são os blocos $10 a $30 da tabela em $898000. Numeração
+ * conferida pelo som contra um pacote real (docs/context/mmx1-som.md). */
+static const MmxMsuGame k_msu = {
+    .id = "mmx1",
+    .play_scene = 0x8087B0,
+    .hook_new_song = 0x8087C5,
+    .hook_restart = 0x8087D1,
+    .upload_song = 0x8087C1,
+    .enqueue_stop = 0x808879,
+    .ram_queue = 0x0B72,
+    .ram_queue_wr = 0x0BA3,
+    .first_song = 0x11,
+    .last_song = 0x30,
+    .track_base = 0x10,
+};
+
+static void msu_init(const Options *o, const char *default_dir) { mmx_msu_init(&k_msu, o, default_dir); }
+
 /* --- menu -------------------------------------------------------------------- */
 
 static const char *const k_off_on[] = {"off", "on", NULL};
@@ -318,11 +338,11 @@ const SnesGame g_mmx1_game = {
     .after_image = mmx1_glow_after_frame,
     .present_image = mmx1_glow_image,
     .present = mmx1_glow_present,
-    .msu_init = mmx1_msu_init,
-    .msu_set_enabled = mmx1_msu_set_enabled,
-    .msu_after_frame = mmx1_msu_after_frame,
-    .msu_spc_stale = mmx1_msu_spc_stale,
-    .msu_after_load = mmx1_msu_after_load,
+    .msu_init = msu_init,
+    .msu_set_enabled = mmx_msu_set_enabled,
+    .msu_after_frame = mmx_msu_after_frame,
+    .msu_spc_stale = mmx_msu_spc_stale,
+    .msu_after_load = mmx_msu_after_load,
     .save_init = mmx1_save_init,
     .save_set_auto = mmx1_save_set_auto,
     .save_exists = mmx1_save_exists,
