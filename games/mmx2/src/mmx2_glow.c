@@ -23,14 +23,42 @@
 
 static uint16_t ram16(const uint8_t *ram, int a) { return (uint16_t)(ram[a] | ram[a + 1] << 8); }
 
+/* Tipos (+$0A) vistos nas oito fases e nas dos X-Hunters (docs/context/
+ * mmx2-motor.md, "Objetos"). Tiros dos inimigos: brilham todos menos os
+ * objetos físicos desta lista. */
+static bool solid_shot(uint8_t t) {
+  switch (t) {
+    case 0x03: /* capacete do robô */
+    case 0x06: /* sucata */
+    case 0x08: /* semente da Wire Sponge */
+    case 0x09: /* filhote do Bubble Crab na bolha */
+    case 0x0A: /* pedaço de inimigo */
+    case 0x0B: /* cristal da Crystal Snail */
+    case 0x10: /* fio da Wire Sponge */
+    case 0x14: /* estrela da Magna Centipede */
+    case 0x16: /* peça que prende o X, da Magna Centipede */
+    case 0x1D: /* osso */
+    case 0x1E: /* mina */
+    case 0x1F: /* roda do Wheel Gator */
+    case 0x20: /* míssil */
+      return true;
+  }
+  return false;
+}
+
 static int category(uint16_t obj, const uint8_t *ram) {
   if (obj == PLAYER_OBJ) return MMX_GLOW_PLAYER;
   if (obj == CHARGE_OBJ) return MMX_GLOW_CHARGE;
   if (obj >= SHOT_FIRST && obj < SHOT_END) return MMX_GLOW_XSHOT;
   uint8_t t = ram[obj + MMX_OBJ_TYPE];
-  if (obj >= ESHOT_FIRST && obj < ESHOT_END) return MMX_GLOW_ESHOT;
-  if (obj >= ITEM_FIRST && obj < ITEM_END) return t == 0x01 || t == 0x05 || t == 0x0B ? MMX_GLOW_ITEM : MMX_GLOW_NONE;
-  if (obj >= FX_FIRST && obj < FX_END) return t == 0x01 || t == 0x02 || t == 0x0B ? MMX_GLOW_FX : MMX_GLOW_NONE;
+  if (obj >= ESHOT_FIRST && obj < ESHOT_END) return solid_shot(t) ? MMX_GLOW_NONE : MMX_GLOW_ESHOT;
+  /* Energia de arma, vida, sub-tanque e coração. */
+  if (obj >= ITEM_FIRST && obj < ITEM_END)
+    return t == 0x01 || t == 0x02 || t == 0x05 || t == 0x0B ? MMX_GLOW_ITEM : MMX_GLOW_NONE;
+  /* Faísca, explosão, estouro, fogo no chão (Flame Stag) e orbe de luz
+   * (Crystal Snail). */
+  if (obj >= FX_FIRST && obj < FX_END)
+    return t == 0x01 || t == 0x02 || t == 0x0B || t == 0x26 || t == 0x3A ? MMX_GLOW_FX : MMX_GLOW_NONE;
   return MMX_GLOW_NONE;
 }
 
