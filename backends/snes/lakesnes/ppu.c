@@ -82,6 +82,7 @@ static int wideFillLeftPeriod[4]; // faixa do espelho da esquerda (WIDE_FILL_PER
 static int wideFillRightPeriod[4];
 // beiras do mapa (ppu_wide_set_map_edges): câmera do jogo de cada plano, para achar o x do mapa
 #define WIDE_EDGE_PERIOD 4096
+#define WIDE_EDGE_SHAKE 16 // até onde um tremor de tela leva a beira do mapa para dentro do 4:3
 static bool wideEdgeOn[4];
 static int wideEdgeCam[4];
 static int wideEdgeStart[4];
@@ -588,12 +589,14 @@ static void ppu_wideFindFill(Ppu* ppu) {
       if(left < frontLeft) left = frontLeft;
       if(right > frontRight) right = frontRight;
     }
-    if(left > -e && left <= 0) {
+    // Um tremor de tela põe a beira uns pixels para dentro do 4:3; a margem
+    // continua em espelho (o 4:3 nunca muda).
+    if(left > -e && left < WIDE_EDGE_SHAKE) {
       wideFillLeft[layer] = left;
       wideFillLeftPeriod[layer] = WIDE_EDGE_PERIOD;
       wideFillLeftSkip[layer] = wideEdgeSkipLeft[layer];
     }
-    if(right >= 256 && right < 256 + e) {
+    if(right > 256 - WIDE_EDGE_SHAKE && right < 256 + e) {
       wideFillRight[layer] = right;
       wideFillRightPeriod[layer] = WIDE_EDGE_PERIOD;
       wideFillRightSkip[layer] = wideEdgeSkipRight[layer];

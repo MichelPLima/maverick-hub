@@ -12,6 +12,7 @@
 #include "mmx1_sprites.h"
 #include "mmx1_wide.h"
 #include "mmx_diff.h"
+#include "mmx_margin.h"
 #include "mmx_motion.h"
 #include "mmx_msu.h"
 #include "mmx_save.h"
@@ -156,39 +157,6 @@ static void inject_sound(long frame, const char *spec) {
     spec = strchr(spec, ',');
     if (spec) spec++;
   }
-}
-
-/* MMX_OBJ_TRACE=arquivo: registra cada objeto das filas de inimigos ($0E68,
- * 15 x $40) e de itens ($1628, 16 x $30) que surge ou some, com o x na tela
- * (x - $1E4D), e as mudanças de vida do X ($0BCF) e dos inimigos (+$27).
- * Depuração do widescreen e da dificuldade. */
-static void trace_objects(long frame, const char *path) {
-  static FILE *f;
-  static uint8_t was[32];
-  if (!f) f = fopen(path, "w");
-  if (!f) return;
-  const uint8_t *r = snes_frame_wram();
-  int cam = r[0x1E4D] | (r[0x1E4E] << 8);
-  static int last_hp = -1;
-  static uint8_t last_ehp[15];
-  int hp = r[0x0BCF] & 0x7F;
-  if (hp != last_hp) fprintf(f, "%ld vidaX %d %d\n", frame, last_hp, hp);
-  last_hp = hp;
-  for (int i = 0; i < 15; i++) {
-    uint8_t e = r[0x0E68 + i * 0x40 + 0x27] & 0x7F;
-    if (r[0x0E68 + i * 0x40] && e != last_ehp[i]) fprintf(f, "%ld vidaI %d %d %d %d\n", frame, i, r[0x0E68 + i * 0x40 + 0x0A], last_ehp[i], e);
-    last_ehp[i] = e;
-  }
-  for (int i = 0; i < 31; i++) {
-    unsigned base = i < 15 ? 0x0E68u + (unsigned)i * 0x40u : 0x1628u + (unsigned)(i - 15) * 0x30u;
-    uint8_t on = r[base] != 0;
-    if (on != was[i]) {
-      int x = r[base + 5] | (r[base + 6] << 8);
-      fprintf(f, "%ld %s %d %d %d\n", frame, on ? "nasce" : "some", i, x - cam, r[base + 0x0A]);
-      was[i] = on;
-    }
-  }
-  fflush(f);
 }
 
 /* --- MSU-1 ------------------------------------------------------------------ */
@@ -356,7 +324,7 @@ static const MenuItem k_menu[] = {
 
 static void set_hud(const Options *o) {
   const char *hud = options_get(o, "mmx1.widescreen.hud", "edge");
-  mmx1_wide_set_hud_edge(strcmp(hud, "center") != 0);
+  mmx_margin_set_hud_edge(strcmp(hud, "center") != 0);
 }
 
 static void init(const Options *o) {
@@ -370,7 +338,7 @@ static void init(const Options *o) {
   mmx_diff_set(options_get(o, "mmx1.difficulty", "normal"));
   mmx1_sprites_init();
   mmx_motion_init(mmx1_playing);
-  mmx1_wide_set_bars(options_get_bool(o, "mmx1.widescreen.bars", true));
+  mmx_margin_set_bars(options_get_bool(o, "mmx1.widescreen.bars", true));
   mmx1_items_set_enabled(options_get_bool(o, "mmx1.widescreen.items", true));
   set_hud(o);
 }
@@ -411,7 +379,7 @@ const SnesGame g_mmx1_game = {
     .set_interp = mmx_motion_set,
     .after_load = after_load,
     .set_wide_extra = mmx_wide_set_extra,
-    .wide_bars = mmx1_wide_bars,
+    .wide_bars = mmx_margin_bars,
     .after_image = mmx_glow_after_frame,
     .present_image = mmx_glow_image,
     .present = mmx_glow_present,
@@ -436,5 +404,5 @@ const SnesGame g_mmx1_game = {
     .compare_report = compare_report,
     .trace_sound = trace_sound_queue,
     .inject_sound = inject_sound,
-    .trace_objects = trace_objects,
+    .trace_objects = mmx_margin_trace_objects,
 };

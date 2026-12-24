@@ -28,11 +28,5 @@ void mmx1_wide_reset(void);
 void mmx1_wide_after_load(void);
 /* De volta ao hub: tira o PPU largo e os ganchos de desenho. */
 void mmx1_wide_leave(void);
-void mmx1_wide_set_bars(bool on);
-void mmx1_wide_set_hud_edge(bool on);
-/* Pixels da margem esquerda e da direita do último quadro que ficam além dos
- * limites da câmera ($1E56/$1E58). 0 sem widescreen ou sem tarja. A tarja é
- * pintada na imagem por snes_frame_mask_wide, sem cobrir a HUD. */
-void mmx1_wide_bars(int *left, int *right);
 
 #endif

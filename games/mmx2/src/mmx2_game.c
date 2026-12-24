@@ -12,10 +12,13 @@
 #include "frame_compare.h"
 #include "mmx2_glow.h"
 #include "mmx2_sprites.h"
+#include "mmx2_wide.h"
 #include "mmx_diff.h"
+#include "mmx_margin.h"
 #include "mmx_motion.h"
 #include "mmx_msu.h"
 #include "mmx_save.h"
+#include "mmx_wide.h"
 #include "ui/i18n.h"
 
 /* Texto do games/mmx2/config/rom.toml, embutido pelo CMake (k_mmx2_rom_toml). */
@@ -245,6 +248,7 @@ static const MenuItem k_menu[] = {
     {MENU_ITEM_HEADER, "Jogo", NULL, NULL, NULL, 0, 0, NULL},
     {MENU_ITEM_CHOICE, "Dificuldade", "mmx2.difficulty", mmx_diff_values, mmx_diff_labels, MMX_DIFF_DEFAULT, 0, NULL},
     {MENU_ITEM_HEADER, "Melhorias", NULL, NULL, NULL, 0, 0, NULL},
+    {MENU_ITEM_CHOICE, "Widescreen", "mmx2.widescreen", k_off_on, k_no_yes, 0, 0, NULL},
     {MENU_ITEM_CHOICE, "120 fps", "video.interpolation", k_off_on, k_no_yes, 0, 0, NULL},
     {MENU_ITEM_CHOICE, "Sem lentidão", "mmx2.overclock", k_off_on, k_no_yes, 0, 0, NULL,
      "CPU do console mais rápida: acaba a lentidão das cenas cheias."},
@@ -273,6 +277,8 @@ static const MenuItem k_menu[] = {
 
 static void init(const Options *o) {
   cx4_hooks_clear();
+  mmx2_wide_reset();
+  mmx2_wide_init();
   mmx_diff_init(&k_diff);
   mmx_diff_set(options_get(o, "mmx2.difficulty", "normal"));
   mmx_glow_reset();
@@ -280,11 +286,14 @@ static void init(const Options *o) {
   mmx_glow_load_options(o, "mmx2");
   mmx2_sprites_init();
   mmx_motion_init(mmx2_playing);
+  mmx_margin_set_bars(options_get_bool(o, "mmx2.widescreen.bars", true));
+  mmx_margin_set_hud_edge(strcmp(options_get(o, "mmx2.widescreen.hud", "edge"), "center") != 0);
 }
 
 static void leave(void) {
   mmx_glow_off();
   mmx_motion_set(false);
+  mmx2_wide_leave();
   cx4_hooks_clear();
 }
 
@@ -296,6 +305,7 @@ static void apply_option(const Options *o, const char *key) {
 static void after_load(void) {
   mmx2_sprites_reset();
   mmx_motion_reset();
+  mmx2_wide_after_load();
 }
 
 const SnesGame g_mmx2_game = {
@@ -312,6 +322,9 @@ const SnesGame g_mmx2_game = {
     .apply_option = apply_option,
     .set_interp = mmx_motion_set,
     .after_load = after_load,
+    .set_wide_extra = mmx_wide_set_extra,
+    .wide_bars = mmx_margin_bars,
+    .trace_objects = mmx_margin_trace_objects,
     .after_image = mmx_glow_after_frame,
     .present_image = mmx_glow_image,
     .present = mmx_glow_present,
