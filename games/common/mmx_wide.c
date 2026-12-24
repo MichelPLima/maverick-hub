@@ -335,10 +335,15 @@ typedef struct Moved {
 
 static Moved s_moved;
 
-static bool hud_entry(const uint16_t *oam, int i, int x) {
+/* Sem barra, essas entradas são de outros objetos: só o x e a prioridade não
+ * bastam. O X passando pela porta do chefe (prioridade 3) com peças em x 232
+ * tinha o corpo levado para a borda. As barras são sempre peças grandes, sem
+ * espelho, com a paleta 2 (vida e chefe) ou 3 (arma). */
+static bool hud_entry(const uint16_t *oam, const uint8_t *high, int i, int x, uint8_t attr) {
   if ((oam[i * 2] & 0xFF) != x || (oam[i * 2] >> 8) >= 224) return false;
-  if (((oam[i * 2 + 1] >> 8) & 0x31) != 0x30) return false; /* prioridade 3, tabela 0 */
-  return true;
+  if (oam[i * 2 + 1] >> 8 != attr) return false;
+  /* Tabela alta: bit 8 de x (x >= 256 não é HUD) e tamanho. */
+  return ((high[i >> 2] >> ((i & 3) * 2)) & 3) == 2;
 }
 
 static uint8_t s_keep[16]; /* entradas que a tarja não cobre */
@@ -348,15 +353,13 @@ void mmx_wide_hud_begin(void) {
   memset(s_keep, 0, sizeof(s_keep));
 }
 
-void mmx_wide_hud_move(int first, int last, int x, int dx) {
+void mmx_wide_hud_move(int first, int last, int x, uint8_t attr, int dx) {
   uint16_t *oam = snes_frame_oam();
   uint8_t *high = snes_frame_high_oam();
   if (!oam || !high) return;
   for (int i = first; i <= last; i++) {
-    if (!hud_entry(oam, i, x)) continue;
-    /* A tabela alta pode já ter o bit 8 de x ligado (x >= 256): aí não é HUD. */
+    if (!hud_entry(oam, high, i, x, attr)) continue;
     int bit = (i & 3) * 2;
-    if ((high[i >> 2] >> bit) & 1) continue;
     if (s_moved.count >= 24) return;
     s_moved.entry[s_moved.count] = (uint8_t)i;
     s_moved.word0[s_moved.count] = oam[i * 2];

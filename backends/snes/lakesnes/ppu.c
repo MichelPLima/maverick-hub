@@ -1055,22 +1055,31 @@ static int ppu_getPixelForMode7(Ppu* ppu, int x, int layer, bool priority) {
   return pixel;
 }
 
+// Na margem vale o que a janela faz na beira do 4:3. Uma janela de 1 pixel na
+// beira (0-0, 255-255) é o jeito de os jogos a deixarem fechada (o pixel some
+// na borda da TV): com a tela larga ela não apaga nada (a última luta do X2
+// perdia a margem esquerda inteira, e o pixel virava um risco no meio).
+static bool ppu_inWindow(int x, int left, int right) {
+  if(wideLineExtra > 0 && left == right && (left == 0 || left == 255)) return false;
+  if(x < 0) return left == 0 && left <= right;
+  if(x > 255) return right == 255 && left <= right;
+  return x >= left && x <= right;
+}
+
 static bool ppu_getWindowState(Ppu* ppu, int layer, int x) {
-  if(x < 0) x = 0;
-  if(x > 255) x = 255;
   if(!ppu->windowLayer[layer].window1enabled && !ppu->windowLayer[layer].window2enabled) {
     return false;
   }
   if(ppu->windowLayer[layer].window1enabled && !ppu->windowLayer[layer].window2enabled) {
-    bool test = x >= ppu->window1left && x <= ppu->window1right;
+    bool test = ppu_inWindow(x, ppu->window1left, ppu->window1right);
     return ppu->windowLayer[layer].window1inversed ? !test : test;
   }
   if(!ppu->windowLayer[layer].window1enabled && ppu->windowLayer[layer].window2enabled) {
-    bool test = x >= ppu->window2left && x <= ppu->window2right;
+    bool test = ppu_inWindow(x, ppu->window2left, ppu->window2right);
     return ppu->windowLayer[layer].window2inversed ? !test : test;
   }
-  bool test1 = x >= ppu->window1left && x <= ppu->window1right;
-  bool test2 = x >= ppu->window2left && x <= ppu->window2right;
+  bool test1 = ppu_inWindow(x, ppu->window1left, ppu->window1right);
+  bool test2 = ppu_inWindow(x, ppu->window2left, ppu->window2right);
   if(ppu->windowLayer[layer].window1inversed) test1 = !test1;
   if(ppu->windowLayer[layer].window2inversed) test2 = !test2;
   switch(ppu->windowLayer[layer].maskLogic) {

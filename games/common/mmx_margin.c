@@ -514,9 +514,9 @@ static void margin_before_render(void *user) {
   int e = ppu_wide_get_extra();
   mmx_wide_hud_begin();
   if (e > 0 && s_hud_edge) {
-    mmx_wide_hud_move(0, 6, 8, -e);
-    mmx_wide_hud_move(7, 15, 24, -e);
-    mmx_wide_hud_move(16, 23, 232, e);
+    mmx_wide_hud_move(0, 6, 8, 0x34, -e);
+    mmx_wide_hud_move(7, 15, 24, 0x36, -e);
+    mmx_wide_hud_move(16, 23, 232, 0x34, e);
   }
   mmx_wide_hud_end();
 }

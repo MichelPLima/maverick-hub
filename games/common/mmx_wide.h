@@ -75,9 +75,10 @@ bool mmx_wide_add_to_a(SnesHookCpu *c, int delta);
 void mmx_wide_frame(void);
 
 /* HUD nas bordas, em before_render: as entradas first a last do OAM que são
- * da barra em x andam dx, e a tarja não as cobre. */
+ * da barra em x (peças grandes com o atributo attr) andam dx, e a tarja não as
+ * cobre. */
 void mmx_wide_hud_begin(void);
-void mmx_wide_hud_move(int first, int last, int x, int dx);
+void mmx_wide_hud_move(int first, int last, int x, uint8_t attr, int dx);
 void mmx_wide_hud_end(void);
 /* Em after_render: devolve o OAM como estava. */
 void mmx_wide_hud_restore(void);
