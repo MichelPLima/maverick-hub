@@ -48,6 +48,10 @@ void ppu_wide_set_map_edges(int layer, bool on, int cam, int start, int end);
  * da porta da sala do chefe, que refletida parecia uma porta dobrada). 0 é
  * o espelho exato. Vale a partir do próximo quadro. */
 void ppu_wide_set_map_edge_skip(int layer, int left, int right);
+/* Planos escondidos nas margens (bit i = BG i + 1): fora da tela de 256 o
+ * plano não é desenhado. A tela de 256 não muda. Vale a partir da próxima
+ * linha desenhada. */
+void ppu_wide_set_margin_hide(uint8_t layers);
 /* Onde o vazio do plano layer começou no último quadro desenhado, em x da
  * tela: left < -extra e right >= 256 + extra quando não há. */
 void ppu_wide_fill_edges(int layer, int *left, int *right);

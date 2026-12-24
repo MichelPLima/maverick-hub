@@ -211,6 +211,24 @@ static bool layer_static(int layer) {
   return mode == BG2_MODE_STAGE && !s_stage_streams;
 }
 
+/* Gosma do subchefe do Spark Mandrill antes da luta: o evento id 13 a pinta
+ * no BG2 quando o X desce para o corredor da arena e deixa o BG2 parado em
+ * x $100, y $0400, no modo 12, até o subchefe se prender a ele (com a câmera
+ * na arena). O tilemap dá a volta em 512 px: a gosma (x 33 a 110) cai em x 289
+ * a 366 da tela, logo depois do 4:3, e aparecia inteira ou em parte na margem
+ * direita, parada na tela enquanto o cenário andava (relato do Odin de
+ * 24/12/2026). Nessa posição o BG2 não é desenhado nas margens. */
+#define STAGE_SPARK_MANDRILL 6
+#define RAM_BG2_CAM_Y 0x1E90
+#define GOO_PARK_X 0x0100
+#define GOO_PARK_Y 0x0400
+static bool s_goo_parked_last;
+
+static bool goo_parked(const uint8_t *r) {
+  return playing(r) && r[RAM_STAGE] == STAGE_SPARK_MANDRILL && r[RAM_BG2_MODE] == BG2_MODE_STAGE &&
+         ram16(RAM_BG2_CAM_X) == GOO_PARK_X && ram16(RAM_BG2_CAM_Y) == GOO_PARK_Y;
+}
+
 static uint32_t frame_now(void) {
   uint8_t v = snes_frame_wram()[RAM_FRAME];
   s_frames += (uint8_t)(v - s_frame_byte);
@@ -678,6 +696,7 @@ void mmx1_wide_after_load(void) {
   s_slot_valid = false;
   s_draw_hidden = false;
   s_bg2_mode_last = 0;
+  s_goo_parked_last = false;
   memset(s_slot_id, 0, sizeof(s_slot_id));
   memset(s_born, 0, sizeof(s_born));
   memset(s_no_gfx, 0, sizeof(s_no_gfx));
@@ -876,6 +895,14 @@ static void hud_before_render(void *user) {
   scan_enemy_slots(ram);
   if (ram[RAM_BG2_MODE] != BG2_MODE_STAGE || !playing(ram)) s_stage_streams = false;
   s_bg2_mode_last = ram[RAM_BG2_MODE];
+  /* Um quadro a mais depois: o jogo pode já ter mudado a RAM com a PPU ainda
+   * na posição antiga ("Sem lentidão"), e o quadro do meio do 120 fps parte
+   * dela. */
+  {
+    bool parked = goo_parked(ram);
+    ppu_wide_set_margin_hide(parked || s_goo_parked_last ? 1 << 1 : 0);
+    s_goo_parked_last = parked;
+  }
   /* Fora da sala do chefe, o preenchimento liga só do lado em que a margem
    * passa do limite da câmera (lá a tarja cobriria): se o BG1 fica vazio
    * desde o limite (o mapa acabou ali, nessa altura), a parede continua em

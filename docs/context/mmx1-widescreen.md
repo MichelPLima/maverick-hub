@@ -208,6 +208,26 @@ as folhas atrás da silhueta do camaleão agora batem com o 4:3 (antes não
 batiam). Com `--recomp on --fibers on --compare 5`, intro, menus e as oito
 fases sem divergências; ctest 5/5.
 
+## Bolha do subchefe antes da luta (Spark Mandrill)
+
+Relato do Odin (24/12/2026): indo para a arena do subchefe da gosma, a bolha
+dele já aparecia no canto direito, vazia e parada na tela enquanto o cenário
+andava. O evento id 13 pinta a gosma no BG2 quando o X desce para o corredor
+da arena (seção anterior) e deixa o BG2 estacionado em x $100, y $0400, no
+modo $0C, até o subchefe se prender a ele (câmera em ~2986). O tilemap dá a
+volta em 512 px e a gosma (x 33 a 110) cai em x 289 a 366 da tela: logo fora do
+4:3, mas dentro da margem direita.
+
+Na fase 6 ($1F7A), com o BG2 nessa posição e nesse modo (`goo_parked`), o BG2
+não é desenhado nas margens (`ppu_wide_set_margin_hide`, novo no fork do PPU);
+a área de 256 px não muda. Vale um quadro a mais depois que a posição muda,
+porque com "Sem lentidão" a RAM pode andar antes da PPU.
+
+Os estados antigos (scratch/pilar, scratch/miniboss) não mostram o defeito: o
+subchefe já estava ativo ou o BG2 parado em outra posição. Para reproduzir:
+scratch/goo/nat.sh, que parte de scratch/mandrill/odin.sav com o pilar e o
+subchefe de volta ao começo (scratch/goo/poke.txt) e desce o poço.
+
 ## Zero preso fora da tela (primeira fase do Sigma)
 
 Relato do Odin (24/12/2026): na primeira fase do Sigma, nenhum controle

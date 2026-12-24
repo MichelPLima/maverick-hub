@@ -16,6 +16,7 @@
  *     plano, com o espelho do cenário ao lado (sprites ficam onde estão).
  *   - com ppu_wide_set_map_edges, o que fica antes do começo (ou depois do
  *     fim) do mapa de um plano é desenhado com o espelho do lado de dentro.
+ *   - com ppu_wide_set_margin_hide, os planos marcados não são desenhados.
  * Com E = 0 (padrão), o comportamento é o do original.
  *
  * Segunda mudança (120 fps): com ppu_interp_set_enabled(true), os
@@ -86,6 +87,7 @@ static int wideEdgeCam[4];
 static int wideEdgeStart[4];
 static int wideEdgeEnd[4]; // < 0: sem fim
 static int wideEdgeSkipLeft[4], wideEdgeSkipRight[4]; // ppu_wide_set_map_edge_skip
+static uint8_t wideMarginHide = 0; // ppu_wide_set_margin_hide: bit por plano
 static int wideFillLeftSkip[4], wideFillRightSkip[4]; // o salto do quadro (só nas beiras do mapa)
 // de onde ppu_getPixel tira os sprites: buffers do original ou os largos
 static const uint8_t* curObjPixel;
@@ -146,6 +148,10 @@ void ppu_wide_set_map_edge_skip(int layer, int left, int right) {
   if(layer < 0 || layer >= 4) return;
   wideEdgeSkipLeft[layer] = left < 0 ? 0 : left;
   wideEdgeSkipRight[layer] = right < 0 ? 0 : right;
+}
+
+void ppu_wide_set_margin_hide(uint8_t layers) {
+  wideMarginHide = layers;
 }
 
 void ppu_wide_fill_edges(int layer, int* left, int* right) {
@@ -821,6 +827,7 @@ static int ppu_getPixel(Ppu* ppu, int x, int y, bool sub, int* r, int* g, int* b
         !ppu->layer[curLayer].subScreenWindowed || !ppu_getWindowState(ppu, curLayer, x)
       );
     }
+    if((x < 0 || x >= 256) && curLayer < 4 && ((wideMarginHide >> curLayer) & 1)) layerActive = false;
     if(layerActive) {
       if(curLayer < 4) {
         // bg layer
