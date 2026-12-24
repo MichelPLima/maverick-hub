@@ -1122,7 +1122,12 @@ static bool run_hub(Frontend *fe) {
   }
   hub_init(&g_hub, k_hub_games, HUB_GAME_COUNT);
   g_hub.selected = was;
-  if (getenv("MMX_HUB_SELECT")) g_hub.selected = atoi(getenv("MMX_HUB_SELECT")) % HUB_GAME_COUNT; /* testes */
+  if (getenv("MMX_HUB_SELECT")) { /* testes: o jogo de cada ida ao hub ("0,1"; o último se repete) */
+    static const char *next;
+    if (!next) next = getenv("MMX_HUB_SELECT");
+    g_hub.selected = atoi(next) % HUB_GAME_COUNT;
+    if (strchr(next, ',')) next = strchr(next, ',') + 1;
+  }
   Menu menu;
   memset(&menu, 0, sizeof(menu));
   menu.items = k_hub_menu_items;
