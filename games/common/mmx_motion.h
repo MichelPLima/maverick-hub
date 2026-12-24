@@ -1,4 +1,4 @@
-/* Movimento dos sprites para o quadro do meio do 120 fps (X1 e X2).
+/* Movimento dos sprites para o quadro do meio do 120 fps (X1, X2 e X3).
  *
  * Os jogos gravam cada pose do X nos mesmos tiles da VRAM; o casamento pelo
  * desenho da PPU juntava partes diferentes do corpo e o X saía embaralhado no

@@ -121,13 +121,17 @@ if(MMX_BUILD_GAMES)
   set(MMX_APP_SOURCES
     games/main.c
     backends/snes/app/snes_app.c
-    games/common/mmx_diff.c games/common/mmx_glow.c games/common/mmx_motion.c
+    games/common/mmx_diff.c games/common/mmx_glow.c games/common/mmx_items.c games/common/mmx_motion.c
     games/common/mmx_msu.c games/common/mmx_save.c games/common/mmx_sprites.c
-    games/common/mmx_margin.c games/common/mmx_wide.c
+    games/common/mmx_margin.c games/common/mmx_wide.c games/common/mmx_window.c
+    games/common/mmx_cx4_beam.c games/common/mmx_cx4_compare.c games/common/mmx_cx4_sprites.c
     games/mmx1/src/mmx1_game.c games/mmx1/src/mmx1_glow.c games/mmx1/src/mmx1_items.c
-    games/mmx1/src/mmx1_scenery.c games/mmx1/src/mmx1_sprites.c games/mmx1/src/mmx1_wide.c
-    games/mmx2/src/mmx2_game.c games/mmx2/src/mmx2_glow.c games/mmx2/src/mmx2_sprites.c
-    games/mmx2/src/mmx2_wide.c)
+    games/mmx1/src/mmx1_lamp.c games/mmx1/src/mmx1_scenery.c games/mmx1/src/mmx1_sprites.c
+    games/mmx1/src/mmx1_wide.c
+    games/mmx2/src/mmx2_game.c games/mmx2/src/mmx2_glow.c games/mmx2/src/mmx2_items.c
+    games/mmx2/src/mmx2_scenery.c games/mmx2/src/mmx2_wide.c
+    games/mmx3/src/mmx3_game.c games/mmx3/src/mmx3_glow.c games/mmx3/src/mmx3_items.c
+    games/mmx3/src/mmx3_scenery.c games/mmx3/src/mmx3_wide.c)
   if(ANDROID)
     # O SDLActivity carrega libmain.so e chama SDL_main.
     add_library(maverick-hub SHARED ${MMX_APP_SOURCES})
@@ -139,9 +143,9 @@ if(MMX_BUILD_GAMES)
   endif()
   target_compile_options(maverick-hub PRIVATE ${MMX_WARNINGS})
   target_include_directories(maverick-hub PRIVATE
-    "${CMAKE_BINARY_DIR}/generated" games/common games/mmx1/src games/mmx2/src)
+    "${CMAKE_BINARY_DIR}/generated" games/common games/mmx1/src games/mmx2/src games/mmx3/src)
 
-  foreach(game mmx1 mmx2)
+  foreach(game mmx1 mmx2 mmx3)
     # O rom.toml vai embutido no executável (o Android não tem o código-fonte).
     set(rom_toml "${CMAKE_SOURCE_DIR}/games/${game}/config/rom.toml")
     set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${rom_toml}")
@@ -214,7 +218,8 @@ if(MMX_BUILD_TESTS)
   # Conferência das ROMs reais, só se elas estiverem na máquina.
   set(MMX1_ROM "${MMX_ROM_DIR}/Mega Man X (USA) (Rev 1).sfc")
   set(MMX2_ROM "${MMX_ROM_DIR}/Mega Man X2 (USA).sfc")
-  foreach(game mmx1 mmx2)
+  set(MMX3_ROM "${MMX_ROM_DIR}/Mega Man X3 (USA).sfc")
+  foreach(game mmx1 mmx2 mmx3)
     string(TOUPPER "${game}" game_upper)
     if(MMX_BUILD_TOOLS AND EXISTS "${${game_upper}_ROM}")
       add_test(NAME rom_${game} COMMAND rom-verify

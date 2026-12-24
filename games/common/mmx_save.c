@@ -1,4 +1,4 @@
-/* Salvamento automático do X1 e do X2: ver mmx_save.h. */
+/* Salvamento automático do X1, do X2 e do X3: ver mmx_save.h. */
 #include "mmx_save.h"
 
 #include <stdio.h>

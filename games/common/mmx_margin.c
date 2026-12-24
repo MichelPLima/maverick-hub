@@ -26,6 +26,7 @@
 #define EVENT_COUNT 16
 #define EVENT_SIZE 0x10
 #define OBJ_ID 0x0A
+#define OBJ_LIST_ENTRY 0x0C /* endereço da entrada na lista da fase; 0 se outro objeto o criou */
 #define OBJ_PALETTE 0x11
 #define OBJ_TILE_BASE 0x18
 #define RAM_GFX_BASE 0x18200    /* $7F8200: base de tiles de cada grupo de gráficos */
@@ -110,8 +111,20 @@ static void note_game_load(int layer) {
 static uint8_t s_bg2_mode_last; /* o modo no fim do quadro anterior */
 static bool s_bg2_hidden_last;  /* hide_bg2_margin no quadro anterior */
 
+/* BG2 com mapa de 256 px de largura: no fim do X3 o jogo troca o mapa de
+ * 512 px por um desses. O widescreen não carrega nada nele, porque não há
+ * onde guardar as margens: as colunas a mais davam a volta e apagavam o que o
+ * jogo pôs ali (visto em 24/12/2026). São dois casos:
+ * - 256 x 256 ($2108 = $58, $05:9A6C): o tronco do Kaiser Sigma. A margem não
+ *   mostra o plano (bg2_figure), que ali seria uma segunda cópia do tronco;
+ * - 256 x 512 ($5A, evento 32, $39:C0ED): a lava que sobe na fuga, de uma beira
+ *   à outra. A repetição do mapa continua a lava na margem. */
+static bool bg2_narrow(void) { return snes_frame_bg_width(1) == 256; }
+static bool bg2_figure(void) { return bg2_narrow() && snes_frame_bg_height(1) == 256; }
+
 static bool layer_static(int layer) {
   if (layer != 1) return false;
+  if (bg2_narrow()) return true;
   uint8_t mode = snes_frame_wram()[s_g->ram_bg2_mode];
   if (mode == BG2_MODE_REDRAW || s_bg2_mode_last == BG2_MODE_REDRAW) return true;
   return mode == BG2_MODE_STAGE && !s_stage_streams;
@@ -126,6 +139,12 @@ bool mmx_margin_stage_exit(void) {
   const uint8_t *r = snes_frame_wram() + s_g->ram_mode;
   return r[0] == MODE_GAME && r[1] == SUBMODE_STAGE && r[2] == STATE_EXIT && r[3] >= STEP_WEAPON;
 }
+
+/* O passo STEP_WEAPON começa com a sala do chefe ainda na tela, escurecendo em
+ * uns 30 quadros. A imagem só passa a ser a de 256 px depois de apagar: até lá
+ * as margens escurecem junto, em vez de sumir de uma vez. */
+static bool s_exit_dark = true;
+bool mmx_margin_weapon_screen(void) { return mmx_margin_stage_exit() && s_exit_dark; }
 
 /* ---- objetos que esperam a faixa do 4:3 ---- */
 
@@ -162,7 +181,7 @@ static bool near_wide_screen(unsigned obj) {
 /* O que o jogo faz com quem sai da tela ($82:8387): a posição volta à lista da
  * fase e a vaga fica livre. */
 static void free_object(uint8_t *ram, unsigned obj) {
-  unsigned entry = ram16(obj + 0x0C);
+  unsigned entry = ram16(obj + OBJ_LIST_ENTRY);
   if (entry) ram[entry] = ram[entry + 1] = 0;
   memset(ram + obj, 0, 4);
   ram[obj + 0x0E] = ram[obj + 0x0F] = 0;
@@ -175,9 +194,37 @@ static bool on_enemy_update(SnesHookCpu *c, void *u) {
   if (!listed(s_g->held_enemy_ids, id) || enemy_slot(obj) < 0) return false;
   uint8_t *ram = snes_frame_wram();
   if (ram[obj + 1] != 0 || ram[obj + 2] != 0) return false;
+  /* Só quem veio da lista da fase espera. As partes que um chefe cria com o
+   * mesmo id nascem na posição 0,0 e a acertam no primeiro estado: contavam
+   * como longe da tela e eram apagadas (o robô do Bit e do Byte, id 69, não
+   * se montava e a luta não começava; visto em 24/12/2026). */
+  if (ram16(obj + OBJ_LIST_ENTRY) == 0) return false;
   if (in_4x3_spawn(obj)) return false;
   if (!near_wide_screen(obj)) free_object(ram, obj);
   snes_hook_jump(c, s_g->enemy_update_skip);
+  return true;
+}
+
+/* Ao abrir, a porta apaga a fila de inimigos ($04:D394 no X3) sem devolver as
+ * posições à lista da fase. No 4:3 os da sala seguinte ainda não nasceram; com
+ * a margem já estavam ali, e sumiam de vez: nas fases da Crush Crawfish e da
+ * Tunnel Rhino o chefe fica 32 px depois da porta e nunca aparecia. Quem está
+ * além da faixa em que o 4:3 o criaria fica: à direita (as portas levam para a
+ * direita), ou de qualquer lado se ainda não rodou. */
+static bool on_clear_enemies(SnesHookCpu *c, void *u) {
+  (void)u;
+  if (mmx_wide_extra() <= 0) return false;
+  uint8_t *ram = snes_frame_wram();
+  int right = ((ram16(s_g->ram_spawn_cam_x) + 256) & ~31) + 32;
+  for (int n = 0; n < ENEMY_SLOTS; n++) {
+    unsigned obj = s_g->ram_enemies + (unsigned)n * ENEMY_SIZE;
+    bool waiting = ram[obj + 1] == 0 && ram[obj + 2] == 0;
+    if (ram[obj] && !in_4x3_spawn(obj) && (waiting || ram16(obj + 5) >= right)) continue;
+    memset(ram + obj, 0, 4);
+    ram[obj + 0x27] = ram[obj + 0x28] = 0;
+    ram[obj + 0x0E] = ram[obj + 0x0F] = 0;
+  }
+  snes_hook_jump(c, s_g->clear_enemies_done);
   return true;
 }
 
@@ -313,7 +360,7 @@ bool mmx_margin_hides(SnesHookCpu *c, unsigned obj) {
   uint8_t *r = snes_frame_wram();
   uint8_t id = r[obj + OBJ_ID];
   if (!r[obj] || !id || (s_no_gfx[n] != id && s_born[n] != id)) return false;
-  uint8_t g = snes_hook_read8(c, s_g->gfx_group_table + (uint32_t)(id - 1) * 2 + 1);
+  uint8_t g = snes_hook_read8(c, s_g->gfx_group_table + (uint32_t)(id - 1) * (uint32_t)s_g->gfx_group_stride);
   if (s_born[n] == id) {
     /* Só quem ainda tem a base e a paleta que o nascimento deu: há inimigos
      * que trocam as duas logo depois (id 45 na fase 8, grupo 75 nunca
@@ -343,6 +390,7 @@ void mmx_margin_after_load(void) {
   s_slot_valid = false;
   s_bg2_mode_last = 0;
   s_bg2_hidden_last = false;
+  s_exit_dark = true;
   memset(s_slot_id, 0, sizeof(s_slot_id));
   memset(s_born, 0, sizeof(s_born));
   memset(s_no_gfx, 0, sizeof(s_no_gfx));
@@ -365,10 +413,15 @@ void mmx_margin_reset(void) {
 /* Câmera presa num ponto ou numa janela estreita (trava de cena, como a da
  * abelha na introdução, e quase todas as salas de chefe) ou barra de vida do
  * chefe na tela (a sala do Flame Mammoth tem 368 px: a câmera rola 112).
- * Nessas o mapa continua dos lados em vez da tarja. */
+ * Nessas o mapa continua dos lados em vez da tarja. Na revanche do Blizzard
+ * Buffalo, no X3, a sala tem duas telas e o X já começa nela: conta desde o
+ * READY, senão a tarja virava espelho quando a barra aparecia. */
 static bool locked_room(const uint8_t *ram) {
-  return (int)ram16(s_g->ram_cam_max_x) - (int)ram16(s_g->ram_cam_min_x) <= LOCK_WINDOW ||
-         ram[s_g->ram_boss_bar] || ram[s_g->ram_boss_bar + 1];
+  uint8_t stage = ram[s_g->ram_stage];
+  int min = ram16(s_g->ram_cam_min_x), max = ram16(s_g->ram_cam_max_x);
+  bool wide_boss = stage < s_g->stage_count && s_g->boss_room_x[stage] != 0xFFFF && min == s_g->boss_room_x[stage] &&
+                   max - min <= 256;
+  return max - min <= LOCK_WINDOW || wide_boss || ram[s_g->ram_boss_bar] || ram[s_g->ram_boss_bar + 1];
 }
 
 /* Sala de uma tela com chefe que não é a do chefe da fase (mirror_boss_rooms, no
@@ -407,7 +460,30 @@ static bool boss_room(const uint8_t *ram) {
 static bool map_start_room(const uint8_t *ram) {
   int min = ram[s_g->ram_cam_min_x] | (ram[s_g->ram_cam_min_x + 1] << 8);
   int max = ram[s_g->ram_cam_max_x] | (ram[s_g->ram_cam_max_x + 1] << 8);
-  return min < MAP_START_MAX && min <= max;
+  return min >= s_g->map_start_x && min < s_g->map_start_x + MAP_START_MAX && min <= max;
+}
+
+/* Câmera do BG2 no começo do mapa da fase. */
+static int bg2_start(const uint8_t *ram) {
+  uint8_t stage = ram[s_g->ram_stage];
+  return s_g->bg2_start_x && stage < s_g->stage_count ? s_g->bg2_start_x[stage] : 0;
+}
+
+/* Beiras do mapa do BG2 (bg2_layout). No X3 ele tem só as telas que o 4:3
+ * alcança: na Crush Crawfish o céu acaba em x 1024, bem onde a câmera do BG2
+ * para, e no telhado da introdução a cidade acaba em 3840; a margem passava
+ * dali e mostrava uma faixa preta (ou o que estivesse atrás). A beira vale onde
+ * a tela seguinte é vazia (os 256 blocos iguais) e a de dentro não, em cada uma
+ * das duas linhas de telas visíveis. */
+static bool bg2_screen_blank(const uint8_t *ram, int sx, int sy) {
+  if (sx < 0 || sx > 31) return true;
+  unsigned at = s_g->bg2_screens + 512u * ram[s_g->bg2_layout + 32 * (sy & 31) + sx];
+  if (at + 512 > 0x20000) return true; /* mapa sendo trocado */
+  return memcmp(ram + at, ram + at + 2, 510) == 0;
+}
+
+static bool bg2_map_ends(const uint8_t *ram, int in, int out, int sy) {
+  return bg2_screen_blank(ram, out, sy) && !bg2_screen_blank(ram, in, sy);
 }
 
 /* Fim do mapa à direita, por fase (-1: não conferido). Depois dele o mapa
@@ -422,6 +498,15 @@ static int map_end_room(const uint8_t *ram) {
   return ram16(s_g->ram_cam_max_x) + 256 == s_g->map_end_x[stage] ? s_g->map_end_x[stage] : -1;
 }
 
+/* Sala da lista door_room_x: tem porta e chefe (ou subchefe). */
+static bool listed_door_room(const uint8_t *ram) {
+  uint8_t stage = ram[s_g->ram_stage];
+  if (!s_g->door_room_x || stage >= s_g->stage_count) return false;
+  for (int i = 0; i < s_g->door_rooms; i++)
+    if (ram16(s_g->ram_cam_min_x) == s_g->door_room_x[stage * s_g->door_rooms + i]) return true;
+  return false;
+}
+
 /* Sala estreita: a sala tem a largura da tela (limites iguais, num múltiplo
  * de 256), como o poço vertical da fase do Spark Mandrill em x 2816 (relato
  * do Odin de 18/12/2026: à esquerda um recorte de outro trecho, à direita o
@@ -432,34 +517,67 @@ static int map_end_room(const uint8_t *ram) {
  * como a sala do chefe. Fora: sala do chefe, começo e fim do mapa (na torre
  * do fim do Boomer, x 1536, o lado esquerdo é a mesma torre, cenário de
  * verdade) e o corredor do chefe (porta nas duas beiras, com a tarja de
- * door_bars). */
+ * door_bars). Uma sala listada em door_room_x não é corredor: a do Vile, no
+ * X3, tem a porta de chefe dos dois lados. Numa delas, a da Blast Hornet, o
+ * subchefe deixa o limite direito 2 px antes do esquerdo: continua estreita. */
+#define ROOM_CROSS 4
 static bool narrow_room(const uint8_t *ram) {
   int min = ram16(s_g->ram_cam_min_x), max = ram16(s_g->ram_cam_max_x);
+  if (max < min && min - max <= ROOM_CROSS && listed_door_room(ram)) max = min;
   if (min != max || (min & 0xFF) || boss_room(ram) || map_start_room(ram) ||
       map_end_room(ram) >= 0)
     return false;
   bool corridor = s_door[0] && s_door[1] && s_door_room[0] == min && s_door_room[1] == max;
-  return !corridor;
+  return !corridor || listed_door_room(ram);
+}
+
+/* Sala listada em door_room_x maior que a tela (a segunda do laboratório do X3
+ * antes do chefe, em x 4352, que trava a câmera na queda e depois rola): só a
+ * parede da esquerda vira espelho, desde a trava. À esquerda dela ficam a sala
+ * de cima e o BG2 cru. */
+static bool left_wall_room(const uint8_t *ram) {
+  return listed_door_room(ram) && ram16(s_g->ram_cam_max_x) > ram16(s_g->ram_cam_min_x);
+}
+
+#define WALL_STRIP 16
+#define RAM_DRAWN_Y 2 /* a câmera Y do BG1 vem logo depois da X */
+static bool side_walls(const uint8_t *ram, MmxMarginWalls *w) { return s_g->side_walls && s_g->side_walls(ram, w); }
+
+/* Passando pela porta para a sala do chefe: os limites se fecham até a sala, e
+ * no fim da rolagem ela já conta como travada (menos de LOCK_WINDOW) sem ser
+ * ainda a sala do chefe. Sem isso o que vem depois da parede (o BG2 cru)
+ * aparecia na margem direita por uns 20 quadros, até a câmera parar. */
+static bool entering_boss_room(const uint8_t *ram) {
+  uint8_t stage = ram[s_g->ram_stage];
+  int max = ram16(s_g->ram_cam_max_x);
+  return stage < s_g->stage_count && s_g->boss_room_x[stage] != 0xFFFF && max == s_g->boss_room_x[stage] &&
+         ram16(s_g->ram_cam_min_x) < max;
 }
 
 static void margin_before_render(void *user) {
   (void)user;
   mmx_wide_frame();
+  if (!mmx_margin_stage_exit()) s_exit_dark = false;
+  else if (snes_frame_brightness() == 0) s_exit_dark = true;
   /* Onde o mapa acaba dentro da margem (sala do chefe), o cenário vizinho
    * continua em espelho em vez do preto. Só nas salas de chefe: numa fase
    * que rola, uma coluna de buraco pode não ter tile no mapa da frente, e lá
    * a tarja já cobre o que passa dos limites. */
   const uint8_t *ram = snes_frame_wram();
   scan_enemy_slots(ram);
+  if (s_g->before_render) s_g->before_render(ram);
   if (ram[s_g->ram_bg2_mode] != BG2_MODE_STAGE || !s_g->playing(ram)) s_stage_streams = false;
   s_bg2_mode_last = ram[s_g->ram_bg2_mode];
   /* Um quadro a mais depois: o jogo pode já ter mudado a RAM com a PPU ainda
    * na posição antiga ("Sem lentidão"), e o quadro do meio do 120 fps parte
    * dela. */
   {
-    bool parked = s_g->hide_bg2_margin && s_g->hide_bg2_margin(ram);
+    bool parked = (s_g->hide_bg2_margin && s_g->hide_bg2_margin(ram)) || (s_g->playing(ram) && bg2_figure());
     ppu_wide_set_margin_hide(parked || s_bg2_hidden_last ? 1 << 1 : 0);
     s_bg2_hidden_last = parked;
+    int x0 = 0, x1 = 0;
+    if (!s_g->bg2_margin_range || !s_g->playing(ram) || !s_g->bg2_margin_range(ram, &x0, &x1)) x0 = x1 = 0;
+    ppu_wide_set_margin_range(1, x0, x1);
   }
   /* Fora da sala do chefe, o preenchimento liga só do lado em que a margem
    * passa do limite da câmera (lá a tarja cobriria): se o BG1 fica vazio
@@ -473,6 +591,8 @@ static void margin_before_render(void *user) {
     if (s_g->playing(ram) && e > 0 && !locked_room(ram)) {
       fill_l = fill_l || (cam - e < (int)ram16(s_g->ram_cam_min_x) && !map_start_room(ram));
       fill_r = fill_r || cam + e > (int)ram16(s_g->ram_cam_max_x);
+    } else if (s_g->playing(ram) && e > 0 && !boss_fill && entering_boss_room(ram)) {
+      fill_r = cam + e > (int)ram16(s_g->ram_cam_max_x);
     }
     ppu_wide_set_fill_sides(fill_l, fill_r);
     /* Fora da sala do chefe, só depois do limite: um buraco do mapa entre a
@@ -496,21 +616,54 @@ static void margin_before_render(void *user) {
    * esquerdo da câmera (o 4:3 mostra a folha de dentro). A direita continua
    * com o preenchimento (ou o fim do mapa). */
   bool boss = s_g->playing(ram) && boss_room(ram);
-  bool narrow = s_g->playing(ram) && narrow_room(ram);
-  if (narrow) end = ram16(s_g->ram_cam_max_x) + 256;
-  bool edges = start || end >= 0 || boss || narrow;
+  MmxMarginWalls walls = {0};
+  bool walled = s_g->playing(ram) && side_walls(ram, &walls);
+  bool narrow = s_g->playing(ram) && !walled && narrow_room(ram);
+  bool left_wall = s_g->playing(ram) && !walled && !narrow && left_wall_room(ram);
+  if (narrow) end = ram16(s_g->ram_cam_min_x) + 256;
+  bool edges = start || end >= 0 || boss || narrow || left_wall || walled;
   /* Sem começo: ele fica longe, fora da margem (o BG2 não passa da beira do
    * BG1 e acaba no mesmo ponto da tela). */
   const int far = -0x100000;
-  int left_x = start || boss || narrow ? ram16(s_g->ram_cam_min_x) : far;
+  int left_x = start || boss || narrow || left_wall ? ram16(s_g->ram_cam_min_x) : far;
+  ppu_wide_set_map_edge_period(0, walled ? WALL_STRIP : 0);
+  if (walled) {
+    int below = (int)ram16(s_g->ram_cam_drawn + RAM_DRAWN_Y) >= walls.y;
+    left_x = walls.left[below] == MMX_NO_WALL ? far : walls.left[below];
+    end = walls.right[below];
+    ppu_wide_set_map_edge_split(0, below ? -1 : walls.y & 0x3FF, walls.left[1] == MMX_NO_WALL ? far : walls.left[1],
+                                walls.right[1]);
+  } else {
+    ppu_wide_set_map_edge_split(0, -1, 0, 0);
+  }
   ppu_wide_set_map_edges(0, edges, ram16(s_g->ram_cam_drawn), left_x, end);
   /* Na sala do chefe o reflexo pula a folha de dentro da porta (16 px), que
    * refletida virava uma segunda folha: a margem mostra a parede da sala. */
   int leaf = boss && !start ? DOOR_LEAF : 0;
-  uint8_t stage = ram[s_g->ram_stage];
-  bool doors = narrow && s_g->door_room_x && stage < s_g->stage_count && left_x == s_g->door_room_x[stage];
-  ppu_wide_set_map_edge_skip(0, doors ? DOOR_LEAF : leaf, doors ? DOOR_LEAF : 0);
-  ppu_wide_set_map_edges(1, edges && ram[s_g->ram_bg2_mode] != BG2_MODE_STAGE, ram16(s_g->ram_bg2_cam_x), start ? 0 : far, -1);
+  bool doors = narrow && listed_door_room(ram);
+  ppu_wide_set_map_edge_skip(0, doors || left_wall ? DOOR_LEAF : leaf, doors ? DOOR_LEAF : 0);
+  /* Na Blast Hornet a câmera do BG2 começa em -512. */
+  int bg2_cam = ram16(s_g->ram_bg2_cam_x), bg2_x = bg2_start(ram);
+  if (bg2_x < 0) bg2_cam = (int16_t)bg2_cam;
+  int bg2_left[2], bg2_right[2] = {-1, -1}, bg2_split = -1; /* linha de telas de cima e a de baixo */
+  bg2_left[0] = bg2_left[1] = start ? bg2_x : far;
+  bool bg2_ends = false;
+  if (s_g->bg2_layout && s_g->playing(ram) && bg2_cam >= 0 && !bg2_narrow()) {
+    int top = ram16(s_g->ram_bg2_cam_x + 3) >> 8, first = bg2_cam >> 8, last = (bg2_cam + 255) >> 8;
+    for (int i = 0; i < 2; i++) {
+      if (!start && bg2_map_ends(ram, first, first - 1, top + i)) bg2_left[i] = first * 256;
+      if (bg2_map_ends(ram, last, last + 1, top + i)) bg2_right[i] = (last + 1) * 256;
+      bg2_ends = bg2_ends || bg2_left[i] != far || bg2_right[i] >= 0;
+    }
+    bg2_split = ((top + 1) << 8) & 0x3FF;
+  }
+  if (walled) {
+    if (walls.bg2_left != MMX_NO_WALL) bg2_left[0] = bg2_left[1] = walls.bg2_left;
+    bg2_right[0] = bg2_right[1] = walls.bg2_right;
+  }
+  ppu_wide_set_map_edges(1, (edges || bg2_ends) && ram[s_g->ram_bg2_mode] != BG2_MODE_STAGE, bg2_cam, bg2_left[0],
+                         bg2_right[0]);
+  ppu_wide_set_map_edge_split(1, bg2_split, bg2_left[1], bg2_right[1]);
   int e = ppu_wide_get_extra();
   mmx_wide_hud_begin();
   if (e > 0 && s_hud_edge) {
@@ -569,7 +722,7 @@ static void door_bars(const uint8_t *ram, int cam, int e, int *left, int *right)
       r = 256 + e - (sx + 24);
     }
   }
-  if (!s_door[0] || !s_door[1]) return;
+  if (!s_door[0] || !s_door[1] || listed_door_room(ram)) return;
   int gl = min - (cam - e), gr = (cam + 256 + e) - (max + 256);
   if (gl > l) l = gl;
   if (gr > r) r = gr;
@@ -591,7 +744,7 @@ void mmx_margin_bars(int *left, int *right) {
     *left = *right = e;
     return;
   }
-  if (!s_bars) return;
+  if (!s_bars || (s_g->open_room && s_g->open_room(ram))) return;
   /* A tela mostra o BG1 de cam - e a cam + 256 + e; a câmera do jogo fica entre
    * min e max, então o que passa de min ou de max + 256 o original nunca
    * mostra (portas, salas de chefe, começo e fim da fase). */
@@ -612,6 +765,8 @@ void mmx_margin_bars(int *left, int *right) {
    * mapa continua dos lados; só o que fica antes do começo do mapa (x < 0) é
    * preto. */
   bool start = map_start_room(ram);
+  MmxMarginWalls walls = {0};
+  if (side_walls(ram, &walls)) return;
   if (locked_room(ram)) {
     if (!start) *left = cam - e < 0 ? (e - cam > e ? e : e - cam) : 0;
     door_bars(ram, cam, e, left, right);
@@ -620,7 +775,7 @@ void mmx_margin_bars(int *left, int *right) {
   /* No começo da fase (map_start_room) a margem antes do limite esquerdo é o
    * começo do mapa em espelho (margin_before_render), sem tarja; no fim do mapa
    * (map_end_room), a da direita. */
-  int l = start ? 0 : min - (cam - e), r = map_end_room(ram) >= 0 ? 0 : cam + e - max;
+  int l = start || left_wall_room(ram) ? 0 : min - (cam - e), r = map_end_room(ram) >= 0 ? 0 : cam + e - max;
   {
     /* BG1 vazio desde o limite: a margem é o espelho da parede
      * (margin_before_render liga o preenchimento desse lado), sem tarja. */
@@ -677,5 +832,6 @@ void mmx_margin_init(const MmxMarginGame *game) {
   snes_hooks_add(game->hook_enemy_update, on_enemy_update, NULL);
   for (int i = 0; i < 2; i++)
     snes_hooks_add(game->hook_event_update[i], on_event_update, (void *)&game->event_update_next[i]);
+  if (game->hook_clear_enemies) snes_hooks_add(game->hook_clear_enemies, on_clear_enemies, NULL);
   mmx_wide_init(&s_wide);
 }

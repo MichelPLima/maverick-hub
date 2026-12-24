@@ -1,0 +1,10 @@
+# ROM base do Mega Man X3 (X3).
+# A ROM não vai para o repositório: o usuário a fornece e o hub confere o hash.
+
+[rom]
+title = "Mega Man X3 (USA)"
+region = "USA"
+revision = 0
+format = "sfc"     # sem header de copiador de 512 bytes
+size = 2097152     # bytes (16 Mbit)
+sha256 = "65b03268afac296330e8ff8d60dd0825879e13ed658b37713c034a3bd074f1d7"

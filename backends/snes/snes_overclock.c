@@ -10,7 +10,10 @@
 
 extern Snes *snesrecomp_get_snes(void);
 
-static int s_factor = 1;
+static int s_factor = 1;   /* em vigor: o da opção ou o do trecho acelerado */
+static int s_option = 1;   /* o do jogo inteiro (snes_overclock_set) */
+static int s_section = 1;  /* o do trecho (snes_overclock_section) */
+static bool s_hold;        /* o do jogo inteiro suspenso (snes_overclock_hold) */
 static int s_debt; /* ciclos de CPU ainda não convertidos em tempo do console */
 static uint32_t s_idle_first = 1, s_idle_last = 0;
 static Cpu *s_cpu; /* a CPU com os handlers trocados */
@@ -70,9 +73,12 @@ static void oc_idle(void *mem, bool waiting) {
   else advance(snes, 6);
 }
 
-void snes_overclock_set(int factor) {
+static void apply(void) {
+  int option = s_hold ? 1 : s_option;
+  int factor = s_section > option ? s_section : option;
+  if (factor == s_factor) return;
   Snes *snes = snesrecomp_get_snes();
-  s_factor = factor > 1 ? factor : 1;
+  s_factor = factor;
   s_debt = 0;
   if (!snes) return;
   Cpu *cpu = snes->cpu;
@@ -89,7 +95,26 @@ void snes_overclock_set(int factor) {
   }
 }
 
-int snes_overclock_get(void) { return s_factor; }
+void snes_overclock_set(int factor) {
+  s_option = factor > 1 ? factor : 1;
+  s_section = 1;
+  s_hold = false;
+  s_factor = 0; /* o console pode ser outro: aplica sempre */
+  apply();
+}
+
+void snes_overclock_section(int factor) {
+  s_section = factor > 1 ? factor : 1;
+  apply();
+}
+
+void snes_overclock_hold(bool hold) {
+  if (hold == s_hold) return;
+  s_hold = hold;
+  apply();
+}
+
+int snes_overclock_get(void) { return s_option; }
 
 void snes_overclock_set_idle(uint32_t first, uint32_t last) {
   s_idle_first = first;

@@ -1,12 +1,12 @@
 /*
- * Widescreen do X1 e do X2: a parte mecânica, igual nos dois jogos.
+ * Widescreen do X1, do X2 e do X3: a parte mecânica, igual nos três jogos.
  *
  * O motor é o mesmo em outros endereços: o carregador do tilemap traz uma
  * coluna ou uma linha por vez na beira da tela, os inimigos surgem por
  * colunas de 32 px e cada objeto pergunta se ainda está na tela. Aqui ficam
  * os ganchos que levam tudo isso para além dos 256 pixels e a HUD que vai
  * para as bordas. O que depende da fase (salas, espelhos, tarja, exceções)
- * fica no módulo do jogo (mmx1_wide.c, mmx2_wide.c). Quem desenha as margens
+ * fica no módulo do jogo (mmx<n>_wide.c). Quem desenha as margens
  * é o fork do PPU (backends/snes/lakesnes). Detalhes em
  * docs/context/mmx1-widescreen.md.
  */

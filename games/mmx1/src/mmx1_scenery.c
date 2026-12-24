@@ -1,7 +1,7 @@
 /* Cenário que brilha: ver mmx1_scenery.h. */
 #include "mmx1_scenery.h"
 
-#include <string.h>
+#include "mmx_glow.h"
 
 #define RAM_MODE 0x00D1    /* 2 da seleção de fases em diante, 128 demonstração */
 #define RAM_SUBMODE 0x00D2 /* com $D1 = 2: 4 jogando */
@@ -11,17 +11,9 @@
  * (relato do Odin, 18/12/2026). */
 #define RAM_MENU 0x1F24
 
-typedef struct Emissive {
-  uint8_t stage;       /* $1F7A */
-  uint8_t layer;       /* 1 a 4 = BG1 a BG4 */
-  uint8_t first, last; /* índices da CGRAM */
-  uint8_t glow;        /* halo, 0 a 255 */
-  uint8_t emit;        /* luz em volta, 0 a 255 */
-} Emissive;
-
 /* Levantado com MMX_PPU_DUMP (arquivo .maps) e capturas de cada trecho:
  * docs/context/mmx1-brilho.md, "Cenário que brilha". */
-static const Emissive k_catalog[] = {
+static const MmxEmissive k_catalog[] = {
     /* Flame Mammoth: lava das valas (paleta 5 do BG1, a cor anda) */
     {4, 1, 0x57, 0x5A, 150, 255},
     /* Flame Mammoth: faixas de luz azuis das plataformas e dos trilhos */
@@ -35,19 +27,6 @@ static const Emissive k_catalog[] = {
 };
 
 bool mmx1_scenery_tables(const uint8_t *ram, uint8_t glow[5][256], uint8_t emit[5][256]) {
-  memset(glow, 0, 5 * 256);
-  memset(emit, 0, 5 * 256);
   if (!ram || ram[RAM_MODE] != 2 || ram[RAM_SUBMODE] != 4 || ram[RAM_MENU]) return false;
-  uint8_t stage = ram[RAM_STAGE];
-  bool any = false;
-  for (size_t i = 0; i < sizeof(k_catalog) / sizeof(k_catalog[0]); i++) {
-    const Emissive *e = &k_catalog[i];
-    if (e->stage != stage || e->layer > 4) continue;
-    for (int c = e->first; c <= e->last; c++) {
-      glow[e->layer][c] = e->glow;
-      emit[e->layer][c] = e->emit;
-    }
-    any = true;
-  }
-  return any;
+  return mmx_glow_scenery_tables(k_catalog, (int)(sizeof(k_catalog) / sizeof(k_catalog[0])), ram[RAM_STAGE], glow, emit);
 }

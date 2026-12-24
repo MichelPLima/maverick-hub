@@ -42,16 +42,42 @@ void ppu_wide_set_fill_limits(int left, int right);
  * bits. Um plano ligado depois de outro (de número maior) não passa das
  * beiras do primeiro. Vale a partir do próximo quadro. */
 void ppu_wide_set_map_edges(int layer, bool on, int cam, int start, int end);
+/* As beiras do plano layer mudam no meio da tela: das linhas que mostram o y do
+ * mapa em diante (y de 0 a 1023, como a rolagem) valem start e end. Para um
+ * mapa de telas de 256 px em que só uma das duas linhas de telas visíveis
+ * acaba. y < 0 desliga. Vale a partir do próximo quadro. */
+void ppu_wide_set_map_edge_split(int layer, int y, int start, int end);
 /* Salto do espelho das beiras do mapa no plano layer: o reflexo na beira
  * esquerda (start) lê a partir de left px para dentro dela, e o da direita
  * (end), right px para dentro, pulando o que fica junto da beira (a folha
  * da porta da sala do chefe, que refletida parecia uma porta dobrada). 0 é
  * o espelho exato. Vale a partir do próximo quadro. */
 void ppu_wide_set_map_edge_skip(int layer, int left, int right);
+/* Largura do espelho das beiras do mapa no plano layer: com px > 0 ele repete
+ * só os px pixels junto da beira (uma parede continua parede), em vez de
+ * refletir a sala. 0 é a imagem inteira. Vale a partir do próximo quadro. */
+void ppu_wide_set_map_edge_period(int layer, int px);
 /* Planos escondidos nas margens (bit i = BG i + 1): fora da tela de 256 o
  * plano não é desenhado. A tela de 256 não muda. Vale a partir da próxima
  * linha desenhada. */
 void ppu_wide_set_margin_hide(uint8_t layers);
+/* Faixa do tilemap (x0 a x1 - 1, de 0 a 511) do plano layer que pode aparecer
+ * nas margens, para um chefe desenhado no plano de fundo: em volta dele não
+ * aparece nada, nem espelho. x1 <= x0 desliga. A tela de 256 não muda. Vale a
+ * partir da próxima linha desenhada. */
+void ppu_wide_set_margin_range(int layer, int x0, int x1);
+/* Janelas nas margens: sem mais nada, a margem copia o que a janela faz na
+ * beira do 4:3. Quando o jogo cortou a janela em 0-255 e se sabe onde ela
+ * acabaria (o facho de luz do X2 e do X3), lines dá, por linha da tela (0 a
+ * count - 1), os valores que o jogo pôs nos registradores (reg_left e
+ * reg_right) e os sem corte. Vale na margem, nas linhas em que a janela window
+ * (0 ou 1) está com os mesmos valores nos registradores. lines precisa
+ * continuar válido até a próxima chamada; NULL desliga. */
+typedef struct PpuWideWindow {
+  uint8_t reg_left, reg_right;
+  int16_t left, right; /* left > right: fechada */
+} PpuWideWindow;
+void ppu_wide_set_window_lines(int window, const PpuWideWindow *lines, int count);
 /* Onde o vazio do plano layer começou no último quadro desenhado, em x da
  * tela: left < -extra e right >= 256 + extra quando não há. */
 void ppu_wide_fill_edges(int layer, int *left, int *right);

@@ -2,16 +2,16 @@
  * MSU-1 dos jogos da série X no SNES: troca as músicas do SPC por faixas PCM
  * do usuário, mantendo os efeitos sonoros do jogo. O driver de som e a fila
  * de comandos são os mesmos nos jogos, em endereços diferentes. Detalhes em
- * docs/context/mmx1-som.md e docs/context/mmx2-motor.md.
+ * docs/context/mmx1-som.md, mmx2-motor.md e mmx3-motor.md.
  *
- * Opções (<id> é mmx1 ou mmx2):
+ * Opções (<id> é mmx1, mmx2 ou mmx3):
  *   <id>.msu1 = on|off           (padrão off)
  *   <id>.msu1.dir = pasta        (padrão <dados do usuário>/msu1/<id>)
  *   <id>.msu1.prefix = nome      (padrão <id>: arquivos <id>-<n>.pcm)
  *   <id>.msu1.volume = 0..100    (padrão 80)
  *   <id>.msu1.track.<XX> = n     (música $XX do jogo -> faixa n; 0 deixa
  *                                 no SPC; padrão: a numeração dos pacotes
- *                                 MSU-1, $XX - $10 no X1 e - $11 no X2)
+ *                                 MSU-1, $XX - $10 no X1, - $11 no X2 e no X3)
  */
 #ifndef MMX_GAMES_COMMON_MSU_H
 #define MMX_GAMES_COMMON_MSU_H

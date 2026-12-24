@@ -1,8 +1,8 @@
 /*
- * Aprimoramentos visuais do X1 e do X2 que acompanham os objetos do jogo.
+ * Aprimoramentos visuais do X1, do X2 e do X3 que acompanham os objetos do jogo.
  * Detalhes da técnica em docs/context/mmx1-brilho.md. Só muda a apresentação:
  * os ganchos só leem a RAM, e a imagem do jogo (--shot) não muda. As opções
- * são as de cada jogo ("mmx1.visual.*", "mmx2.visual.*").
+ * são as de cada jogo ("<id>.visual.*").
  *
  * visual.glow (off, soft, normal, strong; padrão off): os tiros do X e
  *   as faíscas da carga brilham com a própria cor e deixam um rastro curto.
@@ -15,8 +15,8 @@
  *   iluminam o cenário e os objetos em volta (o fundo distante menos, a HUD
  *   não), pelo mapa de camadas da PPU.
  * visual.glow_scenery (off, on): cores do cenário que são luz (lava,
- *   lâmpadas; catálogo por fase em mmx1_scenery.c, só no X1) brilham e, com a luz no
- *   cenário, iluminam em volta.
+ *   lâmpadas; catálogo por fase em mmx1_scenery.c, mmx2_scenery.c e
+ *   mmx3_scenery.c) brilham e, com a luz no cenário, iluminam em volta.
  * visual.depth (off, on): o fundo distante (BG2) fica um pouco
  *   desfocado, menos saturado e puxado para a cor média dele, como se
  *   estivesse longe.
@@ -50,7 +50,8 @@ typedef struct MmxGlowGame {
   int (*category)(uint16_t obj, const uint8_t *ram);
   /* O X no dash, ou no pulo com a velocidade dele. */
   bool (*dashing)(const uint8_t *ram);
-  /* Cenário que brilha: ver mmx1_scenery.h. NULL: o jogo não tem catálogo. */
+  /* Cenário que brilha: mmx_glow_scenery_tables com o catálogo do jogo. NULL:
+   * o jogo não tem catálogo. */
   bool (*scenery)(const uint8_t *ram, uint8_t glow[5][256], uint8_t emit[5][256]);
   uint16_t player;               /* objeto do X: as partes dele contam como um só */
   uint16_t charge;               /* objeto das faíscas da carga */
@@ -58,6 +59,20 @@ typedef struct MmxGlowGame {
   uint16_t cam_x, cam_y;         /* câmera dos sprites (RAM) */
   uint16_t stage;                /* número da fase (RAM) */
 } MmxGlowGame;
+
+/* Cenário que é luz: uma faixa de índices da CGRAM numa camada de uma fase. */
+typedef struct MmxEmissive {
+  uint8_t stage;
+  uint8_t layer;       /* 1 a 4 = BG1 a BG4 (código do mapa de camadas) */
+  uint8_t first, last; /* índices da CGRAM */
+  uint8_t glow;        /* halo, 0 a 255 */
+  uint8_t emit;        /* luz em volta, 0 a 255 */
+} MmxEmissive;
+
+/* Monta as tabelas de MmxGlowGame.scenery com o que o catálogo tem da fase:
+ * glow[código][índice] e emit[código][índice]. false: a fase não tem nada. */
+bool mmx_glow_scenery_tables(const MmxEmissive *catalog, int count, uint8_t stage, uint8_t glow[5][256],
+                             uint8_t emit[5][256]);
 
 /* game precisa continuar válido. O dono de cada sprite vem de mmx_sprites. */
 void mmx_glow_init(const MmxGlowGame *game);

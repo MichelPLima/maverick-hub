@@ -148,7 +148,7 @@ static unsigned *g_only = NULL; /* --recomp-only: endereços, ordenados */
 static int g_only_n = 0;
 static bool g_only_set = false; /* --recomp-only dado (lista vazia = nenhuma rotina) */
 static int g_compare = 0; /* 0 = desligado */
-#define MAX_SAVE_STATES 32
+#define MAX_SAVE_STATES 128
 static struct {
   long frame;
   const char *path;
@@ -175,6 +175,7 @@ static bool g_widescreen;      /* <id>.widescreen */
 static bool g_interp;          /* video.interpolation (120 fps) */
 static Uint64 g_perf_interp, g_perf_swap; /* --perf: quadro do meio e espera na troca de buffers */
 static bool g_held_valid; /* 120 fps: há um quadro anterior guardado */
+static bool g_headless; /* --headless (por baixo, o snesrecomp roda sempre assim) */
 static const char *g_option_at; /* --option-at (ou MMX_OPTION_AT): testes */
 
 /* 120 fps só faz sentido numa tela de 100 Hz ou mais (ou sem vsync). */
@@ -644,11 +645,16 @@ typedef struct Frontend {
   Menu menu;
 } Frontend;
 
-/* Sem lentidão: overclock da CPU emulada (backends/snes/snes_overclock). O
+/* Sem lentidão: overclock da CPU emulada (backends/snes/snes_overclock), sempre
+ * ligado (decisão do usuário, 24/12/2026). A lentidão do console volta com
+ * <id>.slowdown = on no arquivo de opções; não está no menu. Em headless ela é
+ * o padrão, porque os trajetos de teste foram gravados no tempo do console; e a
+ * demonstração do título também roda assim (snes_overclock_hold). O
  * laço de espera do jogo (até o NMI) anda no tempo normal. MMX_OVERCLOCK=N
  * troca o fator (testes). */
 static void apply_overclock(const Options *eff) {
-  int factor = g_game->overclock_factor > 1 && game_opt_bool(eff, "overclock", false) ? g_game->overclock_factor : 1;
+  bool slowdown = game_opt_bool(eff, "slowdown", g_headless);
+  int factor = g_game->overclock_factor > 1 && !slowdown ? g_game->overclock_factor : 1;
   const char *env = getenv("MMX_OVERCLOCK");
   if (env && factor > 1) factor = atoi(env);
   snes_overclock_set_idle(g_game->idle_first, g_game->idle_last);
@@ -679,8 +685,6 @@ static void apply_option(Frontend *fe, const char *key) {
   const char *name = key + n + 1;
   if (strcmp(name, "mods.music") == 0) {
     apply_music_mod(fe->eff);
-  } else if (strcmp(name, "overclock") == 0) {
-    apply_overclock(fe->eff);
   } else if (strcmp(name, "autosave") == 0) {
     if (g_game->save_set_auto) g_game->save_set_auto(options_get_bool(fe->eff, key, false));
   } else if (strcmp(name, "widescreen") == 0) {
@@ -862,6 +866,22 @@ static void pc_trace_init(void) {
   while (spec && *spec) {
     unsigned long addr = strtoul(spec, NULL, 16);
     snes_hooks_add((uint32_t)addr, on_pc_trace, (void *)(uintptr_t)addr);
+    spec = strchr(spec, ',');
+    if (spec) spec++;
+  }
+}
+
+/* MMX_ROM_POKE="BBAAAA:valor,...": troca bytes da ROM já carregada (endereço
+ * LoROM em hexa; só na memória, o arquivo não muda). Depuração: um ponto de
+ * retorno em outro lugar da fase, um chefe com menos vida. */
+static void poke_rom(void) {
+  const char *spec = getenv("MMX_ROM_POKE");
+  Snes *snes = snesrecomp_get_snes();
+  while (spec && *spec) {
+    unsigned addr, value;
+    if (sscanf(spec, "%x:%x", &addr, &value) != 2) break;
+    uint32_t off = ((addr >> 16) & 0x7F) * 0x8000u + (addr & 0x7FFF);
+    if (off < (uint32_t)snes->cart->romSize) snes->cart->rom[off] = (uint8_t)value;
     spec = strchr(spec, ',');
     if (spec) spec++;
   }
@@ -1353,6 +1373,7 @@ int snes_app_main(int argc, char **argv, const SnesGame *const *games, int game_
     if (strcmp(argv[i], "--record") == 0) record = true;
   argc = snesrecomp_parse_args(argc, argv); /* consome --headless e --record */
   bool headless = platform_is_headless();
+  g_headless = headless;
   /* O snesrecomp não abre janela nem áudio: quem apresenta é o core do hub. */
   if (!headless) platform_set_headless(NULL);
 
@@ -1670,6 +1691,7 @@ back_to_hub:
   bool sound_trace = getenv("MMX_SOUND_TRACE") != NULL;
   bool voice_trace = getenv("MMX_VOICE_TRACE") != NULL;
   const char *sound_inject = getenv("MMX_SOUND_INJECT");
+  poke_rom();
   bool ram_poke = getenv("MMX_RAM_POKE") != NULL;
   bool ram_hold = getenv("MMX_RAM_HOLD") != NULL;
   const char *obj_trace = getenv("MMX_OBJ_TRACE");
@@ -1821,6 +1843,11 @@ back_to_hub:
     snes_pad_script_apply();
     if (g_compare) snes_compare_before_frame();
     if (g_game->set_wide_extra) g_game->set_wide_extra(wide_extra(headless));
+    /* Demonstrações: gravadas no tempo do console. */
+    if (g_game->mode_addr) {
+      uint8_t mode = snesrecomp_get_snes()->ram[g_game->mode_addr & 0x1FFFF];
+      snes_overclock_hold(mode == 0 || mode == 0x80);
+    }
     Uint64 perf_t0 = SDL_GetPerformanceCounter();
     snes_frame_run();
     Uint64 perf_t1 = SDL_GetPerformanceCounter();

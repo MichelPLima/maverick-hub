@@ -1,8 +1,8 @@
 /*
- * De que objeto do jogo é cada entrada do OAM (X1 e X2).
+ * De que objeto do jogo é cada entrada do OAM (X1, X2 e X3).
  *
  * Quem sabe disso é a rotina de desenho dos sprites de cada jogo: os ganchos
- * dela (mmx1_sprites.c, mmx2_sprites.c) guardam aqui, para cada entrada do
+ * dela (mmx1_sprites.c, mmx_cx4_sprites.c) guardam aqui, para cada entrada do
  * OAM sombra, o objeto, a posição dele na tela no momento do desenho e o
  * conteúdo da entrada (assinatura). O 120 fps (mmx_motion) e os
  * aprimoramentos visuais (mmx_glow) consultam com o OAM que a PPU recebeu.
@@ -17,7 +17,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-/* Campos iguais em todos os objetos dos dois jogos. */
+/* Campos iguais em todos os objetos dos três jogos. */
 #define MMX_OBJ_ALIVE 0x00
 #define MMX_OBJ_X 0x05 /* no mapa, 16 bits */
 #define MMX_OBJ_Y 0x08

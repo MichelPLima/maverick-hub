@@ -328,6 +328,18 @@ uint8_t *snes_frame_wram(void) {
   return snes ? snes->ram : NULL;
 }
 
+int snes_frame_brightness(void) { return s_brightness; }
+
+int snes_frame_bg_width(int layer) {
+  Snes *snes = snesrecomp_get_snes();
+  return snes && layer >= 0 && layer < 4 && snes->ppu->bgLayer[layer].tilemapWider ? 512 : 256;
+}
+
+int snes_frame_bg_height(int layer) {
+  Snes *snes = snesrecomp_get_snes();
+  return snes && layer >= 0 && layer < 4 && snes->ppu->bgLayer[layer].tilemapHigher ? 512 : 256;
+}
+
 void snes_frame_set_wide(int extra) { ppu_wide_set_extra(extra); }
 
 const uint32_t *snes_frame_image(int *w, int *h) {

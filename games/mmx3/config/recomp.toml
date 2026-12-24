@@ -1,0 +1,61 @@
+# Configuração da recompilação do X3, lida por tools/recompiler/build_gen.py.
+# Só endereços e motivos: nada aqui é derivado do conteúdo da ROM.
+# O escalonador é o do X1 e do X2 em outros endereços: ver
+# docs/context/mmx3-motor.md. O X3 roda nos bancos $00-$3F, como o X2.
+
+[recomp]
+
+# Rotinas que travam o jogo no modo on. Ficam de fora junto com todas as que
+# as alcançam.
+avoid = []
+
+[recomp.tasks]
+task_id = "7E00A0"     # byte com o slot da tarefa atual ($00, $10, ..., $60)
+task_start = "00813C"  # o escalonador inicia a tarefa do slot X aqui
+# yield (1 quadro), sleep (A quadros) e yield condicional do slot 6.
+yield = ["008162", "00816E", "008187"]
+# Saída da tarefa atual, alcançada com JMP.
+exit = ["00815A"]
+
+# Código que o boot copia para a WRAM e roda de lá: o NMI com os envios de
+# vídeo e os pedidos ao Cx4 ($00:D8BF), que esperam o chip com o barramento da
+# ROM ocupado.
+[recomp.wram]
+"7E2000" = { rom = "088000", size = "624" }
+"7E26A0" = { rom = "00D770", size = "14F" }
+
+# Exclusões manuais, com o motivo. Formato: "BBAAAA" = "motivo".
+[recomp.exclude]
+# Ganchos das melhorias (backends/snes/snes_hooks): o PC precisa passar pela
+# CPU emulada, então a rotina que contém o gancho não pode virar código gerado.
+"0084D7" = "ganchos do MSU-1 em $0084EC e $0084F8 (games/common/mmx_msu.c)"
+"0084CA" = "ganchos do MSU-1: a entrada que respeita a trava de $1FB2"
+"0084BC" = "ganchos do MSU-1: a mesma rotina, por JSL"
+"0081DA" = "salvamento: desvio da abertura para a seleção de fases em $008347 e $0083B6 (games/common/mmx_save.c)"
+"008FFE" = "salvamento: pula a tela da senha em $009014 (mmx_save.c)"
+"038F70" = "120 fps e brilho: objeto que vai para a lista do Cx4 (games/common/mmx_cx4_sprites.c)"
+"04D06A" = "dificuldade: dano no X, gancho em $04D08F (games/common/mmx_diff.c)"
+"04D06F" = "dificuldade: o mesmo trecho, por outra entrada"
+"00B87B" = "widescreen: preenche as margens ao ligar, gancho em $00B898 (games/common/mmx_wide.c)"
+"00B889" = "widescreen: o mesmo para o BG2 (corpo comum com $00B87B)"
+"00B8CB" = "widescreen: coluna nova do tilemap, ganchos em $00B8D0, $00B8E1, $00B90B e $00B912 (mmx_wide.c)"
+"00B8EB" = "widescreen: segue para o carregador de linhas em $00B913"
+"00B90B" = "widescreen: colunas extras do tilemap, gancho em $00B912 (mmx_wide.c)"
+"00B913" = "widescreen: linhas extras do tilemap, ganchos em $00B913 e $00B91A (mmx_wide.c)"
+"00DE3A" = "widescreen: surgimento dos inimigos além da tela, ganchos em $00DE5D-$00DEBE (mmx_wide.c)"
+"03DDF3" = "widescreen: gatilho de câmera perto da tela?, ganchos em $03DDFC e $03DE02 (mmx_wide.c)"
+"00DF9F" = "widescreen: objeto na tela? (folga 32), gancho em $00DFAB (mmx_wide.c)"
+"02D58A" = "widescreen: objeto na tela? (folga 64), gancho em $02D596 (mmx_wide.c)"
+"02D611" = "widescreen: objeto na tela? (folga 96), gancho em $02D61D (mmx_wide.c)"
+"02D636" = "widescreen: objeto na tela? (folga 32), gancho em $02D642 (mmx_wide.c)"
+"03A5EC" = "widescreen: objeto na tela? (folga 128), gancho em $03A5F8 (mmx_wide.c)"
+"079931" = "widescreen: objeto na tela? (folga 56), gancho em $07993C (mmx_wide.c)"
+"07B36E" = "widescreen: objeto na tela? (folga 64), gancho em $07B379 (mmx_wide.c)"
+"02C509" = "widescreen: bloco do mapa perto da tela?, gancho em $02C539 (mmx_wide.c)"
+"00DD10" = "widescreen: inimigos que mexem no mapa esperam a faixa do 4:3, gancho em $00DD24 (mmx_margin.c)"
+"00DB5D" = "widescreen: eventos que se apagam pela posição do X esperam a faixa do 4:3, gancho em $00DB6D (mmx_margin.c)"
+"00DB7E" = "widescreen: o mesmo, no outro laço, gancho em $00DB8E (mmx_margin.c)"
+"39BFE5" = "widescreen: disparo dos eventos de carga de gráficos, gancho em $39BFF3 (mmx_margin.c)"
+"00B2DB" = "widescreen: carga de um grupo de gráficos, gancho em $00B3B8 (mmx_margin.c)"
+"04D394" = "widescreen: a porta apaga os inimigos, menos os que a margem fez nascer antes, gancho na entrada (mmx_margin.c)"
+"0784EB" = "widescreen: animação de tiles por faixa de câmera, gancho em $078557 (games/mmx3/src/mmx3_wide.c)"

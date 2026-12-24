@@ -1,4 +1,4 @@
-/* Aprimoramentos visuais do X1 e do X2 (brilho, aura da carga, rastro do
+/* Aprimoramentos visuais do X1, do X2 e do X3 (brilho, aura da carga, rastro do
  * dash, luz no cenário...): ver mmx_glow.h e docs/context/mmx1-brilho.md. */
 #include "mmx_glow.h"
 
@@ -412,6 +412,23 @@ static bool build_mask(const uint8_t *ent, const uint8_t *cat, uint32_t aura, in
   return painted;
 }
 
+bool mmx_glow_scenery_tables(const MmxEmissive *catalog, int count, uint8_t stage, uint8_t glow[5][256],
+                             uint8_t emit[5][256]) {
+  memset(glow, 0, 5 * 256);
+  memset(emit, 0, 5 * 256);
+  bool any = false;
+  for (int i = 0; i < count; i++) {
+    const MmxEmissive *e = &catalog[i];
+    if (e->stage != stage || e->layer > 4) continue;
+    for (int c = e->first; c <= e->last; c++) {
+      glow[e->layer][c] = e->glow;
+      emit[e->layer][c] = e->emit;
+    }
+    any = true;
+  }
+  return any;
+}
+
 /* Cenário que brilha: soma à máscara do brilho as cores do catálogo e, com a
  * luz no cenário, monta a máscara do que ilumina em volta. Devolve se há
  * algo a iluminar. */
@@ -532,7 +549,7 @@ static void push_stamp(const Frame *f, const Acc *x) {
     }
 }
 
-/* Profundidade: nos dois jogos o fundo distante (paralaxe) é o BG2 sem o bit de
+/* Profundidade: nos três jogos o fundo distante (paralaxe) é o BG2 sem o bit de
  * prioridade em todas as fases olhadas; o BG2 com prioridade não aparece, e
  * o chão da frente do Launch Octopus é BG3 (docs/context/mmx1-brilho.md,
  * "Profundidade"). */

@@ -137,6 +137,11 @@ uint16_t *snes_frame_oam(void);
 
 /* WRAM do console (128 KiB), para os módulos dos jogos lerem o estado. */
 uint8_t *snes_frame_wram(void);
+/* Tamanho do mapa do BG layer (0-3) na PPU, agora: 256 ou 512 pixels. */
+int snes_frame_bg_width(int layer);
+/* Brilho mestre no fim do último quadro, 0 a 15 (0 com a tela apagada). */
+int snes_frame_brightness(void);
+int snes_frame_bg_height(int layer);
 
 /* Grava a imagem do último quadro em PNG. */
 bool snes_frame_write_png(const char *path);

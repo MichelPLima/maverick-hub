@@ -1,4 +1,4 @@
-/* Widescreen do X1 e do X2, a parte mecânica: ver mmx_wide.h e
+/* Widescreen do X1, do X2 e do X3, a parte mecânica: ver mmx_wide.h e
  * docs/context/mmx1-widescreen.md. Os endereços e os números de quadro nos
  * comentários são os do X1, onde cada caso apareceu. */
 #include "mmx_wide.h"
@@ -8,6 +8,7 @@
 #include <string.h>
 
 #include "ppu_wide.h"
+#include "snes_overclock.h"
 
 /* Fila de cópias para a VRAM ($7EF000, índice em ram_vram_queue), descarregada
  * no NMI ($80B9F3 no X1, $08:8408 no X2). Se o índice passa de $0800 o NMI
@@ -18,6 +19,12 @@
 #define COLUMN_COST 0x88 /* coluna de 16 px: 2 x (4 + 64) */
 #define ROW_COST 0xA0    /* linha de 288 px: 2 linhas de tiles em 2 telas do tilemap */
 #define LAYER_BG2 0x5800
+/* As linhas e colunas a mais rodam na CPU emulada, com a rotina do jogo, e no
+ * console não existem: sem isto, subindo depressa por um poço a lógica perdia
+ * um quadro em cada dois (Doppler 4 do X3, 24/12/2026); no trajeto
+ * do Flame Stag, do X2, eram 30 quadros perdidos em 1200, e nenhum no 4:3.
+ * O fator é o do trecho acelerado (snes_overclock.h). */
+#define EXTRA_LOAD_SPEED 16
 
 static const MmxWideGame *s_game;
 static int s_extra;      /* pixels a mais de cada lado */
@@ -113,6 +120,7 @@ static bool on_column_return(SnesHookCpu *c, void *u) {
     return true;
   }
   if (s_col_return) {
+    snes_overclock_section(1);
     snes_hook_jump(c, s_col_return);
     s_col_return = 0;
     return true;
@@ -189,6 +197,7 @@ static bool on_stream_check(SnesHookCpu *c, void *u) {
   set_ram16(0x0002, s_col_y);
   set_ram16(0x0000, s_col_queue[--s_col_n]);
   s_col_return = s_game->stream_continue;
+  snes_overclock_section(EXTRA_LOAD_SPEED);
   snes_hook_jump(c, s_game->column_entry);
   return true;
 }
@@ -228,10 +237,12 @@ static bool on_row_return(SnesHookCpu *c, void *u) {
     int x = s_row_seg == 1 ? (int)s_row_x - s_tiles : (int)s_row_x + 256 + s_tiles + 16 - 288;
     if (x < 0) x = 0;
     set_ram16(0x0000, (uint16_t)x);
+    if (s_row_seg == 1) snes_overclock_section(EXTRA_LOAD_SPEED);
     snes_hook_jump(c, s_game->row_entry);
     return true;
   }
   set_ram16(0x0000, s_row_x);
+  if (s_row_seg) snes_overclock_section(1);
   s_row_seg = 0;
   return false;
 }
@@ -298,6 +309,7 @@ void mmx_wide_reset(void) {
   s_row_seg = 0;
   s_col_n = 0;
   s_col_return = 0;
+  snes_overclock_section(1);
   memset(s_fill, 0, sizeof(s_fill));
   memset(s_fill_done, 0, sizeof(s_fill_done));
   memset(s_was_static, 0, sizeof(s_was_static));

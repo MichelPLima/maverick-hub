@@ -3,53 +3,13 @@
 
 #include <stddef.h>
 #include <stdint.h>
-#include <string.h>
 
-#include "cx4/cx4.h"
-#include "mmx2_sprites.h"
+#include "mmx_cx4_beam.h"
+#include "mmx_cx4_sprites.h"
 #include "mmx_margin.h"
 #include "mmx_wide.h"
 #include "snes_frame.h"
 #include "snes_hooks.h"
-
-/* ---- desenho dos sprites ----------------------------------------------------
- * A CPU põe cada objeto numa vaga da lista do Cx4 ($00:D42A) e o programa do
- * chip o desdobra em peças. O chip recorta as peças em y, mas não em x: grava
- * só os 9 bits de baixo. No 4:3 não aparece, porque quem está longe da tela
- * nem entra na lista; com as checagens de "na tela?" alargadas, uma peça em
- * x 430 daria a volta e apareceria na margem esquerda. O gancho no chip faz
- * em x o mesmo recorte que ele faz em y. */
-#define HOOK_LIST_OBJECT 0x00D42A
-#define CX4_BUILD_OAM 0x028000 /* página 0 */
-#define CX4_PIECE_X 0x72       /* R6 = x da peça, com sinal; vai gravar no OAM */
-#define CX4_PIECE_SKIP 0xBD    /* próxima peça (o caminho do recorte em y) */
-#define CX4_LIST 0x220         /* a lista na RAM do chip: 16 bytes por vaga */
-#define CX4_LIST_COUNT 0x620
-#define LIST_MAX 64
-#define PIECE_MAX 16           /* tamanho da maior peça */
-
-static bool s_hidden[LIST_MAX]; /* o objeto da vaga não mostra peças na margem */
-
-static bool on_list_object(SnesHookCpu *c, void *u) {
-  (void)u;
-  if (mmx_wide_extra() <= 0) return false;
-  int i = cx4_ram()[CX4_LIST_COUNT];
-  if (i < LIST_MAX) s_hidden[i] = mmx_margin_hides(c, snes_hook_x(c));
-  return false;
-}
-
-static bool on_chip_piece(void *u) {
-  (void)u;
-  int e = mmx_wide_extra();
-  if (e <= 0) return false;
-  int x = (int)cx4_hook_reg(6);
-  if (x & 0x800000) x -= 0x1000000;
-  unsigned i = (cx4_hook_reg(15) - CX4_LIST) >> 4;
-  if (i < LIST_MAX && s_hidden[i]) e = 0; /* só o que o 4:3 mostraria */
-  if (x > -PIECE_MAX - e && x < 256 + e) return false;
-  cx4_hook_jump(CX4_PIECE_SKIP);
-  return true;
-}
 
 /* ---- animação de tiles ------------------------------------------------------
  * O inimigo id 2 ($01:ACB9) não aparece: anima os tiles de um trecho da fase (a
@@ -124,7 +84,7 @@ static const uint16_t k_hunter_room_x[STAGES] = {
 static const int16_t k_map_end_x[STAGES] = {-1, -1, -1, -1, -1, -1, -1, -1, -1, 2816, -1, -1, -1, -1};
 
 /* Na fase, com a imagem da fase na tela (não a da arma nova, no fim dela). */
-static bool playing(const uint8_t *ram) { return mmx2_playing(ram) && !mmx_margin_stage_exit(); }
+static bool playing(const uint8_t *ram) { return mmx_cx4_playing(ram) && !mmx_margin_weapon_screen(); }
 
 static const MmxMarginGame k_margin = {
     .wide =
@@ -167,7 +127,8 @@ static const MmxMarginGame k_margin = {
     .ram_enemies = 0x0D18,
     .ram_events = 0x1D18,
     /* $00:DA22: base de tiles +$18 = $7F8200[g], paleta +$11 = $7F8300[g]. */
-    .gfx_group_table = 0x06A34D,
+    .gfx_group_table = 0x06A34E,
+    .gfx_group_stride = 2,
     .hook_gfx_load = 0x00AEF4,
     .hook_gfx_event = 0x01FD85, /* CMP $00,x */
     .hook_enemy_update = 0x00D225, /* $00:D211: JMP ($FB8E,x) */
@@ -182,23 +143,27 @@ static const MmxMarginGame k_margin = {
     .stage_count = STAGES,
     .mirror_boss_rooms = true,
     .door_room_x = k_hunter_room_x,
+    .door_rooms = 1,
     .playing = playing,
+    .before_render = mmx_cx4_beam_before_render,
 };
 
 void mmx2_wide_init(void) {
-  snes_hooks_add(HOOK_LIST_OBJECT, on_list_object, NULL);
-  cx4_hooks_add(CX4_BUILD_OAM, CX4_PIECE_X, on_chip_piece, NULL);
+  mmx_cx4_clip_init(MMX2_LIST_OBJECT);
+  mmx_cx4_beam_init();
   snes_hooks_add(HOOK_TILES_RANGE, on_tiles_range, NULL);
   mmx_margin_init(&k_margin);
 }
 
 void mmx2_wide_reset(void) {
-  memset(s_hidden, 0, sizeof(s_hidden));
+  mmx_cx4_clip_reset();
+  mmx_cx4_beam_reset();
   mmx_margin_reset();
 }
 
 void mmx2_wide_after_load(void) {
-  memset(s_hidden, 0, sizeof(s_hidden));
+  mmx_cx4_clip_reset();
+  mmx_cx4_beam_reset();
   mmx_margin_after_load();
 }
 

@@ -1,4 +1,4 @@
-/* Dificuldade do X1 e do X2: ver mmx_diff.h e
+/* Dificuldade do X1, do X2 e do X3: ver mmx_diff.h e
  * docs/context/mmx1-dificuldade.md. */
 #include "mmx_diff.h"
 

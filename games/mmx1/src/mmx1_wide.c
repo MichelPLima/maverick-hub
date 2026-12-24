@@ -8,6 +8,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "mmx1_lamp.h"
 #include "mmx_margin.h"
 #include "mmx_wide.h"
 #include "ppu_wide.h"
@@ -43,7 +44,7 @@ static uint16_t ram16(unsigned addr) {
  * seleção, apresentação do chefe, tela de pausa, tela da arma nova no fim da
  * fase) as telas são de 256 pixels. */
 static bool playing(const uint8_t *ram) {
-  if (mmx_margin_stage_exit()) return false;
+  if (mmx_margin_weapon_screen()) return false;
   /* Só $D2 = 4: depois de um game over a tela de senha vem com $D2 = $0A e
    * mostrava o fundo verde dela nas margens. */
   return ((ram[RAM_MODE] == 2 && ram[RAM_SUBMODE] == 4) || ram[RAM_MODE] == 128) && !ram[RAM_MENU];
@@ -64,6 +65,55 @@ static bool playing(const uint8_t *ram) {
 static bool goo_parked(const uint8_t *r) {
   return playing(r) && r[RAM_STAGE] == STAGE_SPARK_MANDRILL && r[RAM_BG2_MODE] == 12 &&
          ram16(RAM_BG2_CAM_X) == GOO_PARK_X && ram16(RAM_BG2_CAM_Y) == GOO_PARK_Y;
+}
+
+/* Lados das salas do Spark Mandrill, do fim do primeiro trecho escuro até perto
+ * da porta do chefe.
+ *
+ * O caminho desce e sobe por poços, e o mapa da frente tem telas (256 x 256)
+ * vazias ao lado deles, na linha de cima ou na de baixo. Onde a vizinha é
+ * vazia, a parede da beira continua pela margem; onde não é, aparece o mapa de
+ * verdade. Sem isso havia, na margem: um bloco cor-de-rosa na chegada ao
+ * segundo poço (x 5632, vazio em cima e com o corredor embaixo), que é o céu do
+ * trecho final, vizinho dos canos marrons no BG2, com a paleta errada; uma
+ * tarja azul-escura à esquerda na queda para o corredor da arena; e, com a
+ * câmera travada no primeiro poço e na arena, a sala em espelho, com uma escada
+ * e pilares que não existem.
+ *
+ * Exceção: com a câmera travada no primeiro poço, o corredor da arena, à
+ * direita embaixo, parecia uma porta por onde o X não passava (relato do Odin
+ * de 18/12/2026). Ali a parede continua. */
+#define RAM_CAM_MIN_X 0x1E56
+#define RAM_CAM_MAX_X 0x1E58
+#define RAM_CAM_DRAWN 0x00B4 /* a Y vem em +2 */
+#define RAM_LAYOUT 0xE800    /* número da tela em cada posição do mapa da frente, 32 por linha; 0: vazia */
+#define SHAFTS_FROM 0x0A00
+#define SHAFTS_TO 0x1AA0 /* daqui em diante a margem chega à porta do chefe (x 7168): tarja, como nas outras fases */
+#define SHAFT_X 0x0B00
+#define SHAFT_Y 0x0300
+#define BG2_SEAM_X 2944 /* no BG2, os canos marrons acabam aqui e começa o cenário do trecho final... */
+#define BG2_END_X 3712  /* ...que acaba aqui */
+
+static bool screen_empty(const uint8_t *r, int col, int row) {
+  return col >= 0 && col < 32 && row >= 0 && row < 32 && r[RAM_LAYOUT + 32 * row + col] == 0;
+}
+
+static bool side_walls(const uint8_t *r, MmxMarginWalls *w) {
+  int cam = ram16(RAM_CAM_DRAWN), min = ram16(RAM_CAM_MIN_X), max = ram16(RAM_CAM_MAX_X);
+  if (r[RAM_STAGE] != STAGE_SPARK_MANDRILL || cam < SHAFTS_FROM || cam >= SHAFTS_TO) return false;
+  int first = cam >> 8, last = (cam + 255) >> 8, row = ram16(RAM_CAM_DRAWN + 2) >> 8;
+  w->y = (row + 1) << 8;
+  for (int i = 0; i < 2; i++) {
+    bool left = screen_empty(r, first - 1, row + i) && !screen_empty(r, first, row + i);
+    bool right = screen_empty(r, last + 1, row + i) && !screen_empty(r, last, row + i);
+    if (min == SHAFT_X && max == SHAFT_X && (row + i) << 8 == SHAFT_Y) right = true;
+    w->left[i] = left ? first << 8 : MMX_NO_WALL;
+    w->right[i] = right ? (last + 1) << 8 : MMX_NO_WALL;
+  }
+  int bg2 = ram16(RAM_BG2_CAM_X);
+  w->bg2_left = bg2 >= BG2_SEAM_X ? BG2_SEAM_X : MMX_NO_WALL;
+  w->bg2_right = bg2 + 256 <= BG2_SEAM_X ? BG2_SEAM_X : BG2_END_X;
+  return true;
 }
 
 /* Zero nas cenas de conversa (id 51, $88:A382): no fim ele sai correndo pela
@@ -166,9 +216,9 @@ static const MmxMarginGame k_margin = {
     .ram_stage = RAM_STAGE,
     .ram_player_hp = 0x0BCF,
     .ram_boss_bar = 0x1F0E,
-    .ram_cam_min_x = 0x1E56, /* rotina da câmera em $80E0DE */
-    .ram_cam_max_x = 0x1E58,
-    .ram_cam_drawn = 0x00B4,
+    .ram_cam_min_x = RAM_CAM_MIN_X, /* rotina da câmera em $80E0DE */
+    .ram_cam_max_x = RAM_CAM_MAX_X,
+    .ram_cam_drawn = RAM_CAM_DRAWN,
     .ram_bg2_mode = RAM_BG2_MODE,
     .ram_bg2_cam_x = RAM_BG2_CAM_X,
     .ram_spawn_cam_x = 0x1E4D, /* $80DC36 */
@@ -180,7 +230,8 @@ static const MmxMarginGame k_margin = {
     /* O inimigo recebe ao nascer ($82827D) a base de tiles +$18 = $7F8200[g] e
      * a paleta +$11 = $7F8300[g], com g do segundo byte de
      * $86:A5E4 + (id - 1) * 2. */
-    .gfx_group_table = 0x86A5E4,
+    .gfx_group_table = 0x86A5E5,
+    .gfx_group_stride = 2,
     .hook_gfx_load = 0x80B22D,  /* rotina $80B15B, fora do código gerado */
     .hook_gfx_event = 0x83FDE1, /* CMP $00,x */
     .hook_enemy_update = 0x80D544, /* $80D530: JMP ($F8DD,x) */
@@ -196,6 +247,8 @@ static const MmxMarginGame k_margin = {
     .stage_count = 9,
     .playing = playing,
     .hide_bg2_margin = goo_parked,
+    .before_render = mmx1_lamp_before_render,
+    .side_walls = side_walls,
 };
 
 void mmx1_wide_init(void) {
@@ -203,16 +256,19 @@ void mmx1_wide_init(void) {
   snes_hooks_add(HOOK_DRAW_OBJECT, on_draw_object, NULL);
   snes_hooks_add(HOOK_DRAW_END, on_draw_end, NULL);
   snes_hooks_add(HOOK_DRAW_FULL, on_draw_end, NULL);
+  mmx1_lamp_init();
   mmx_margin_init(&k_margin);
 }
 
 void mmx1_wide_reset(void) {
   s_draw_hidden = false;
+  mmx1_lamp_reset();
   mmx_margin_reset();
 }
 
 void mmx1_wide_after_load(void) {
   s_draw_hidden = false;
+  mmx1_lamp_reset();
   mmx_margin_after_load();
 }
 

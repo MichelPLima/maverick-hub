@@ -114,6 +114,7 @@ typedef struct SnesGame {
   /* Sem lentidão: fator do overclock (0: o jogo não tem a opção) e o laço de
    * espera do NMI, que anda em tempo normal. */
   int overclock_factor;
+  uint32_t mode_addr; /* WRAM: modo principal, 0 ou $80 no título e nas demonstrações (sem overclock) */
   uint32_t idle_first, idle_last;
 
   /* Comparador por quadro (ver frame_compare.h). */

@@ -1,9 +1,10 @@
 /*
- * Salvamento automático do X1 e do X2 (os originais só têm senha).
+ * Salvamento automático do X1, do X2 e do X3 (os originais só têm senha).
  *
  * Grava o que a senha guarda: corações, sub-tanques, peças da armadura,
  * chefes vencidos (as armas), a fase de introdução concluída e, no X2, os
- * X-Hunters. Grava quando isso muda durante o jogo: ao pegar um item e ao
+ * X-Hunters; no X3, chips, Ride Armors, Bit, Byte e Vile, o Zero e a fase do
+ * laboratório do Doppler. Grava quando isso muda durante o jogo: ao pegar um item e ao
  * vencer um chefe (fim da fase). Carregar reinicia o console e, logo depois
  * de ligar o som, segue o caminho da senha aceita: desmonta o título e vai
  * para a seleção de fases com o progresso escrito como o decodificador da

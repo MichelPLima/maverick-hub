@@ -1,5 +1,5 @@
 /*
- * Níveis de dificuldade do X1 e do X2: multiplicam o dano que o X toma e o
+ * Níveis de dificuldade do X1, do X2 e do X3: multiplicam o dano que o X toma e o
  * que os inimigos tomam. Detalhes da ROM em docs/context/mmx1-dificuldade.md.
  *
  * Opção <id>.difficulty:

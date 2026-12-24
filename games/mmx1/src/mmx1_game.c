@@ -294,8 +294,6 @@ static const MenuItem k_menu[] = {
     {MENU_ITEM_CHOICE, "Itens da fase", "mmx1.widescreen.items", k_off_on, k_no_yes, 1, 0, NULL,
      "Com widescreen: na margem, o que falta pegar na fase."},
     {MENU_ITEM_CHOICE, "120 fps", "video.interpolation", k_off_on, k_no_yes, 0, 0, NULL},
-    {MENU_ITEM_CHOICE, "Sem lentidão", "mmx1.overclock", k_off_on, k_no_yes, 0, 0, NULL,
-     "CPU do console mais rápida: acaba a lentidão das cenas cheias."},
     {MENU_ITEM_CHOICE, "Sprites sem limite", "video.sprite_unlimited", k_off_on, k_no_yes, 0, 0, NULL,
      "Mostra todos os sprites de cada linha: nada some nas cenas cheias."},
     {MENU_ITEM_CHOICE, "Salvamento automático", "mmx1.autosave", k_off_on, k_no_yes, 0, 0, NULL,
@@ -330,7 +328,7 @@ static void set_hud(const Options *o) {
 static void init(const Options *o) {
   mmx1_wide_reset();
   mmx1_wide_init();
-  mmx1_items_init();
+  mmx_items_init(mmx1_items_missing);
   mmx_diff_init(&k_diff);
   mmx_glow_reset();
   mmx_glow_init(&g_mmx1_glow);
@@ -339,7 +337,7 @@ static void init(const Options *o) {
   mmx1_sprites_init();
   mmx_motion_init(mmx1_playing);
   mmx_margin_set_bars(options_get_bool(o, "mmx1.widescreen.bars", true));
-  mmx1_items_set_enabled(options_get_bool(o, "mmx1.widescreen.items", true));
+  mmx_items_set_enabled(options_get_bool(o, "mmx1.widescreen.items", true));
   set_hud(o);
 }
 
@@ -348,13 +346,13 @@ static void leave(void) {
   mmx_glow_off();
   mmx_motion_set(false);
   mmx1_wide_leave();
-  snes_frame_set_overlay(NULL, NULL);
+  mmx_items_leave();
 }
 
 static void apply_option(const Options *o, const char *key) {
   const char *k = key + 5; /* depois de "mmx1." */
   if (strcmp(k, "difficulty") == 0) mmx_diff_set(options_get(o, key, "normal"));
-  if (strcmp(k, "widescreen.items") == 0) mmx1_items_set_enabled(options_get_bool(o, key, true));
+  if (strcmp(k, "widescreen.items") == 0) mmx_items_set_enabled(options_get_bool(o, key, true));
   mmx_glow_apply_option(o, key);
 }
 
@@ -396,6 +394,7 @@ const SnesGame g_mmx1_game = {
     .save_summary = save_summary,
     /* Laço de espera do X1: $8080A1: LDA $0B9D; BEQ, até o NMI. */
     .overclock_factor = 3,
+    .mode_addr = 0x7E00D1,
     .idle_first = 0x8080A1,
     .idle_last = 0x8080A6,
     .logical_frame_addr = 0x7E0B9B, /* contador de quadros lógicos do escalonador */

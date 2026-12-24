@@ -16,7 +16,9 @@
  *     plano, com o espelho do cenário ao lado (sprites ficam onde estão).
  *   - com ppu_wide_set_map_edges, o que fica antes do começo (ou depois do
  *     fim) do mapa de um plano é desenhado com o espelho do lado de dentro.
- *   - com ppu_wide_set_margin_hide, os planos marcados não são desenhados.
+ *   - com ppu_wide_set_margin_hide, os planos marcados não são desenhados;
+ *   - com ppu_wide_set_window_lines, uma janela cortada pelo jogo em 0-255
+ *     segue até onde acabaria.
  * Com E = 0 (padrão), o comportamento é o do original.
  *
  * Segunda mudança (120 fps): com ppu_interp_set_enabled(true), os
@@ -87,8 +89,16 @@ static bool wideEdgeOn[4];
 static int wideEdgeCam[4];
 static int wideEdgeStart[4];
 static int wideEdgeEnd[4]; // < 0: sem fim
+static int wideEdgeSplitY[4] = {-1, -1, -1, -1}; // ppu_wide_set_map_edge_split
+static int wideEdgeSplitStart[4], wideEdgeSplitEnd[4];
+static int wideEdgeSplitLine[4]; // primeira linha da tela com as beiras de baixo (0: nenhuma)
 static int wideEdgeSkipLeft[4], wideEdgeSkipRight[4]; // ppu_wide_set_map_edge_skip
+static int wideEdgePeriod[4]; // ppu_wide_set_map_edge_period
 static uint8_t wideMarginHide = 0; // ppu_wide_set_margin_hide: bit por plano
+static int wideRangeFrom[4], wideRangeTo[4]; // ppu_wide_set_margin_range
+static const PpuWideWindow* wideWindowLines[2]; // ppu_wide_set_window_lines
+static int wideWindowCount[2];
+static const PpuWideWindow* wideWindowLine[2]; // as da linha em andamento (NULL: nenhuma)
 static uint8_t wideSparse = 0; // planos fora da margem nesta linha (ppu_wideFindSparse)
 static int wideFillLeftSkip[4], wideFillRightSkip[4]; // o salto do quadro (só nas beiras do mapa)
 // de onde ppu_getPixel tira os sprites: buffers do original ou os largos
@@ -146,14 +156,38 @@ void ppu_wide_set_map_edges(int layer, bool on, int cam, int start, int end) {
   wideEdgeEnd[layer] = end;
 }
 
+void ppu_wide_set_map_edge_split(int layer, int y, int start, int end) {
+  if(layer < 0 || layer >= 4) return;
+  wideEdgeSplitY[layer] = y;
+  wideEdgeSplitStart[layer] = start;
+  wideEdgeSplitEnd[layer] = end;
+}
+
 void ppu_wide_set_map_edge_skip(int layer, int left, int right) {
   if(layer < 0 || layer >= 4) return;
   wideEdgeSkipLeft[layer] = left < 0 ? 0 : left;
   wideEdgeSkipRight[layer] = right < 0 ? 0 : right;
 }
 
+void ppu_wide_set_map_edge_period(int layer, int px) {
+  if(layer < 0 || layer > 3) return;
+  wideEdgePeriod[layer] = px < 0 ? 0 : px;
+}
+
+void ppu_wide_set_window_lines(int window, const PpuWideWindow* lines, int count) {
+  if(window < 0 || window > 1) return;
+  wideWindowLines[window] = lines;
+  wideWindowCount[window] = lines ? count : 0;
+}
+
 void ppu_wide_set_margin_hide(uint8_t layers) {
   wideMarginHide = layers;
+}
+
+void ppu_wide_set_margin_range(int layer, int x0, int x1) {
+  if(layer < 0 || layer >= 4) return;
+  wideRangeFrom[layer] = x0;
+  wideRangeTo[layer] = x1;
 }
 
 void ppu_wide_fill_edges(int layer, int* left, int* right) {
@@ -574,8 +608,8 @@ static bool ppu_wideColumnVoid(Ppu* ppu, int layer, int x) {
 // No começo do quadro: onde começa o vazio de cada plano de fundo, de cada
 // lado da margem. Cada plano é espelhado por conta própria: numa sala de
 // chefe o mapa da frente acaba e o fundo pode continuar (fase do Launch
-// Octopus).
-static void ppu_wideFindFill(Ppu* ppu) {
+// Octopus). Repete na linha em que as beiras de um plano mudam.
+static void ppu_wideFindFill(Ppu* ppu, int line) {
   int e = wideLineExtra;
   for(int layer = 0; layer < 4; layer++) {
     wideFillLeft[layer] = -PPU_WIDE_MAX_EXTRA - 1;
@@ -599,8 +633,11 @@ static void ppu_wideFindFill(Ppu* ppu) {
     int cam = (hint & ~0x3ff) | hs;
     if(cam - hint > 512) cam -= 1024;
     else if(hint - cam > 512) cam += 1024;
-    int left = wideEdgeStart[layer] - cam;
-    int right = wideEdgeEnd[layer] < 0 ? 256 + PPU_WIDE_MAX_EXTRA : wideEdgeEnd[layer] - cam;
+    bool low = wideEdgeSplitLine[layer] > 0 && line >= wideEdgeSplitLine[layer];
+    int start = low ? wideEdgeSplitStart[layer] : wideEdgeStart[layer];
+    int end = low ? wideEdgeSplitEnd[layer] : wideEdgeEnd[layer];
+    int left = start - cam;
+    int right = end < 0 ? 256 + PPU_WIDE_MAX_EXTRA : end - cam;
     if(!haveFront) {
       haveFront = true;
       frontLeft = left;
@@ -613,12 +650,12 @@ static void ppu_wideFindFill(Ppu* ppu) {
     // continua em espelho (o 4:3 nunca muda).
     if(left > -e && left < WIDE_EDGE_SHAKE) {
       wideFillLeft[layer] = left;
-      wideFillLeftPeriod[layer] = WIDE_EDGE_PERIOD;
+      wideFillLeftPeriod[layer] = wideEdgePeriod[layer] ? wideEdgePeriod[layer] : WIDE_EDGE_PERIOD;
       wideFillLeftSkip[layer] = wideEdgeSkipLeft[layer];
     }
     if(right > 256 - WIDE_EDGE_SHAKE && right < 256 + e) {
       wideFillRight[layer] = right;
-      wideFillRightPeriod[layer] = WIDE_EDGE_PERIOD;
+      wideFillRightPeriod[layer] = wideEdgePeriod[layer] ? wideEdgePeriod[layer] : WIDE_EDGE_PERIOD;
       wideFillRightSkip[layer] = wideEdgeSkipRight[layer];
     }
   }
@@ -691,7 +728,21 @@ void ppu_runLine(Ppu* ppu, int line) {
 }
 
 static void ppu_renderLine(Ppu* ppu, int line) {
-  if(line == 1) ppu_wideFindFill(ppu);
+  bool edges = line == 1;
+  for(int i = 0; i < 4; i++) {
+    if(line == 1) {
+      int at = (wideEdgeSplitY[i] - ppu->bgLayer[i].vScroll) & 0x3ff;
+      wideEdgeSplitLine[i] = wideEdgeOn[i] && wideEdgeSplitY[i] >= 0 && at > 1 && at < 240 ? at : 0;
+    }
+    edges = edges || line == wideEdgeSplitLine[i];
+  }
+  // Tela ainda apagada nas primeiras linhas (o jogo passou do VBlank): as
+  // beiras são achadas na primeira linha acesa.
+  static bool fillPending = false;
+  if(edges || (fillPending && !ppu->forcedBlank)) {
+    ppu_wideFindFill(ppu, line);
+    fillPending = ppu->forcedBlank;
+  }
   // evaluate sprites
   memset(ppu->objPixelBuffer, 0, sizeof(ppu->objPixelBuffer));
   if(glowOn) memset(glowObjLine, 0, sizeof(glowObjLine));
@@ -709,6 +760,7 @@ static void ppu_renderLine(Ppu* ppu, int line) {
   if(wideLineExtra > 0) {
     // bordas do widescreen: sprites sem limite nas bordas, os do original no centro
     int e = wideLineExtra;
+    for(int w = 0; w < 2; w++) wideWindowLine[w] = line - 1 < wideWindowCount[w] ? &wideWindowLines[w][line - 1] : NULL;
     ppu_wideFindSparse(ppu, line);
     memset(wideObjPixel, 0, sizeof(wideObjPixel));
     memset(wideObjPriority, 0, sizeof(wideObjPriority));
@@ -751,11 +803,10 @@ static void ppu_handlePixel(Ppu* ppu, int x, int y) {
     int mainIndex = mainCgram;
     int mainPriority = mainPrio;
     bool colorWindowState = ppu_getWindowState(ppu, 5, x);
-    if(
-      ppu->clipMode == 3 ||
+    bool clipped = ppu->clipMode == 3 ||
       (ppu->clipMode == 2 && colorWindowState) ||
-      (ppu->clipMode == 1 && !colorWindowState)
-    ) {
+      (ppu->clipMode == 1 && !colorWindowState);
+    if(clipped) {
       r = 0;
       g = 0;
       b = 0;
@@ -783,7 +834,9 @@ static void ppu_handlePixel(Ppu* ppu, int x, int y) {
         g += (ppu->addSubscreen && secondLayer != 5) ? g2 : ppu->fixedColorG;
         b += (ppu->addSubscreen && secondLayer != 5) ? b2 : ppu->fixedColorB;
       }
-      if(ppu->halfColor && (secondLayer != 5 || !ppu->addSubscreen)) {
+      // No console, o pixel que a janela forçou a preto não é dividido por dois
+      // (o feixe da Ride Armor do X3 saía com metade da luz).
+      if(ppu->halfColor && !clipped && (secondLayer != 5 || !ppu->addSubscreen)) {
         r >>= 1;
         g >>= 1;
         b >>= 1;
@@ -854,10 +907,15 @@ static int ppu_getPixel(Ppu* ppu, int x, int y, bool sub, int* r, int* g, int* b
       );
     }
     if((x < 0 || x >= 256) && curLayer < 4 && (((wideMarginHide | wideSparse) >> curLayer) & 1)) layerActive = false;
+    if((x < 0 || x >= 256) && curLayer < 4 && wideRangeTo[curLayer] > wideRangeFrom[curLayer]) {
+      int mx = (x + ppu->bgLayer[curLayer].hScroll) & 0x1ff;
+      if(mx < wideRangeFrom[curLayer] || mx >= wideRangeTo[curLayer]) layerActive = false;
+    }
     if(layerActive) {
       if(curLayer < 4) {
         // bg layer
-        int lx = (x < 0 || x >= 256) ? ppu_wideFillX(curLayer, x) : x;
+        bool figure = wideRangeTo[curLayer] > wideRangeFrom[curLayer];
+        int lx = (x < 0 || x >= 256) && !figure ? ppu_wideFillX(curLayer, x) : x;
         int ly = y;
         if(ppu->bgLayer[curLayer].mosaicEnabled && ppu->mosaicSize > 1) {
           lx -= ((lx % ppu->mosaicSize) + ppu->mosaicSize) % ppu->mosaicSize;
@@ -1061,7 +1119,12 @@ static int ppu_getPixelForMode7(Ppu* ppu, int x, int layer, bool priority) {
 // beira (0-0, 255-255) é o jeito de os jogos a deixarem fechada (o pixel some
 // na borda da TV): com a tela larga ela não apaga nada (a última luta do X2
 // perdia a margem esquerda inteira, e o pixel virava um risco no meio).
-static bool ppu_inWindow(int x, int left, int right) {
+// Uma janela que o jogo cortou em 0-255 segue os valores sem corte
+// (ppu_wide_set_window_lines).
+static bool ppu_inWindow(int window, int x, int left, int right) {
+  const PpuWideWindow* wide = wideWindowLine[window];
+  if((x < 0 || x > 255) && wide && wide->reg_left == left && wide->reg_right == right)
+    return x >= wide->left && x <= wide->right;
   if(wideLineExtra > 0 && left == right && (left == 0 || left == 255)) return false;
   if(x < 0) return left == 0 && left <= right;
   if(x > 255) return right == 255 && left <= right;
@@ -1073,15 +1136,15 @@ static bool ppu_getWindowState(Ppu* ppu, int layer, int x) {
     return false;
   }
   if(ppu->windowLayer[layer].window1enabled && !ppu->windowLayer[layer].window2enabled) {
-    bool test = ppu_inWindow(x, ppu->window1left, ppu->window1right);
+    bool test = ppu_inWindow(0, x, ppu->window1left, ppu->window1right);
     return ppu->windowLayer[layer].window1inversed ? !test : test;
   }
   if(!ppu->windowLayer[layer].window1enabled && ppu->windowLayer[layer].window2enabled) {
-    bool test = ppu_inWindow(x, ppu->window2left, ppu->window2right);
+    bool test = ppu_inWindow(1, x, ppu->window2left, ppu->window2right);
     return ppu->windowLayer[layer].window2inversed ? !test : test;
   }
-  bool test1 = ppu_inWindow(x, ppu->window1left, ppu->window1right);
-  bool test2 = ppu_inWindow(x, ppu->window2left, ppu->window2right);
+  bool test1 = ppu_inWindow(0, x, ppu->window1left, ppu->window1right);
+  bool test2 = ppu_inWindow(1, x, ppu->window2left, ppu->window2right);
   if(ppu->windowLayer[layer].window1inversed) test1 = !test1;
   if(ppu->windowLayer[layer].window2inversed) test2 = !test2;
   switch(ppu->windowLayer[layer].maskLogic) {

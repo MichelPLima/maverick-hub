@@ -3,7 +3,8 @@
 
 #include <stdlib.h>
 
-#include "mmx2_sprites.h"
+#include "mmx2_scenery.h"
+#include "mmx_cx4_sprites.h"
 #include "mmx_sprites.h"
 
 #define PLAYER_OBJ 0x09D8   /* o X */
@@ -68,9 +69,10 @@ static bool dashing(const uint8_t *ram) {
 }
 
 const MmxGlowGame g_mmx2_glow = {
-    .playing = mmx2_playing,
+    .playing = mmx_cx4_playing,
     .category = category,
     .dashing = dashing,
+    .scenery = mmx2_scenery_tables,
     .player = PLAYER_OBJ,
     .charge = CHARGE_OBJ,
     .shot_first = SHOT_FIRST,

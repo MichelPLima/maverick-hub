@@ -1,7 +1,7 @@
 /*
  * Widescreen do X2: os endereços e as listas da ROM para games/common
  * (mmx_wide, a parte mecânica; mmx_margin, o que as margens mostram) e o
- * recorte dos sprites, que no X2 fica dentro do programa do Cx4. Detalhes em
+ * recorte dos sprites no programa do Cx4 (mmx_cx4_sprites). Detalhes em
  * docs/context/mmx2-motor.md, "Widescreen".
  *
  * Opções:
@@ -15,6 +15,9 @@
  */
 #ifndef MMX2_WIDE_H
 #define MMX2_WIDE_H
+
+/* Rotina que põe o objeto X na lista do Cx4 (games/common/mmx_cx4_sprites). */
+#define MMX2_LIST_OBJECT 0x00D42A
 
 /* Registra os ganchos (antes de snes_hooks_install, depois de
  * cx4_hooks_clear). */

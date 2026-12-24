@@ -9,10 +9,11 @@
 #include <string.h>
 
 #include "cx4/cx4.h"
-#include "frame_compare.h"
 #include "mmx2_glow.h"
-#include "mmx2_sprites.h"
+#include "mmx2_items.h"
 #include "mmx2_wide.h"
+#include "mmx_cx4_compare.h"
+#include "mmx_cx4_sprites.h"
 #include "mmx_diff.h"
 #include "mmx_margin.h"
 #include "mmx_motion.h"
@@ -27,107 +28,6 @@
 #ifdef MMX2_HAS_GEN
 SNES_GEN_DECLARE(mmx2, k_gen);
 #endif
-
-/* --- comparador por quadro ------------------------------------------------- */
-
-static unsigned long g_irq_timing_frames, g_slot6_timing_frames, g_nmi_flag_frames, g_nmi_count_frames;
-
-static void compare_report(void) {
-  fprintf(stderr, "mmx2: ignorados por temporização: $09D0 (cadeia de IRQ) em %lu quadros, "
-          "slot 6 em %lu quadros, $09CE/$A0 (fim do laço do escalonador) em %lu quadros, "
-          "$09CF (NMI na virada do quadro) em %lu quadros\n",
-          g_irq_timing_frames, g_slot6_timing_frames, g_nmi_flag_frames, g_nmi_count_frames);
-}
-
-/* Comparador por quadro: o que não importa no fim de um quadro do X2
- * (ver docs/context/mmx2-motor.md). */
-static void mark_dead_stacks(const uint8_t *wram, uint8_t *ignore) {
-  /* Pilha do escalonador e das tarefas: o que fica abaixo do S é lixo de
-   * interrupções e chamadas antigas, e depende de quando o NMI caiu. */
-  for (int slot = 0; slot < 7; slot++) {
-    const uint8_t *t = wram + 0x30 + slot * 0x10;
-    uint16_t top = (uint16_t)(t[6] | (t[7] << 8)); /* $36,x: topo */
-    uint16_t base = (uint16_t)(top - 0x3F);
-    uint16_t live = (uint16_t)(t[4] | (t[5] << 8)); /* $34,x: S salvo */
-    uint16_t last_dead = t[0] == 2 && live >= base && live <= top ? live : top;
-    if (top >= 0x013F && top <= 0x02BF) snes_compare_mark(ignore, 0x7E0000u + base, 0x7E0000u + last_dead);
-  }
-  snes_compare_mark(ignore, 0x7E02C0, 0x7E02FF); /* pilha do escalonador */
-}
-
-static void compare_mask(const uint8_t *rom, const uint8_t *rec, const uint8_t *before,
-                              uint8_t *ignore) {
-  mark_dead_stacks(rom, ignore);
-  mark_dead_stacks(rec, ignore);
-  /* $09D0: a cadeia de IRQ da tela terminou. Uma rotina nativa roda de uma
-   * vez e a IRQ só é atendida quando ela volta; se demorar mais que o
-   * intervalo entre duas IRQs, uma se perde e o NMI pula os uploads daquele
-   * quadro (como um lag). É temporização, não lógica: conta à parte. */
-  if (rom[0x09D0] != rec[0x09D0]) {
-    g_irq_timing_frames++;
-    snes_compare_mark(ignore, 0x7E09D0, 0x7E09D0);
-  }
-  /* Fim do laço do escalonador. $09CE: o NMI grava $FF e o laço zera em
-   * $00:8125, depois de passar por todos os slots. $A0: o slot em que o laço
-   * está ($60 = slot 6, o descompressor, que fica com a CPU até o NMI). No
-   * mesmo quadro lógico e sem tarefa dos slots 0 a 5 rodando, um lado ainda
-   * percorrendo os slots e o outro já no fim (ou no slot 6) é temporização:
-   * o código nativo chega lá antes. */
-  bool loop_flag = rom[0x09CE] != rec[0x09CE] && (rom[0x09CE] | rec[0x09CE]) == 0xFF &&
-                   (rom[0x09CE] == 0 || rec[0x09CE] == 0);
-  bool loop_slot = rom[0xA0] != rec[0xA0] && (rom[0xA0] == 0x60 || rec[0xA0] == 0x60);
-  if (loop_flag || loop_slot) {
-    g_nmi_flag_frames++;
-    snes_compare_mark(ignore, 0x7E09CE, 0x7E09CE);
-    snes_compare_mark(ignore, 0x7E00A0, 0x7E00A0);
-    /* $31,x: quadros que a tarefa ainda dorme. O laço desconta um quando
-     * passa pelo slot; o lado que ainda não chegou nele está um atrás. */
-    for (int t = 0x30; t < 0x90; t += 0x10)
-      if (rom[t] == 2 && rec[t] == 2 && (uint8_t)(rom[t + 1] - rec[t + 1] + 1) <= 2)
-        snes_compare_mark(ignore, 0x7E0001u + (uint32_t)t, 0x7E0001u + (uint32_t)t);
-  }
-  /* $09CF conta NMIs. Cada quadro é comparado a partir do mesmo estado, então
-   * uma diferença de 1 quer dizer que o NMI caiu antes da virada do quadro de
-   * um lado e depois do outro (o código nativo chega antes a uma escrita em
-   * $4200 que dispara o NMI). Se o handler fez algo diferente, aparece nos
-   * outros bytes. */
-  if ((uint8_t)(rom[0x09CF] - rec[0x09CF] + 1) <= 2 && rom[0x09CF] != rec[0x09CF]) {
-    g_nmi_count_frames++;
-    snes_compare_mark(ignore, 0x7E09CF, 0x7E09CF);
-  }
-  /* Estado do slot 6 (descompressor): rodando ou já terminado depende de
-   * quanto ele andou até o NMI. */
-  if ((rom[0x90] != rec[0x90] && (rom[0x90] == 3 || rec[0x90] == 3)) || rom[0xF5] != rec[0xF5]) {
-    g_slot6_timing_frames++;
-    snes_compare_mark(ignore, 0x7E0090, 0x7E009F);
-    snes_compare_mark(ignore, 0x7E00F5, 0x7E00F5);
-  }
-  /* Descompressor do slot 6 ($F5 ligado): ele cede a vez conforme o momento
-   * do NMI, então o quanto andou por quadro depende da temporização. A saída
-   * vai para o banco $7F a partir de $7F0000 e pode passar de $7F8000; o
-   * ponteiro de escrita fica em registrador. No banco $7F, um byte só é
-   * ignorado se um dos lados ainda não o escreveu neste quadro (igual ao
-   * início do quadro): a frente de escrita. Se os dois escreveram valores
-   * diferentes, é divergência. */
-  if (rom[0xF5] || rec[0xF5] || before[0xF5]) {
-    snes_compare_mark(ignore, 0x7E0000, 0x7E0009); /* contadores do laço dele e da carga de gráficos */
-    snes_compare_mark(ignore, 0x7E00F6, 0x7E00FE);
-    for (uint32_t i = 0x10000; i < 0x20000; i++)
-      if (rom[i] != rec[i] && (rom[i] == before[i] || rec[i] == before[i]))
-        snes_compare_mark(ignore, 0x7E0000 + i, 0x7E0000 + i);
-  }
-}
-
-/* A lógica do quadro terminou se nenhuma tarefa dos slots 0 a 5 está rodando
- * (estado 3). O slot 6 é o descompressor, que roda até o NMI. */
-static bool frame_done(const uint8_t *wram) {
-  /* No boot, antes das pilhas das tarefas ($36: $013F no slot 0), o quadro
-   * vira com a RAM no meio da limpeza. */
-  if (wram[0x36] != 0x3F || wram[0x37] != 0x01) return false;
-  for (int slot = 0; slot < 6; slot++)
-    if (wram[0x30 + slot * 0x10] == 3) return false;
-  return true;
-}
 
 /* --- MSU-1 ------------------------------------------------------------------ */
 
@@ -249,9 +149,9 @@ static const MenuItem k_menu[] = {
     {MENU_ITEM_CHOICE, "Dificuldade", "mmx2.difficulty", mmx_diff_values, mmx_diff_labels, MMX_DIFF_DEFAULT, 0, NULL},
     {MENU_ITEM_HEADER, "Melhorias", NULL, NULL, NULL, 0, 0, NULL},
     {MENU_ITEM_CHOICE, "Widescreen", "mmx2.widescreen", k_off_on, k_no_yes, 0, 0, NULL},
+    {MENU_ITEM_CHOICE, "Itens da fase", "mmx2.widescreen.items", k_off_on, k_no_yes, 1, 0, NULL,
+     "Com widescreen: na margem, o que falta pegar na fase."},
     {MENU_ITEM_CHOICE, "120 fps", "video.interpolation", k_off_on, k_no_yes, 0, 0, NULL},
-    {MENU_ITEM_CHOICE, "Sem lentidão", "mmx2.overclock", k_off_on, k_no_yes, 0, 0, NULL,
-     "CPU do console mais rápida: acaba a lentidão das cenas cheias."},
     {MENU_ITEM_CHOICE, "Sprites sem limite", "video.sprite_unlimited", k_off_on, k_no_yes, 0, 0, NULL,
      "Mostra todos os sprites de cada linha: nada some nas cenas cheias."},
     {MENU_ITEM_CHOICE, "Salvamento automático", "mmx2.autosave", k_off_on, k_no_yes, 0, 0, NULL,
@@ -267,6 +167,8 @@ static const MenuItem k_menu[] = {
      "No dash, imagens do X ficam para trás."},
     {MENU_ITEM_CHOICE, "Luz no cenário", "mmx2.visual.scene_light", k_off_on, k_no_yes, 0, 0, NULL,
      "Tiros, carga e explosões iluminam o cenário em volta."},
+    {MENU_ITEM_CHOICE, "Cenário que brilha", "mmx2.visual.glow_scenery", k_off_on, k_no_yes, 0, 0, NULL,
+     "Lava, fios e luzes do cenário brilham em algumas fases."},
     {MENU_ITEM_CHOICE, "Profundidade", "mmx2.visual.depth", k_off_on, k_no_yes, 0, 0, NULL,
      "O fundo distante fica suave e enevoado, como se estivesse longe."},
     {MENU_ITEM_CHOICE, "Sombra do X", "mmx2.visual.x_shadow", k_off_on, k_no_yes, 0, 0, NULL,
@@ -284,14 +186,17 @@ static void init(const Options *o) {
   mmx_glow_reset();
   mmx_glow_init(&g_mmx2_glow);
   mmx_glow_load_options(o, "mmx2");
-  mmx2_sprites_init();
-  mmx_motion_init(mmx2_playing);
+  mmx_cx4_sprites_init(MMX2_LIST_OBJECT);
+  mmx_motion_init(mmx_cx4_playing);
+  mmx_items_init(mmx2_items_missing);
+  mmx_items_set_enabled(options_get_bool(o, "mmx2.widescreen.items", true));
   mmx_margin_set_bars(options_get_bool(o, "mmx2.widescreen.bars", true));
   mmx_margin_set_hud_edge(strcmp(options_get(o, "mmx2.widescreen.hud", "edge"), "center") != 0);
 }
 
 static void leave(void) {
   mmx_glow_off();
+  mmx_items_leave();
   mmx_motion_set(false);
   mmx2_wide_leave();
   cx4_hooks_clear();
@@ -299,11 +204,12 @@ static void leave(void) {
 
 static void apply_option(const Options *o, const char *key) {
   if (strcmp(key, "mmx2.difficulty") == 0) mmx_diff_set(options_get(o, key, "normal"));
+  if (strcmp(key, "mmx2.widescreen.items") == 0) mmx_items_set_enabled(options_get_bool(o, key, true));
   mmx_glow_apply_option(o, key);
 }
 
 static void after_load(void) {
-  mmx2_sprites_reset();
+  mmx_cx4_sprites_reset();
   mmx_motion_reset();
   mmx2_wide_after_load();
 }
@@ -341,10 +247,11 @@ const SnesGame g_mmx2_game = {
     .save_summary = save_summary,
     /* Laço de espera do X2: $00:8100: LDA $09CE; BEQ, até o NMI. */
     .overclock_factor = 3,
+    .mode_addr = 0x7E00D0,
     .idle_first = 0x008100,
     .idle_last = 0x008105,
     .logical_frame_addr = 0x7E09CB, /* contador de quadros lógicos do escalonador */
-    .compare_mask = compare_mask,
-    .frame_done = frame_done,
-    .compare_report = compare_report,
+    .compare_mask = mmx_cx4_compare_mask,
+    .frame_done = mmx_cx4_frame_done,
+    .compare_report = mmx_cx4_compare_report,
 };
