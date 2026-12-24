@@ -3,6 +3,7 @@ package org.maverickhub.app;
 import android.content.Intent;
 import android.database.Cursor;
 import android.net.Uri;
+import android.os.Process;
 import android.provider.DocumentsContract;
 import android.provider.OpenableColumns;
 import android.util.Log;
@@ -60,6 +61,19 @@ public class HubActivity extends SDLActivity {
         String args = intent != null ? intent.getStringExtra("args") : null;
         if (args == null || args.trim().isEmpty()) return new String[0];
         return args.trim().split("\\s+");
+    }
+
+    /**
+     * O Android guarda o processo depois que a atividade fecha, e a abertura
+     * seguinte rodaria o main nativo de novo com as variáveis da vez anterior:
+     * o app fechava na hora. Ao fechar de verdade, o processo acaba junto (o
+     * super espera o main terminar, com tudo já gravado).
+     */
+    @Override
+    protected void onDestroy() {
+        boolean closing = isFinishing();
+        super.onDestroy();
+        if (closing) Process.killProcess(Process.myPid());
     }
 
     /**
