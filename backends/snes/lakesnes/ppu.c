@@ -806,8 +806,10 @@ static void ppu_handlePixel(Ppu* ppu, int x, int y) {
     int wb = ((b << 3) | (b >> 2)) * ppu->brightness / 15;
     wideImage[(y - 1) * PPU_WIDE_MAX_WIDTH + x + wideLineExtra] =
       (uint32_t) wr | ((uint32_t) wg << 8) | ((uint32_t) wb << 16) | 0xff000000u;
+    // O BG3 na frente do sprite (a água da fase do Bubble Crab, transparente)
+    // conta: a barra de vida aparece tingida, como no 4:3.
     wideKeep[(y - 1) * PPU_WIDE_MAX_WIDTH + x + wideLineExtra] =
-      (x < 0 || x >= 256) && (mainLayer == 4 || mainLayer == 6) && wideObjKeep[x + wideLineExtra];
+      (x < 0 || x >= 256) && (mainLayer == 4 || mainLayer == 6 || mainLayer == 2) && wideObjKeep[x + wideLineExtra];
   }
   if(glowOn && y >= 1 && y <= 239) {
     // brilho: o pixel da tela principal é de um sprite marcado
