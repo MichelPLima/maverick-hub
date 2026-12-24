@@ -63,6 +63,11 @@ typedef struct MmxMarginGame {
   const uint16_t *boss_room_x;
   const int16_t *map_end_x;
   int stage_count;
+  /* Salas de uma tela com chefe que não são a do chefe da fase: espelho dos dois
+   * lados. door_room_x (por fase, 0xFFFF = nenhuma; pode ser NULL) são as que
+   * têm porta, e o espelho pula a folha dela. */
+  bool mirror_boss_rooms;
+  const uint16_t *door_room_x;
 
   bool (*playing)(const uint8_t *ram); /* na fase, com a imagem da fase na tela */
   /* O BG2 guarda fora do 4:3 algo que não pode aparecer. Pode ser NULL. */

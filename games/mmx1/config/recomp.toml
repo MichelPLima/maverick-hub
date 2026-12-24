@@ -54,6 +54,7 @@ exit = ["8080F8"]
 "83FDD3" = "widescreen: disparo dos eventos de carga de gráficos, gancho em $83FDE1 (mmx1_wide.c)"
 "838948" = "widescreen: objeto na tela? (folga 128), gancho em $838954 (mmx1_wide.c)"
 "83963A" = "widescreen: objeto na tela? (folga 32), gancho em $839646 (mmx1_wide.c)"
+"848107" = "widescreen: bloco do mapa perto da tela?, gancho em $848137 (mmx1_wide.c)"
 "849E15" = "dificuldade: dano nos inimigos, gancho em $849E73 (mmx_diff.c)"
 "849F2F" = "dificuldade: dano no X, gancho em $849F59 (mmx_diff.c); o outro, $849D50, fica num trecho que não é entrada de rotina"
 "80D6A7" = "120 fps e brilho: desenho dos sprites de um objeto, ganchos em $80D6A7, $80D764 e $80D765 (games/mmx1/src/mmx1_sprites.c)"

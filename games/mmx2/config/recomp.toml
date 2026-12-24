@@ -52,6 +52,7 @@ exit = ["008157"]
 "07D695" = "widescreen: objeto na tela?, gancho em $07D6A1 (mmx_wide.c)"
 "07DEA0" = "widescreen: objeto na tela?, gancho em $07DEAC (mmx_wide.c)"
 "299ABA" = "widescreen: objeto na tela?, gancho em $299AC6 (mmx_wide.c)"
+"2AA909" = "widescreen: bloco do mapa perto da tela?, gancho em $2AA939 (mmx_wide.c)"
 "00D211" = "widescreen: inimigos que mexem no mapa esperam a faixa do 4:3, gancho em $00D225 (mmx_margin.c)"
 "00D05E" = "widescreen: eventos que se apagam pela posição do X esperam a faixa do 4:3, gancho em $00D06E (mmx_margin.c)"
 "00D07F" = "widescreen: o mesmo, no outro laço, gancho em $00D08F (mmx_margin.c)"

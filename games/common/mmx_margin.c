@@ -371,6 +371,18 @@ static bool locked_room(const uint8_t *ram) {
          ram[s_g->ram_boss_bar] || ram[s_g->ram_boss_bar + 1];
 }
 
+/* Sala de uma tela com chefe que não é a do chefe da fase (mirror_boss_rooms, no
+ * X2: X-Hunters, revanche, Zero e Sigma). Vale como sala estreita, com o
+ * espelho dos dois lados, e não muda quando a barra do chefe aparece: à direita
+ * ficam a sala do chefe vizinho ou meia porta. */
+static bool side_boss_room(const uint8_t *ram) {
+  if (!s_g->mirror_boss_rooms) return false;
+  int min = ram16(s_g->ram_cam_min_x);
+  uint8_t stage = ram[s_g->ram_stage];
+  if ((min & 0xFF) || min != ram16(s_g->ram_cam_max_x)) return false;
+  return stage >= s_g->stage_count || min != s_g->boss_room_x[stage];
+}
+
 /* Sala do chefe: barra de vida do chefe na tela, ou câmera travada no ponto
  * da sala do chefe da fase (antes da barra aparecer). Outras salas travadas
  * não contam: na queda para a seção de baixo da fase do Armored Armadillo
@@ -378,6 +390,7 @@ static bool locked_room(const uint8_t *ram) {
  * que no 4:3 fica escondida atrás do BG1 (água azul na margem esquerda,
  * relato do Odin de 16/12/2026). Ali a margem mostra o mapa como é. */
 static bool boss_room(const uint8_t *ram) {
+  if (side_boss_room(ram)) return false;
   if (ram[s_g->ram_boss_bar] || ram[s_g->ram_boss_bar + 1]) return true;
   if (!locked_room(ram)) return false;
   uint8_t stage = ram[s_g->ram_stage];
@@ -493,7 +506,10 @@ static void margin_before_render(void *user) {
   ppu_wide_set_map_edges(0, edges, ram16(s_g->ram_cam_drawn), left_x, end);
   /* Na sala do chefe o reflexo pula a folha de dentro da porta (16 px), que
    * refletida virava uma segunda folha: a margem mostra a parede da sala. */
-  ppu_wide_set_map_edge_skip(0, boss && !start ? DOOR_LEAF : 0, 0);
+  int leaf = boss && !start ? DOOR_LEAF : 0;
+  uint8_t stage = ram[s_g->ram_stage];
+  bool doors = narrow && s_g->door_room_x && stage < s_g->stage_count && left_x == s_g->door_room_x[stage];
+  ppu_wide_set_map_edge_skip(0, doors ? DOOR_LEAF : leaf, doors ? DOOR_LEAF : 0);
   ppu_wide_set_map_edges(1, edges && ram[s_g->ram_bg2_mode] != BG2_MODE_STAGE, ram16(s_g->ram_bg2_cam_x), start ? 0 : far, -1);
   int e = ppu_wide_get_extra();
   mmx_wide_hud_begin();

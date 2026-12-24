@@ -118,6 +118,10 @@ static const uint32_t k_onscreen[] = {
     0x8280C0, /* $8280B4, K = 32 */
     0x838954, /* $838948, K = 128 */
     0x839646, /* $83963A, K = 32 */
+    /* Troca de blocos do mapa ($84:8000): só vai para a tela o bloco perto dela
+     * (beira de 280 px); mais longe ele fica só no mapa, para a coluna nova. Na
+     * margem a coluna já entrou: o bloco precisa ir para a tela. */
+    0x848137,
     0,
 };
 

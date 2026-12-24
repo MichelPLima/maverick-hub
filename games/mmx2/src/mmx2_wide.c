@@ -90,13 +90,18 @@ static const uint32_t k_onscreen[] = {
     0x07D6A1, /* $07D695 */
     0x07DEAC, /* $07DEA0 */
     0x299AC6,
+    0x2AA939, /* troca de blocos do mapa ($2A:A800): o bloco vai para a tela também
+               * na margem (portão da direita da sala do Sigma) */
     0,
 };
 
 /* Os que travam a câmera ao nascer sem olhar onde o X está: o subchefe da
  * Magna Centipede ($03:9E84) e o da Crystal Snail ($2A:CD84). Os outros que
- * mexem nela ($01:C31A, $07:E0A1, $01:CA9A, $29:8000...) esperam o X. */
-static const uint8_t k_held_enemy_ids[] = {51, 83, 0};
+ * mexem nela ($01:C31A, $07:E0A1, $01:CA9A, $29:8000...) esperam o X. Os outros
+ * da lista são os chefes das oito fases: na revanche (fase 12) as salas são
+ * coladas, e o chefe da sala vizinha nascia junto e carregava os gráficos dele
+ * por cima dos do chefe da vez. */
+static const uint8_t k_held_enemy_ids[] = {51, 83, 29, 30, 35, 52, 53, 56, 59, 60, 69, 0};
 
 /* Eventos que se apagam ao nascer se o X ainda não passou de um x (o 12, na
  * fase da Wire Sponge, em x 1920, pede o X em 1728) e os dois irmãos dele,
@@ -109,7 +114,12 @@ static const uint8_t k_gated_event_ids[] = {12, 14, 15, 0};
  * segunda porta (item 7 na lista da fase). */
 #define STAGES 14
 static const uint16_t k_boss_room_x[STAGES] = {
-    0xFFFF, 5120, 6144, 3840, 3328, 7424, 5376, 7424, 3840, 2560, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF,
+    0xFFFF, 5120, 6144, 3840, 3328, 7424, 5376, 7424, 3840, 2560, 2560, 3072, 0xFFFF, 0xFFFF,
+};
+/* Salas em que os X-Hunters esperam (portas id 17: a porta fica 8 px antes). A
+ * fase do Bubble Crab não tem porta dessas. */
+static const uint16_t k_hunter_room_x[STAGES] = {
+    0xFFFF, 3840, 2816, 0xFFFF, 2048, 5632, 1792, 1280, 2816, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF,
 };
 static const int16_t k_map_end_x[STAGES] = {-1, -1, -1, -1, -1, -1, -1, -1, -1, 2816, -1, -1, -1, -1};
 
@@ -170,6 +180,8 @@ static const MmxMarginGame k_margin = {
     .boss_room_x = k_boss_room_x,
     .map_end_x = k_map_end_x,
     .stage_count = STAGES,
+    .mirror_boss_rooms = true,
+    .door_room_x = k_hunter_room_x,
     .playing = playing,
 };
 

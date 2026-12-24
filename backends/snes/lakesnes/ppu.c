@@ -89,6 +89,7 @@ static int wideEdgeStart[4];
 static int wideEdgeEnd[4]; // < 0: sem fim
 static int wideEdgeSkipLeft[4], wideEdgeSkipRight[4]; // ppu_wide_set_map_edge_skip
 static uint8_t wideMarginHide = 0; // ppu_wide_set_margin_hide: bit por plano
+static uint8_t wideSparse = 0; // planos fora da margem nesta linha (ppu_wideFindSparse)
 static int wideFillLeftSkip[4], wideFillRightSkip[4]; // o salto do quadro (só nas beiras do mapa)
 // de onde ppu_getPixel tira os sprites: buffers do original ou os largos
 static const uint8_t* curObjPixel;
@@ -539,6 +540,25 @@ static uint16_t ppu_wideTileAt(Ppu* ppu, int layer, int x, int y) {
   return ppu->vram[adr & 0x7fff];
 }
 
+// Planos cujo mapa tem uma tela de largura (o BG3 dos dois Mega Man) dão a volta
+// dentro da margem. Água e céu enchem a linha do mapa e devem continuar; texto
+// e objetos desenhados nele (a seta das falas, a espada em linhas do X2)
+// deixam tiles vazios na linha, e a cópia deles não pode aparecer.
+static void ppu_wideFindSparse(Ppu* ppu, int line) {
+  wideSparse = 0;
+  if(ppu->mode == 7) return;
+  for(int layer = 0; layer < 4; layer++) {
+    if(ppu->bgLayer[layer].tilemapWider || ppu->bgLayer[layer].bigTiles) continue;
+    int y = (line + ppu->bgLayer[layer].vScroll) & 0x3ff;
+    for(int x = 0; x < 256; x += 8) {
+      if(ppu_wideTileAt(ppu, layer, x, y) == 0) {
+        wideSparse |= (uint8_t) (1 << layer);
+        break;
+      }
+    }
+  }
+}
+
 // A coluna x da tela está vazia nesse plano de fundo (tile 0 em todas as
 // linhas visíveis)?
 static bool ppu_wideColumnVoid(Ppu* ppu, int layer, int x) {
@@ -689,6 +709,7 @@ static void ppu_renderLine(Ppu* ppu, int line) {
   if(wideLineExtra > 0) {
     // bordas do widescreen: sprites sem limite nas bordas, os do original no centro
     int e = wideLineExtra;
+    ppu_wideFindSparse(ppu, line);
     memset(wideObjPixel, 0, sizeof(wideObjPixel));
     memset(wideObjPriority, 0, sizeof(wideObjPriority));
     memset(wideObjKeep, 0, sizeof(wideObjKeep));
@@ -830,7 +851,7 @@ static int ppu_getPixel(Ppu* ppu, int x, int y, bool sub, int* r, int* g, int* b
         !ppu->layer[curLayer].subScreenWindowed || !ppu_getWindowState(ppu, curLayer, x)
       );
     }
-    if((x < 0 || x >= 256) && curLayer < 4 && ((wideMarginHide >> curLayer) & 1)) layerActive = false;
+    if((x < 0 || x >= 256) && curLayer < 4 && (((wideMarginHide | wideSparse) >> curLayer) & 1)) layerActive = false;
     if(layerActive) {
       if(curLayer < 4) {
         // bg layer
