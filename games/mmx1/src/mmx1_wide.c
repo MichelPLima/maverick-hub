@@ -403,11 +403,29 @@ static const OnscreenCheck k_onscreen[] = {
     {0x839646, 0x0140, 0x83964B, 0x839658}, /* $83963A, K = 32 */
 };
 
+/* Zero nas cenas de conversa (id 51, $88:A382): no fim ele sai correndo pela
+ * direita e a cena só devolve o controle ao X quando a checagem o dá como fora
+ * da tela. Na primeira fase do Sigma há um degrau em x ~400: no 4:3 ele some
+ * antes (x 288), mas com S = 96 o limite vai para 384, ele bate no degrau em
+ * x 379 e o X ficava paralisado para sempre (relato do Odin de 24/12/2026).
+ * Com a parede na frente, além da borda do 4:3, ele conta como fora da tela.
+ * A marca é a da colisão do quadro anterior: o jogo anda, checa e só depois
+ * colide ($8491BE), então na checagem o x ainda está dentro da parede. */
+#define ID_ZERO_SCENE 51
+#define OBJ_COLLISION 0x2B /* bits 0 e 1: parede dos lados; bit 2: chão */
+
+static bool zero_blocked_offscreen(unsigned obj, unsigned a, unsigned width) {
+  if (obj < ENEMY_FIRST || obj >= ENEMY_END) return false;
+  const uint8_t *o = snes_frame_wram() + obj;
+  return o[OBJ_ID] == ID_ZERO_SCENE && a >= width && (o[OBJ_COLLISION] & 3) != 0;
+}
+
 static bool on_onscreen(SnesHookCpu *c, void *u) {
   const OnscreenCheck *k = (const OnscreenCheck *)u;
   if (s_extra <= 0) return false;
   unsigned v = (unsigned)(snes_hook_a(c) + s_spawn) & 0xFFFF;
-  bool out = v >= (unsigned)k->width + 2u * (unsigned)s_spawn;
+  bool out = v >= (unsigned)k->width + 2u * (unsigned)s_spawn ||
+             zero_blocked_offscreen(snes_hook_dp(c), snes_hook_a(c), k->width);
   snes_hook_set_carry(c, out);
   snes_hook_jump(c, out ? k->out : k->in);
   return true;

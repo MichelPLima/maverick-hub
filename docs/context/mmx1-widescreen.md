@@ -208,6 +208,27 @@ as folhas atrás da silhueta do camaleão agora batem com o 4:3 (antes não
 batiam). Com `--recomp on --fibers on --compare 5`, intro, menus e as oito
 fases sem divergências; ctest 5/5.
 
+## Zero preso fora da tela (primeira fase do Sigma)
+
+Relato do Odin (24/12/2026): na primeira fase do Sigma, nenhum controle
+funcionava depois da conversa com o Zero. O X fica paralisado ($0BAA = $1E)
+até o Zero (inimigo id 51, $88:A382) sair da tela: no último estado
+($88:A4E6) ele corre para a direita a 4 px por quadro e, quando $8280B4 o dá
+como fora da tela (+$0E = 0), chama $84A003, que devolve o controle. No 4:3
+isso acontece em x 288. Há um degrau no chão adiante, e o Zero para nele em
+x 379. A folga S do widescreen é múltipla de 32: com margem até 64 px o limite
+é 352 e a cena termina; de 65 em diante (16:9 com pixel quadrado dá 71) é 384,
+atrás do degrau, e a cena nunca acabava. Headless usa margem 64 por padrão,
+então os testes não mostravam: para imitar uma tela 16:9 use
+`--set mmx1.widescreen.extra=71`.
+
+No gancho das checagens (`zero_blocked_offscreen`), o id 51 além da borda do
+4:3 e com parede ao lado (+$2B, bits 0 e 1) conta como fora da tela. A marca é
+a da colisão do quadro anterior: o jogo anda, checa e só depois colide
+($8491BE), então comparar o x com o de antes não serve. Em x 379 ele já está
+fora da imagem com margem 71; na máxima (96) ainda aparecem uns pixels do
+cabelo na beira quando ele some.
+
 ## Gatilhos de câmera
 
 Relato do Odin (16/12/2026, fase do Chill Penguin): onde a fase desce ou sobe
@@ -533,7 +554,8 @@ Para conferir se algo é do original, use uma partida (ou um save state) que
 nunca ligou o widescreen. O Boomer Kuwanger não foi alcançado
 nos testes (o truque do checkpoint não funciona na fase vertical), mas a
 câmera dele não rola na horizontal. A introdução não tem barra de chefe (a
-cena do Vile é uma trava com janela 0). As fases do Sigma não foram vistas.
+cena do Vile é uma trava com janela 0). Das fases do Sigma só o começo da
+primeira foi visto.
 
 ## Tela da arma nova
 
@@ -786,7 +808,8 @@ VRAM nas fases que têm o item.
 
 ## Falta
 
-- Testar nas fases do Sigma (salas de chefe com barra de vida) e o modo 7
+- Testar nas fases do Sigma, depois do começo da primeira (salas de chefe com
+  barra de vida; outras cenas em que alguém sai andando da tela), e o modo 7
   da abertura.
 - Os três nascimentos na margem (objetos que criam outros objetos).
 - Gráficos antes do evento: a correção depois da carga do grupo não foi vista
