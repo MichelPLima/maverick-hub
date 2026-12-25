@@ -3,6 +3,7 @@
 
 #include <SDL.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "input/touch.h"
@@ -107,8 +108,50 @@ bool host_is_gles(void) {
 #endif
 }
 
-int host_poll(InputAction *actions, int max) {
+/* Testes: MMX_ACTIONS="N:nome,..." faz a N-ésima chamada de host_poll devolver
+ * uma ação de menu, como se a tecla tivesse sido apertada. "tecla.Nome" (nome
+ * da SDL) aperta e solta uma tecla de verdade. */
+static int test_actions(InputAction *actions, int max) {
+  static const struct {
+    const char *name;
+    InputAction action;
+  } k_names[] = {{"up", INPUT_ACTION_UP}, {"down", INPUT_ACTION_DOWN}, {"left", INPUT_ACTION_LEFT},
+                 {"right", INPUT_ACTION_RIGHT}, {"accept", INPUT_ACTION_ACCEPT}, {"back", INPUT_ACTION_BACK},
+                 {"menu", INPUT_ACTION_MENU}, {"options", INPUT_ACTION_OPTIONS}, {"profile", INPUT_ACTION_PROFILE},
+                 {"save", INPUT_ACTION_SAVE_STATE}, {"load", INPUT_ACTION_LOAD_STATE}, {"quit", INPUT_ACTION_QUIT}};
+  static const char *spec;
+  static long calls;
+  if (!calls++) spec = getenv("MMX_ACTIONS");
   int n = 0;
+  for (const char *s = spec; s && *s && n < max;) {
+    char *end;
+    long at = strtol(s, &end, 10);
+    size_t len = *end == ':' ? strcspn(end + 1, ",") : 0;
+    if (at == calls && len > 6 && strncmp(end + 1, "tecla.", 6) == 0) {
+      char key[32];
+      snprintf(key, sizeof(key), "%.*s", (int)(len - 6), end + 7);
+      SDL_Event e;
+      memset(&e, 0, sizeof(e));
+      e.key.keysym.scancode = SDL_GetScancodeFromName(key);
+      e.key.keysym.sym = SDL_GetKeyFromScancode(e.key.keysym.scancode);
+      e.type = SDL_KEYDOWN;
+      e.key.state = SDL_PRESSED;
+      SDL_PushEvent(&e);
+      e.type = SDL_KEYUP;
+      e.key.state = SDL_RELEASED;
+      SDL_PushEvent(&e);
+    }
+    if (at == calls && len)
+      for (size_t i = 0; i < sizeof(k_names) / sizeof(k_names[0]) && n < max; i++)
+        if (strlen(k_names[i].name) == len && strncmp(k_names[i].name, end + 1, len) == 0) actions[n++] = k_names[i].action;
+    s = strchr(s, ',');
+    if (s) s++;
+  }
+  return n;
+}
+
+int host_poll(InputAction *actions, int max) {
+  int n = test_actions(actions, max);
   SDL_Event e;
   while (SDL_PollEvent(&e)) {
     if (e.type == SDL_DROPFILE) {

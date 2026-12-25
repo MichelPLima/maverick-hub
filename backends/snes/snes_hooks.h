@@ -34,6 +34,9 @@ bool snes_hooks_add(uint32_t addr, SnesHookFn fn, void *user);
 void snes_hooks_install(void);
 /* Tira todos os ganchos (troca de jogo pelo hub). Continua instalado. */
 void snes_hooks_clear(void);
+/* Depuração: avisa no stderr cada mudança de um byte da WRAM e a instrução
+ * que o gravou (só código que passa pela CPU emulada; até 8 endereços). */
+void snes_hooks_watch(uint32_t wram_addr);
 
 /* Registradores. A e índices sempre em 16 bits; o chamador sabe a largura
  * pelo código original. */

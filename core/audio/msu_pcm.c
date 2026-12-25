@@ -24,6 +24,7 @@ static struct {
   int16_t prev[2], cur[2]; /* duas amostras para a interpolação linear */
   float gain;              /* fade: 1 -> 0 */
   float fade_step;
+  bool paused; /* rebobinando */
   int volume;
 } M = {.volume = 100, .track = -1};
 
@@ -96,6 +97,8 @@ void msu_pcm_fade_out(int frames_60hz) {
   M.fade_step = 1.0f / ((float)frames_60hz / 60.0f * 44100.0f);
 }
 
+bool msu_pcm_fading(void) { return M.f && M.fade_step > 0; }
+void msu_pcm_set_paused(bool paused) { M.paused = paused; }
 bool msu_pcm_playing(void) { return M.f != NULL; }
 int msu_pcm_current(void) { return M.track; }
 void msu_pcm_set_volume(int percent) { M.volume = percent < 0 ? 0 : percent > 100 ? 100 : percent; }
@@ -125,7 +128,7 @@ static bool next_sample(int16_t out[2]) {
 
 void msu_pcm_mix(int32_t *out, int frames, int rate, void *user) {
   (void)user;
-  if (!M.f) return;
+  if (!M.f || M.paused) return;
   double step = PCM_RATE / (double)rate;
   float vol = (float)M.volume / 100.0f;
   for (int i = 0; i < frames; i++) {

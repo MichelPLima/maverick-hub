@@ -727,7 +727,16 @@ void ppu_runLine(Ppu* ppu, int line) {
   ppu_renderLine(ppu, line);
 }
 
+static bool skipDraw = false;
+void ppu_skip_set(bool on) { skipDraw = on; }
+
 static void ppu_renderLine(Ppu* ppu, int line) {
+  if(skipDraw) {
+    // sem imagem: só o que o jogo pode ler ($213E, sprites demais na linha)
+    memset(ppu->objPixelBuffer, 0, sizeof(ppu->objPixelBuffer));
+    if(!ppu->forcedBlank) ppu_evaluateSprites(ppu, line - 1);
+    return;
+  }
   bool edges = line == 1;
   for(int i = 0; i < 4; i++) {
     if(line == 1) {

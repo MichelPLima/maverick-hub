@@ -100,6 +100,17 @@ static uint32_t color_rgba(const Color5 *c, int brightness) {
   return r | (g << 8) | (b << 16) | 0xFF000000u;
 }
 
+void mmx_items_glyph(MmxItem item, uint32_t out[MMX_ITEM_GLYPH_W * MMX_ITEM_GLYPH_H]) {
+  uint32_t lut[128] = {0};
+  for (size_t i = 0; i < sizeof(k_palette) / sizeof(k_palette[0]); i++)
+    lut[(unsigned char)k_palette[i].ch] = color_rgba(&k_palette[i], 15);
+  for (int y = 0; y < GLYPH_H; y++)
+    for (int x = 0; x < GLYPH_W; x++) {
+      char ch = k_glyphs[item][y][x];
+      out[y * GLYPH_W + x] = ch == '.' ? 0 : lut[(unsigned char)ch & 127];
+    }
+}
+
 static void draw_row(uint32_t *row, const char *s, const uint32_t lut[128]) {
   for (int x = 0; s[x]; x++)
     if (s[x] != '.') row[x] = lut[(unsigned char)s[x] & 127];

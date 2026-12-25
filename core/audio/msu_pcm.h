@@ -26,6 +26,9 @@ bool msu_pcm_play(int track);
 void msu_pcm_stop(void);
 /* Leva o volume a zero em frames_60hz quadros e para. */
 void msu_pcm_fade_out(int frames_60hz);
+bool msu_pcm_fading(void);
+/* Para no lugar, em silêncio, sem perder a posição. */
+void msu_pcm_set_paused(bool paused);
 bool msu_pcm_playing(void);
 int msu_pcm_current(void);
 

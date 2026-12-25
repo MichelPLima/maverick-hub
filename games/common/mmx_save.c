@@ -159,3 +159,9 @@ bool mmx_save_load(void) {
   s_last_valid = false;
   return true;
 }
+
+void mmx_save_load_values(const uint8_t *v) {
+  memcpy(s_load, v, sizeof(s_load));
+  s_pending = true;
+  s_last_valid = false;
+}

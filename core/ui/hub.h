@@ -31,6 +31,7 @@ typedef enum HubEvent {
   HUB_EVENT_LAUNCH, /* jogar games[selected], ROM conferida em rom_path */
   HUB_EVENT_ROM_SET, /* ROM nova conferida: gravar options rom.<id> = rom_path */
   HUB_EVENT_OPTIONS, /* abrir as opções de games[selected] (engrenagem, Tab ou Y) */
+  HUB_EVENT_PROFILE, /* trocar o modo Original / Remaster (want_profile) */
   HUB_EVENT_QUIT,
 } HubEvent;
 
@@ -41,6 +42,7 @@ typedef struct Hub {
   char rom_path[1024];
   char status[256];
   bool status_error;
+  int want_profile; /* o modo tocado na tela (Profile), ou -1: o próximo */
 } Hub;
 
 void hub_init(Hub *h, const HubGame *games, int count);

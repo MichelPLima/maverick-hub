@@ -17,6 +17,7 @@
 #include <stdint.h>
 
 #include "options/options.h"
+#include "snes_training.h"
 #include "ui/menu.h"
 
 #ifdef __cplusplus
@@ -63,6 +64,8 @@ typedef enum SnesPresent {
   SNES_PRESENT_MIDDLE,   /* a do meio (snes_frame_interp) */
 } SnesPresent;
 
+#define SNES_WHEEL_TANK 100
+
 typedef struct SnesGame {
   const char *id;       /* "mmx1" */
   const char *title;    /* "Mega Man X" */
@@ -95,6 +98,14 @@ typedef struct SnesGame {
   const uint32_t *(*present_image)(SnesPresent which, const uint32_t *img, int w, int h);
   void (*present)(SnesPresent which, int w, int h); /* depois de video_upload_game */
 
+  /* Roda de armas. update antes de cada quadro, com o analógico direito;
+   * select é o atalho das teclas (0 = buster, 1 em diante a arma,
+   * SNES_WHEEL_TANK = usar um sub-tanque); draw nas camadas do vídeo. */
+  bool (*wheel_enabled)(void);
+  void (*wheel_update)(float x, float y);
+  void (*wheel_select)(int slot);
+  void (*wheel_draw)(int fb_w, int fb_h);
+
   /* MSU-1. init recebe a pasta padrão; spc_stale e after_load guardam o
    * estado do SPC junto do save state. */
   void (*msu_init)(const Options *o, const char *default_dir);
@@ -102,6 +113,19 @@ typedef struct SnesGame {
   void (*msu_after_frame)(void);
   bool (*msu_spc_stale)(void);
   void (*msu_after_load)(bool spc_stale);
+  /* Rebobinando: a cada estado que volta, e quando o jogo segue. */
+  void (*msu_rewind)(bool spc_stale);
+  void (*msu_rewind_end)(void);
+
+  /* Vibração do controle. */
+  void (*rumble_set_enabled)(bool on);
+  void (*rumble_after_frame)(void);
+
+  /* Treino de chefes; NULL: o jogo não tem. */
+  const SnesTraining *training;
+
+  /* Onde o jogo está ("Spark Mandrill"), para os save states. false: menus. */
+  bool (*place)(char *text, size_t n);
 
   /* Salvamento automático do progresso. */
   void (*save_init)(const char *path);

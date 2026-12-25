@@ -2,8 +2,12 @@
 #include "save_icon.h"
 
 #include <SDL.h>
+#include <stdbool.h>
 #include <stdint.h>
+#include <stdio.h>
 
+#include "input/touch.h"
+#include "ui/theme.h"
 #include "video/video.h"
 
 #define ICON_W 11
@@ -61,4 +65,23 @@ void save_icon_draw(void) {
   if (t > SHOW_MS) alpha = (unsigned)(255 * (SHOW_MS + FADE_MS - t) / FADE_MS);
   float w = ICON_W * sx, h = ICON_H * sy;
   video_draw_image(s_image, gx + gw - w - MARGIN * sx, gy + MARGIN * sy, w, h, 0xFFFFFF00u | alpha);
+}
+
+void rewind_icon_draw(float seconds) {
+  float gx, gy, gw, gh, sx, sy;
+  video_game_rect(&gx, &gy, &gw, &gh, &sx, &sy);
+  if (gw <= 0 || gh <= 0) return;
+  char text[16];
+  snprintf(text, sizeof(text), "%d s", (int)seconds);
+  float s = sy < 1 ? 1 : (float)(int)sy;
+  float tw = video_text_width_styled(s, &theme_white, text);
+  float w = 30 * s + tw, x = (float)(int)(gx + (gw - w) * 0.5f), y = (float)(int)(gy + 4 * sy);
+  if (y < touch_menu_bottom() + 2 * s) y = (float)(int)(touch_menu_bottom() + 2 * s);
+  video_fill_rect(x, y, w, 13 * s, 0x04081CB0u);
+  bool lit = (SDL_GetTicks64() / 200) % 2 != 0;
+  for (int k = 0; k < 2; k++)
+    for (int i = 0; i < 4; i++) /* triângulo em degraus, 7 de altura */
+      video_fill_rect(x + (4 + (float)(k * 9 + i * 2)) * s, y + (float)(6 - i) * s, 2 * s, (float)(i * 2 + 1) * s,
+                      lit == (k == 0) ? 0xFFF0A0FFu : 0xFFB028FFu);
+  video_draw_text_styled(x + 26 * s, y + 3 * s, s, &theme_white, text);
 }

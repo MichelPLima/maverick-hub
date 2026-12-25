@@ -47,8 +47,20 @@ bool touch_handle_event(const void *sdl_event, int fb_w, int fb_h, InputAction *
 /* Botões do SNES apertados pelo toque agora. */
 uint16_t touch_snes_buttons(void);
 
+/* Botão da roda de armas (só com a roda ligada): arrastar o dedo a partir dele
+ * é o analógico direito (-1 a 1, y para baixo; 0, 0 sem dedo). */
+void touch_set_wheel(bool on);
+void touch_wheel_stick(float *x, float *y);
+
+/* Botão de rebobinar (só com a opção ligada): vale enquanto o dedo segura. */
+void touch_set_rewind(bool on);
+bool touch_rewind(void);
+
 /* O controle está na tela. */
 bool touch_visible(void);
+/* Até onde o botão de menu ocupa o alto da tela (0 sem ele), em pixels do
+ * framebuffer: os avisos do alto ficam abaixo. */
+float touch_menu_bottom(void);
 /* O último uso foi pelo toque (para os textos de ajuda). */
 bool touch_used(void);
 

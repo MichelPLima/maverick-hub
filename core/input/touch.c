@@ -15,6 +15,8 @@ typedef struct Finger {
   bool active;
   SDL_FingerID id;
   bool dpad;     /* começou no direcional: segue nele até soltar */
+  bool wheel;    /* começou no botão da roda */
+  bool rewind;   /* segurando o botão de rebobinar */
   uint16_t mask; /* botões do SNES que esse dedo aperta */
 } Finger;
 
@@ -35,6 +37,8 @@ typedef struct Layout {
   Circle face[4];  /* A B X Y */
   float face_hit;  /* raio de toque dos botões (maior que o desenho) */
   Rect l, r, select, start, menu;
+  Circle wheel;  /* roda de armas, acima do X */
+  Circle rewind; /* rebobinar, acima do direcional */
 } Layout;
 
 static const int k_face_button[4] = {SNES_A, SNES_B, SNES_X, SNES_Y};
@@ -46,6 +50,9 @@ static struct {
   bool visible;
   Finger fingers[MAX_FINGERS];
   float px, py;
+  bool wheel_on;
+  float wheel_x, wheel_y;
+  bool rewind_on;
   uint16_t latched; /* apertados desde a última leitura (toque rápido não se perde) */
   Layout lay;
 } T;
@@ -69,6 +76,8 @@ static void compute_layout(int fb_w, int fb_h) {
   L->face_hit = 0.75f * u;
   L->l = (Rect){m, m, 2.6f * u, 0.85f * u};
   L->r = (Rect){w - m - 2.6f * u, m, 2.6f * u, 0.85f * u};
+  L->wheel = (Circle){w - m - 0.6f * u, fy - 2.35f * u, 0.5f * u};
+  L->rewind = (Circle){m + 0.6f * u, fy - 2.6f * u, 0.5f * u};
   L->select = (Rect){w * 0.5f - 1.75f * u, h - m - 0.55f * u, 1.5f * u, 0.55f * u};
   L->start = (Rect){w * 0.5f + 0.25f * u, h - m - 0.55f * u, 1.5f * u, 0.55f * u};
   L->menu = (Rect){w * 0.5f - 0.7f * u, m, 1.4f * u, 0.65f * u};
@@ -76,6 +85,36 @@ static void compute_layout(int fb_w, int fb_h) {
 
 static bool in_rect(const Rect *r, float x, float y, float slack) {
   return x >= r->x - slack && x < r->x + r->w + slack && y >= r->y - slack && y < r->y + r->h + slack;
+}
+
+static bool in_wheel(float x, float y) {
+  float dx = x - T.lay.wheel.x, dy = y - T.lay.wheel.y, r = T.lay.wheel.r * 1.35f;
+  return T.wheel_on && T.context == TOUCH_CONTEXT_GAME && dx * dx + dy * dy < r * r;
+}
+
+static bool in_rewind(float x, float y) {
+  float dx = x - T.lay.rewind.x, dy = y - T.lay.rewind.y, r = T.lay.rewind.r * 1.35f;
+  return T.rewind_on && T.context == TOUCH_CONTEXT_GAME && dx * dx + dy * dy < r * r;
+}
+
+void touch_set_wheel(bool on) { T.wheel_on = on; }
+
+void touch_set_rewind(bool on) { T.rewind_on = on; }
+
+bool touch_rewind(void) {
+  if (T.context != TOUCH_CONTEXT_GAME) return false;
+  for (int i = 0; i < MAX_FINGERS; i++)
+    if (T.fingers[i].active && T.fingers[i].rewind) return true;
+  return false;
+}
+
+void touch_wheel_stick(float *x, float *y) {
+  *x = *y = 0;
+  for (int i = 0; i < MAX_FINGERS; i++)
+    if (T.fingers[i].active && T.fingers[i].wheel && T.context == TOUCH_CONTEXT_GAME) {
+      *x = T.wheel_x;
+      *y = T.wheel_y;
+    }
 }
 
 static uint16_t dpad_mask(float x, float y) {
@@ -133,10 +172,15 @@ void touch_set_context(TouchContext c) {
   T.context = c;
   T.latched = 0;
   /* Os dedos que estavam na tela não valem no contexto novo até soltarem. */
-  for (int i = 0; i < MAX_FINGERS; i++) T.fingers[i].mask = 0;
+  for (int i = 0; i < MAX_FINGERS; i++) {
+    T.fingers[i].mask = 0;
+    T.fingers[i].rewind = false;
+  }
 }
 
 bool touch_visible(void) { return T.visible && T.context != TOUCH_CONTEXT_HUB; }
+
+float touch_menu_bottom(void) { return touch_visible() ? T.lay.menu.y + T.lay.menu.h : 0; }
 
 bool touch_used(void) { return T.visible && T.mode != TOUCH_OFF; }
 
@@ -241,7 +285,9 @@ bool touch_handle_event(const void *sdl_event, int fb_w, int fb_h, InputAction *
       *action = INPUT_ACTION_MENU;
       return true;
     }
-    f->dpad = in_dpad_zone(x, y);
+    f->rewind = in_rewind(x, y);
+    f->dpad = !f->rewind && in_dpad_zone(x, y);
+    f->wheel = !f->dpad && in_wheel(x, y);
     if (T.context == TOUCH_CONTEXT_MENU && !f->dpad && !button_mask(x, y)) {
       /* Fora do controle: toque no menu. */
       f->active = false;
@@ -250,6 +296,15 @@ bool touch_handle_event(const void *sdl_event, int fb_w, int fb_h, InputAction *
       *action = INPUT_ACTION_POINTER;
       return true;
     }
+  }
+  if (f->rewind) return true; /* vale até soltar, mesmo saindo de cima */
+  if (f->wheel) { /* um botão e meio de distância já é o analógico no fim do curso */
+    float reach = T.lay.wheel.r * 1.6f, dx = (x - T.lay.wheel.x) / reach, dy = (y - T.lay.wheel.y) / reach;
+    float d = sqrtf(dx * dx + dy * dy);
+    T.wheel_x = d > 1 ? dx / d : dx;
+    T.wheel_y = d > 1 ? dy / d : dy;
+    f->mask = 0;
+    return true;
   }
   f->mask = f->dpad ? dpad_mask(x, y) : button_mask(x, y);
   T.latched |= f->mask;
@@ -305,6 +360,25 @@ void touch_draw(int fb_w, int fb_h) {
   }
   draw_button_rect(&L->menu, false, scale, "MENU");
   if (T.context == TOUCH_CONTEXT_MENU) return;
+  if (T.wheel_on) { /* um anel com oito pontos, como a roda */
+    float wx, wy;
+    touch_wheel_stick(&wx, &wy);
+    fill_circle(L->wheel.x, L->wheel.y, L->wheel.r, wx != 0 || wy != 0 ? on : base);
+    for (int i = 0; i < 8; i++) {
+      float a = (float)i * 0.78539816f, d = L->wheel.r * 0.13f;
+      video_fill_rect(L->wheel.x + sinf(a) * L->wheel.r * 0.62f - d, L->wheel.y - cosf(a) * L->wheel.r * 0.62f - d, 2 * d,
+                      2 * d, text);
+    }
+  }
+  if (T.rewind_on) { /* duas setas para trás */
+    float r = L->rewind.r;
+    fill_circle(L->rewind.x, L->rewind.y, r, touch_rewind() ? on : base);
+    for (int i = 0; i < 2; i++)
+      for (int k = 0; k < 6; k++) {
+        float hh = r * 0.42f * ((float)k + 0.5f) / 6.0f, cw = r * 0.5f / 6.0f;
+        video_fill_rect(L->rewind.x + ((float)i - 1.1f) * r * 0.5f + (float)k * cw, L->rewind.y - hh, cw, 2 * hh, text);
+      }
+  }
   draw_button_rect(&L->l, (held & (1u << SNES_L)) != 0, scale * 1.5f, "L");
   draw_button_rect(&L->r, (held & (1u << SNES_R)) != 0, scale * 1.5f, "R");
   draw_button_rect(&L->select, (held & (1u << SNES_SELECT)) != 0, scale, "SELECT");

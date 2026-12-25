@@ -9,6 +9,7 @@
 #include "input/input.h"
 #include "input/touch.h"
 #include "launcher/rom_verify.h"
+#include "options/profile.h"
 #include "ui/menu.h"
 #include "ui/i18n.h"
 #include "ui/theme.h"
@@ -29,6 +30,7 @@ typedef struct HubLayout {
   float grid_x, grid_y, tile_w, tile_h, gap_x, gap_y;
   float lcd_x, lcd_y, lcd_w, lcd_h;
   float foot_y, foot_h;
+  float mode_x, mode_y, mode_w, mode_h; /* chave Original | Remaster */
 } HubLayout;
 
 static void layout(int count, int fb_w, int fb_h, HubLayout *L) {
@@ -47,6 +49,10 @@ static void layout(int count, int fb_w, int fb_h, HubLayout *L) {
   L->lcd_y = L->grid_y;
   L->lcd_w = 134 * u;
   L->lcd_h = grid_h;
+  L->mode_x = L->lcd_x;
+  L->mode_y = L->oy + 13 * u;
+  L->mode_w = L->lcd_w;
+  L->mode_h = 18 * u;
   L->foot_y = L->oy + 242 * u;
   L->foot_h = 20 * u;
 }
@@ -143,6 +149,9 @@ HubEvent hub_handle(Hub *h, InputAction a, const Options *o) {
       break;
     }
     return HUB_EVENT_OPTIONS;
+  case INPUT_ACTION_PROFILE:
+    h->want_profile = -1;
+    return HUB_EVENT_PROFILE;
   case INPUT_ACTION_POINTER: {
     /* Toque num jogo: o primeiro escolhe, o segundo (no já escolhido) joga.
      * Tocar no visor é o mesmo que tocar de novo no escolhido. A engrenagem
@@ -160,6 +169,12 @@ HubEvent hub_handle(Hub *h, InputAction a, const Options *o) {
       if (px < cx - m || px >= cx + cs + m || py < cy - m || py >= cy + cs + m) continue;
       select_game(h, i);
       return HUB_EVENT_OPTIONS;
+    }
+    float slack = 5 * L.u;
+    if (px >= L.mode_x - slack && px < L.mode_x + L.mode_w + slack && py >= L.mode_y - slack &&
+        py < L.mode_y + L.mode_h + slack * 2) {
+      h->want_profile = px < L.mode_x + L.mode_w * 0.5f ? PROFILE_ORIGINAL : PROFILE_REMASTER;
+      return HUB_EVENT_PROFILE;
     }
     if (px >= L.lcd_x && px < L.lcd_x + L.lcd_w && py >= L.lcd_y && py < L.lcd_y + L.lcd_h)
       return hub_handle(h, INPUT_ACTION_ACCEPT, o);
@@ -200,8 +215,8 @@ HubEvent hub_drop_file(Hub *h, const char *path) {
 
 static const char *hint_text(void) {
   if (touch_used()) return tr("TOQUE: escolher   DE NOVO: jogar   ENGRENAGEM: opções   VOLTAR: sair");
-  if (hub_input_pad_used()) return tr("DIRECIONAL: escolher   A: jogar   Y: opções   B: sair");
-  return tr("SETAS: escolher   ENTER: jogar   TAB: opções   ESC: sair");
+  if (hub_input_pad_used()) return tr("DIRECIONAL: escolher   A: jogar   X: modo   Y: opções   B: sair");
+  return tr("SETAS: escolher   ENTER: jogar   M: modo   TAB: opções   ESC: sair");
 }
 
 typedef enum { GAME_SOON, GAME_NO_ROM, GAME_READY } GameState;
@@ -335,6 +350,26 @@ static void draw_lcd(const Hub *h, const HubLayout *L, GameState st) {
     video_fill_rect(x, y + used + 1 * u, 5 * u, 7 * u, 0x70F070FFu);
 }
 
+/* Chave Original | Remaster: a metade acesa é o modo de agora; com escolhas
+ * feitas à mão, nenhuma acende. */
+static void draw_mode(const HubLayout *L, const Options *o) {
+  float u = L->u, ts = theme_text_scale(u, 1), half = floorf(L->mode_w * 0.5f);
+  int now = options_get_choice(o, PROFILE_KEY, profile_values, PROFILE_ORIGINAL);
+  video_fill_rect(L->mode_x - u, L->mode_y - u, L->mode_w + 2 * u, L->mode_h + 2 * u, 0x000000C0u);
+  for (int i = 0; i < 2; i++) {
+    bool on = i == now;
+    float x = L->mode_x + (float)i * half, w = half;
+    if (on) video_fill_rect_v(x, L->mode_y, w, L->mode_h, i ? 0xF0A830FFu : 0x4FB0F0FFu, i ? 0xA04008FFu : 0x1850A8FFu);
+    else video_fill_rect_v(x, L->mode_y, w, L->mode_h, 0x2A3450FFu, 0x161C30FFu);
+    video_fill_rect(x, L->mode_y, w, u, on ? 0xFFFFFF90u : 0xFFFFFF20u);
+    draw_centered(x + w * 0.5f, L->mode_y + (L->mode_h - 7 * ts) * 0.5f, ts, on ? &theme_white : &theme_dim,
+                  tr(profile_labels[i]));
+  }
+  static const char *const k_note[] = {"COMO NO CONSOLE", "MELHORIAS LIGADAS", "PERSONALIZADO"};
+  draw_centered(L->mode_x + L->mode_w * 0.5f, L->mode_y + L->mode_h + 5 * u, ts, now == PROFILE_CUSTOM ? &theme_gold : &theme_dim,
+                tr(k_note[now]));
+}
+
 void hub_draw(const Hub *h, const Options *o, int fb_w, int fb_h) {
   HubLayout L;
   layout(h->count, fb_w, fb_h, &L);
@@ -348,9 +383,7 @@ void hub_draw(const Hub *h, const Options *o, int fb_w, int fb_h) {
   tx += video_text_width_styled(big, &theme_chrome, " ") * 1.5f;
   video_draw_text_styled(tx, ty, big, &theme_red, "HUB");
   video_draw_text_styled(L.ox + 19 * u, L.oy + 44 * u, ts, &theme_dim, tr("Recompilações estáticas da série X"));
-  const char *right = tr("SELEÇÃO DE JOGO");
-  float rw = video_text_width_styled(ts, &theme_gold, right);
-  video_draw_text_styled(L.ox + 462 * u - rw, L.oy + 24 * u, ts, &theme_gold, right);
+  draw_mode(&L, o);
   theme_bar(0, L.oy + 54 * u, fw, 5 * u, u);
 
   for (int i = 0; i < h->count; i++) {

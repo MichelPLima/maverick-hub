@@ -199,6 +199,8 @@ float video_text_cap_height(float scale, const TextStyle *st);
 /* Imagens pequenas das camadas (ícones, retratos da HUD), em bytes R,G,B,A,
  * desenhadas com pixels duros. Devolve um número (>= 0) ou -1. */
 int video_image_create(const uint32_t *rgba, int w, int h);
+/* Troca o conteúdo de uma imagem criada (o tamanho pode mudar). */
+void video_image_update(int image, const uint32_t *rgba, int w, int h);
 /* tint multiplica as cores (0xFFFFFFFF = como está). */
 void video_draw_image(int image, float x, float y, float w, float h, uint32_t tint);
 

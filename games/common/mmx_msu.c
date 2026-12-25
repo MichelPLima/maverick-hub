@@ -149,3 +149,17 @@ void mmx_msu_after_load(bool spc_stale) {
     if (use_pcm(song)) msu_pcm_play(track_for(song));
   }
 }
+
+void mmx_msu_rewind(bool spc_stale) {
+  msu_pcm_set_paused(true);
+  S.spc_stale = spc_stale;
+  S.queue_last = -1;
+}
+
+void mmx_msu_rewind_end(void) {
+  const uint8_t *ram = snes_frame_wram();
+  int song = ram ? ram[RAM_SONG] : 0;
+  msu_pcm_set_paused(false);
+  bool same = S.spc_stale && msu_pcm_playing() && !msu_pcm_fading() && msu_pcm_current() == track_for(song);
+  if (!same) mmx_msu_after_load(S.spc_stale);
+}

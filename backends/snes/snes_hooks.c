@@ -22,8 +22,36 @@ static uint8_t s_filter[0x10000 / 8]; /* bit por endereço baixo: corta a busca 
 static bool (*s_prev)(Cpu *);
 static bool s_installed;
 
+/* Vigia de RAM (snes_hooks_watch): confere o byte a cada instrução. */
+#define MAX_WATCH 8
+static struct {
+  uint32_t addr;
+  uint8_t last;
+} s_watch[MAX_WATCH];
+static int s_watch_n;
+static uint32_t s_watch_pc; /* instrução anterior: a que gravou */
+
+static void watch_step(Cpu *cpu) {
+  const uint8_t *ram = ((Snes *)cpu->mem)->ram;
+  for (int i = 0; i < s_watch_n; i++) {
+    uint8_t v = ram[s_watch[i].addr];
+    if (v == s_watch[i].last) continue;
+    fprintf(stderr, "vigia: $%05X %02X -> %02X em $%06X\n", (unsigned)s_watch[i].addr, s_watch[i].last, v,
+            (unsigned)s_watch_pc);
+    s_watch[i].last = v;
+  }
+  s_watch_pc = ((uint32_t)cpu->k << 16) | cpu->pc;
+}
+
+void snes_hooks_watch(uint32_t wram_addr) {
+  if (s_watch_n == MAX_WATCH) return;
+  s_watch[s_watch_n].addr = wram_addr & 0x1FFFF;
+  s_watch[s_watch_n++].last = 0;
+}
+
 static bool hook(Cpu *cpu) {
   uint16_t pc = cpu->pc;
+  if (s_watch_n) watch_step(cpu);
   if ((s_filter[pc >> 3] >> (pc & 7)) & 1) {
     uint32_t full = ((uint32_t)cpu->k << 16) | pc;
     for (int i = 0; i < s_count; i++)
@@ -55,7 +83,7 @@ void snes_hooks_clear(void) {
 }
 
 void snes_hooks_install(void) {
-  if (s_installed || !s_count) return;
+  if (s_installed || (!s_count && !s_watch_n)) return;
   s_prev = g_cpuRecompHook;
   g_cpuRecompHook = hook;
   s_installed = true;

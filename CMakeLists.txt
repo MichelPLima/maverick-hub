@@ -35,6 +35,7 @@ add_library(mmx_core STATIC
   core/launcher/rom_verify.c
   core/fiber/fiber.c
   core/options/options.c
+  core/options/profile.c
 )
 target_include_directories(mmx_core PUBLIC core)
 target_compile_options(mmx_core PRIVATE ${MMX_WARNINGS})
@@ -73,10 +74,13 @@ if(MMX_BUILD_GAMES)
   get_target_property(MMX_LAKESNES_SOURCES lakesnes_hw SOURCES)
   # O cart.c também é um fork: acrescenta o cartucho com Cx4 (X2 e X3), que
   # fica em backends/snes/cx4.
-  list(FILTER MMX_LAKESNES_SOURCES EXCLUDE REGEX "/(ppu|cart)\\.c$")
+  # O statehandler.c copia as memórias de uma vez (o rebobinar tira 30 estados
+  # por segundo).
+  list(FILTER MMX_LAKESNES_SOURCES EXCLUDE REGEX "/(ppu|cart|statehandler)\\.c$")
   list(APPEND MMX_LAKESNES_SOURCES
     ${CMAKE_SOURCE_DIR}/backends/snes/lakesnes/ppu.c
     ${CMAKE_SOURCE_DIR}/backends/snes/lakesnes/cart.c
+    ${CMAKE_SOURCE_DIR}/backends/snes/lakesnes/statehandler.c
     ${CMAKE_SOURCE_DIR}/backends/snes/cx4/cx4.c)
   set_target_properties(lakesnes_hw PROPERTIES SOURCES "${MMX_LAKESNES_SOURCES}")
   target_include_directories(lakesnes_hw PUBLIC ${CMAKE_SOURCE_DIR}/backends/snes/lakesnes ${CMAKE_SOURCE_DIR}/backends/snes)
@@ -96,6 +100,8 @@ if(MMX_BUILD_GAMES)
     core/ui/perf_hud.c
     core/ui/save_icon.c
     core/ui/menu.c
+    core/ui/remap.c
+    core/ui/slots.c
     core/ui/hub.c
     core/ui/i18n.c)
   target_include_directories(mmx_frontend PUBLIC core)
@@ -110,7 +116,8 @@ if(MMX_BUILD_GAMES)
     backends/snes/snes_call.c
     backends/snes/snes_frame.c
     backends/snes/snes_hooks.c
-    backends/snes/snes_overclock.c)
+    backends/snes/snes_overclock.c
+    backends/snes/snes_rewind.c)
   target_include_directories(mmx_snes PUBLIC backends/snes)
   # stb_image_write.h (a implementação é compilada pelo snesrecomp).
   target_include_directories(mmx_snes PRIVATE third_party/snesrecomp/ext)
@@ -120,10 +127,10 @@ if(MMX_BUILD_GAMES)
   # O programa: um executável só, com os jogos de games/*.
   set(MMX_APP_SOURCES
     games/main.c
-    backends/snes/app/snes_app.c
+    backends/snes/app/snes_app.c backends/snes/app/snes_slots.c backends/snes/app/snes_training.c
     games/common/mmx_diff.c games/common/mmx_glow.c games/common/mmx_items.c games/common/mmx_motion.c
-    games/common/mmx_msu.c games/common/mmx_save.c games/common/mmx_sprites.c
-    games/common/mmx_margin.c games/common/mmx_wide.c games/common/mmx_window.c
+    games/common/mmx_msu.c games/common/mmx_rumble.c games/common/mmx_save.c games/common/mmx_sprites.c
+    games/common/mmx_margin.c games/common/mmx_wheel.c games/common/mmx_wide.c games/common/mmx_window.c
     games/common/mmx_cx4_beam.c games/common/mmx_cx4_compare.c games/common/mmx_cx4_sprites.c
     games/mmx1/src/mmx1_game.c games/mmx1/src/mmx1_glow.c games/mmx1/src/mmx1_items.c
     games/mmx1/src/mmx1_lamp.c games/mmx1/src/mmx1_scenery.c games/mmx1/src/mmx1_sprites.c
@@ -213,6 +220,14 @@ if(MMX_BUILD_TESTS)
     target_link_libraries(test_cx4 PRIVATE mmx_core snesrecomp)
     target_compile_options(test_cx4 PRIVATE ${MMX_WARNINGS})
     add_test(NAME cx4 COMMAND test_cx4)
+
+    # O console é de mentira (o teste define as três funções que ele usa).
+    add_executable(test_rewind tests/snes/test_rewind.c backends/snes/snes_rewind.c)
+    target_include_directories(test_rewind PRIVATE backends/snes
+      $<TARGET_PROPERTY:lakesnes_hw,INTERFACE_INCLUDE_DIRECTORIES>
+      $<TARGET_PROPERTY:snesrecomp,INTERFACE_INCLUDE_DIRECTORIES>)
+    target_compile_options(test_rewind PRIVATE ${MMX_WARNINGS})
+    add_test(NAME rewind COMMAND test_rewind)
   endif()
 
   # Conferência das ROMs reais, só se elas estiverem na máquina.

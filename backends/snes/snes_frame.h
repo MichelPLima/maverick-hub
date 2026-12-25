@@ -105,6 +105,8 @@ const uint8_t *snes_frame_interp_glow(void);
 /* Sprites sem limite (on = false): a PPU desenha todos os sprites de cada
  * linha, e não só os 32 primeiros (34 tiles). O jogo lê as mesmas flags. */
 void snes_frame_set_sprite_limit(bool on);
+/* Avanço rápido: roda os quadros sem desenhar a imagem. */
+void snes_frame_set_skip(bool on);
 void snes_frame_set_layers(bool on);
 const uint8_t *snes_frame_layers(void);
 const uint8_t *snes_frame_interp_layers(void);
@@ -134,6 +136,11 @@ uint8_t *snes_frame_high_oam(void);
 /* OAM da PPU: 256 palavras (entrada i = palavras 2i e 2i+1: x, y, tile,
  * atributos), sem a tabela alta. */
 uint16_t *snes_frame_oam(void);
+
+/* VRAM da PPU, 64 KiB (só leitura), e a ROM carregada, sem header: para as
+ * melhorias desenharem com os gráficos do próprio jogo. */
+const uint8_t *snes_frame_vram(void);
+const uint8_t *snes_frame_rom(uint32_t *size);
 
 /* WRAM do console (128 KiB), para os módulos dos jogos lerem o estado. */
 uint8_t *snes_frame_wram(void);

@@ -11,11 +11,14 @@
 #include "mmx1_items.h"
 #include "mmx1_sprites.h"
 #include "mmx1_wide.h"
+#include "input/input.h"
 #include "mmx_diff.h"
 #include "mmx_margin.h"
 #include "mmx_motion.h"
 #include "mmx_msu.h"
+#include "mmx_rumble.h"
 #include "mmx_save.h"
+#include "mmx_wheel.h"
 #include "mmx_wide.h"
 #include "snes_frame.h"
 #include "ui/i18n.h"
@@ -281,10 +284,108 @@ static bool save_summary(char *text, size_t n) {
   return true;
 }
 
+/* --- onde o jogo está ---------------------------------------------------------- */
+
+/* Os chefes na ordem das fases ($1F7A = 1 a 8). */
+static const char *const k_bosses[9] = {
+    "Launch Octopus", "Sting Chameleon", "Armored Armadillo", "Flame Mammoth",
+    "Storm Eagle", "Spark Mandrill", "Boomer Kuwanger", "Chill Penguin",
+    NULL,
+};
+
+static bool place(char *text, size_t n) {
+  const uint8_t *r = snes_frame_wram();
+  if (!r || r[0xD1] != 2 || r[0xD2] != 4) return false;
+  int stage = r[0x1F7A];
+  if (!stage) snprintf(text, n, "%s", tr("Introdução"));
+  else if (stage <= 8) snprintf(text, n, "%s", k_bosses[stage - 1]);
+  else snprintf(text, n, "Sigma %d", stage - 8);
+  return true;
+}
+
+/* Numa fase, com a pessoa jogando: na demonstração do título a roda e a
+ * vibração ficam de fora. */
+static bool in_stage(const uint8_t *ram) { return mmx1_playing(ram) && ram[0x00D1] == 2; }
+
+/* --- vibração ------------------------------------------------------------------- */
+
+static const MmxRumbleGame k_rumble = {
+    .playing = in_stage, .objects = &g_mmx1_glow, .hp = 0x0BCF, .fx_first = 0x1928, .fx_end = 0x1D08, .explosion = 0x02};
+
+/* --- roda de armas ------------------------------------------------------------ */
+
+static const char *const k_weapon_names[] = {
+    "Homing Torpedo", "Chameleon Sting", "Rolling Shield", "Fire Wave",
+    "Storm Tornado", "Electric Spark", "Boomerang Cutter", "Shotgun Ice",
+};
+
+static const MmxWheelGame k_wheel = {
+    .playing = in_stage,
+    .player = 0x0BA8,
+    .cam_x = 0x1E4D,
+    .cam_y = 0x1E50,
+    .weapon = 0x0BDB,
+    .weapons = 0x1F86,
+    .hp = 0x0BCF,
+    .max_hp = RAM_MAX_HP,
+    .tanks = RAM_TANKS,
+    .sound_queue = 0x0B72,
+    .sound_queue_wr = 0x0BA3,
+    .tank_sound = 0x0C,
+    .count = 8,
+    .names = k_weapon_names,
+    .hook = 0x8199EB, /* LDA $36: L e R juntos? */
+    .select_weapon = 0x819A32,
+    .select_buster = 0x819A14,
+    .gfx_table = 0x98C5,
+    .pal_table = 0x8133,
+    .pal_bank = 0x05,
+    .icon_top = 0x6200,
+    .icon_bottom = 0x6300,
+};
+
 /* --- menu -------------------------------------------------------------------- */
 
 static const char *const k_off_on[] = {"off", "on", NULL};
 static const char *const k_no_yes[] = {"Não", "Sim", NULL};
+
+/* --- treino de chefes ----------------------------------------------------------- */
+
+static const char *const k_training_weapons[] = {
+    "Buster", "Homing Torpedo", "Chameleon Sting", "Rolling Shield", "Fire Wave",
+    "Storm Tornado", "Electric Spark", "Boomerang Cutter", "Shotgun Ice", NULL,
+};
+/* Os pontos de retorno logo antes da porta do chefe. */
+static const uint8_t k_training_return[8] = {2, 2, 2, 2, 2, 2, 2, 2};
+
+/* Nenhum chefe vencido: as fases mudam com os que já caíram. As armas entram
+ * na luta (training_refill). */
+static void training_arm(bool full) {
+  uint8_t v[MMX_SAVE_MAX_FIELDS] = {0};
+  v[SAVE_UPGRADES] = full ? 0x0F : 0;
+  v[SAVE_HEARTS] = full ? 0xFF : 0;
+  v[SAVE_INTRO] = 0x10;
+  mmx_save_load_values(v);
+}
+
+static void training_refill(bool weapons) { mmx_wheel_refill(weapons ? 8 : 0); }
+
+static const SnesTraining k_training = {
+    .boss_count = 8,
+    .bosses = k_bosses,
+    .weapons = k_training_weapons,
+    .checkpoint = k_training_return,
+    .mode = 0xD1,
+    .submode = 0xD2,
+    .stage = 0x1F7A,
+    .return_point = 0x1F81,
+    .boss = 0x1F0E,
+    .hp = 0x0BCF,
+    .confirm = 1u << SNES_B,
+    .arm = training_arm,
+    .refill = training_refill,
+    .hold_weapon = mmx_wheel_hold,
+};
 
 static const MenuItem k_menu[] = {
     {MENU_ITEM_HEADER, "Jogo", NULL, NULL, NULL, 0, 0, NULL},
@@ -298,6 +399,8 @@ static const MenuItem k_menu[] = {
      "Mostra todos os sprites de cada linha: nada some nas cenas cheias."},
     {MENU_ITEM_CHOICE, "Salvamento automático", "mmx1.autosave", k_off_on, k_no_yes, 0, 0, NULL,
      "Grava o progresso ao pegar um item e ao vencer um chefe."},
+    {MENU_ITEM_CHOICE, "Roda de armas", "mmx1.weapon_wheel", k_off_on, k_no_yes, 0, 0, NULL,
+     "Analógico direito: troca de arma e usa sub-tanque sem pausar."},
     /* Remaster visual: efeitos novos por cima da imagem original. */
     {MENU_ITEM_HEADER, "Aprimoramentos visuais", NULL, NULL, NULL, 0, 0, NULL},
     {MENU_ITEM_CHOICE, "Brilho dos tiros", "mmx1.visual.glow", mmx_glow_values, mmx_glow_labels, 0, 0, NULL,
@@ -332,8 +435,11 @@ static void init(const Options *o) {
   mmx_diff_init(&k_diff);
   mmx_glow_reset();
   mmx_glow_init(&g_mmx1_glow);
+  mmx_rumble_init(&k_rumble);
   mmx_glow_load_options(o, "mmx1");
   mmx_diff_set(options_get(o, "mmx1.difficulty", "normal"));
+  mmx_wheel_init(&k_wheel);
+  mmx_wheel_set_enabled(options_get_bool(o, "mmx1.weapon_wheel", false));
   mmx1_sprites_init();
   mmx_motion_init(mmx1_playing);
   mmx_margin_set_bars(options_get_bool(o, "mmx1.widescreen.bars", true));
@@ -343,6 +449,7 @@ static void init(const Options *o) {
 
 /* De volta ao hub: outro jogo pode vir em seguida. */
 static void leave(void) {
+  mmx_wheel_set_enabled(false);
   mmx_glow_off();
   mmx_motion_set(false);
   mmx1_wide_leave();
@@ -353,10 +460,13 @@ static void apply_option(const Options *o, const char *key) {
   const char *k = key + 5; /* depois de "mmx1." */
   if (strcmp(k, "difficulty") == 0) mmx_diff_set(options_get(o, key, "normal"));
   if (strcmp(k, "widescreen.items") == 0) mmx_items_set_enabled(options_get_bool(o, key, true));
+  if (strcmp(k, "weapon_wheel") == 0) mmx_wheel_set_enabled(options_get_bool(o, key, false));
   mmx_glow_apply_option(o, key);
 }
 
 static void after_load(void) {
+  mmx_rumble_reset();
+  mmx_wheel_reset();
   mmx1_sprites_reset();
   mmx_motion_reset();
   mmx1_wide_after_load();
@@ -381,11 +491,21 @@ const SnesGame g_mmx1_game = {
     .after_image = mmx_glow_after_frame,
     .present_image = mmx_glow_image,
     .present = mmx_glow_present,
+    .wheel_enabled = mmx_wheel_enabled,
+    .wheel_update = mmx_wheel_update,
+    .wheel_select = mmx_wheel_select,
+    .wheel_draw = mmx_wheel_draw,
     .msu_init = msu_init,
     .msu_set_enabled = mmx_msu_set_enabled,
     .msu_after_frame = mmx_msu_after_frame,
     .msu_spc_stale = mmx_msu_spc_stale,
     .msu_after_load = mmx_msu_after_load,
+    .msu_rewind = mmx_msu_rewind,
+    .msu_rewind_end = mmx_msu_rewind_end,
+    .rumble_set_enabled = mmx_rumble_set_enabled,
+    .rumble_after_frame = mmx_rumble_after_frame,
+    .place = place,
+    .training = &k_training,
     .save_init = save_init,
     .save_set_auto = mmx_save_set_auto,
     .save_exists = mmx_save_exists,

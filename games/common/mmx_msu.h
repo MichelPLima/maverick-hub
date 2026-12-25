@@ -45,5 +45,9 @@ void mmx_msu_after_frame(void);
  * console, mmx_msu_after_load(false). */
 bool mmx_msu_spc_stale(void);
 void mmx_msu_after_load(bool spc_stale);
+/* Rebobinar: a cada estado que volta, a faixa fica parada onde está; no fim,
+ * segue dali se ainda é a música da cena, ou troca. */
+void mmx_msu_rewind(bool spc_stale);
+void mmx_msu_rewind_end(void);
 
 #endif

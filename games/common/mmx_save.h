@@ -60,5 +60,8 @@ bool mmx_save_after_frame(void);
 /* Lê o arquivo e arma o carregamento; quem chama reinicia o console em
  * seguida. false se não há arquivo válido. */
 bool mmx_save_load(void);
+/* O mesmo com um progresso dado (treino de chefes), sem ler nem gravar o
+ * arquivo. */
+void mmx_save_load_values(const uint8_t *v);
 
 #endif

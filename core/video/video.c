@@ -408,7 +408,7 @@ static struct {
   GLuint font_tex, white_tex;
   float font_u, font_v; /* tamanho de uma célula no atlas, em UV */
   int font_per_row;
-  GLuint images[32]; /* video_image_create */
+  GLuint images[96]; /* video_image_create */
   int nimages;
   GLuint heavy_tex; /* fonte pesada (títulos) */
   float heavy_u, heavy_v;
@@ -930,6 +930,14 @@ int video_image_create(const uint32_t *rgba, int w, int h) {
   if (V.nimages >= (int)(sizeof(V.images) / sizeof(V.images[0])) || w <= 0 || h <= 0) return -1;
   V.images[V.nimages] = make_texture(w, h, GL_RGBA8, GL_RGBA, rgba, GL_NEAREST);
   return V.nimages++;
+}
+
+void video_image_update(int image, const uint32_t *rgba, int w, int h) {
+  if (image < 0 || image >= V.nimages || w <= 0 || h <= 0) return;
+  flush(); /* o que já foi pedido usa o conteúdo antigo */
+  glBindTexture(GL_TEXTURE_2D, V.images[image]);
+  glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+  glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, rgba);
 }
 
 void video_draw_image(int image, float x, float y, float w, float h, uint32_t tint) {

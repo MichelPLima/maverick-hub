@@ -15,6 +15,10 @@ void save_icon_show(void);
 /* Desenha, se estiver na hora (depois de video_begin, antes de video_end). */
 void save_icon_draw(void);
 
+/* Rebobinando: duas setas para trás no alto da imagem e quantos segundos ainda
+ * dá para voltar. */
+void rewind_icon_draw(float seconds);
+
 #ifdef __cplusplus
 }
 #endif

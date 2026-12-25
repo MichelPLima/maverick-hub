@@ -127,6 +127,9 @@ const uint8_t *ppu_color_map(int *width, int *height);
  * tocam (o original para em 32 sprites e 34 tiles de 8 pixels). As flags de
  * excesso que o jogo lê em $213E seguem as do original. Padrão true. */
 void ppu_sprite_limit_set(bool on);
+/* Avanço rápido: não desenha as linhas (a imagem fica como estava). O jogo lê
+ * as mesmas flags. */
+void ppu_skip_set(bool on);
 
 /* 120 fps: grava os registradores de cada linha e o OAM de cada quadro. */
 #include <stdbool.h>

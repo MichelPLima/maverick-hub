@@ -286,6 +286,17 @@ const uint16_t *snes_frame_cgram(void) {
   return snes ? snes->ppu->cgram : NULL;
 }
 
+const uint8_t *snes_frame_vram(void) {
+  Snes *snes = snesrecomp_get_snes();
+  return snes ? (const uint8_t *)snes->ppu->vram : NULL;
+}
+
+const uint8_t *snes_frame_rom(uint32_t *size) {
+  Snes *snes = snesrecomp_get_snes();
+  if (size) *size = snes && snes->cart ? (uint32_t)snes->cart->romSize : 0;
+  return snes && snes->cart ? snes->cart->rom : NULL;
+}
+
 void snes_frame_run(void) {
   Snes *snes = snesrecomp_get_snes();
   if (!snes) return;
@@ -339,6 +350,8 @@ int snes_frame_bg_height(int layer) {
   Snes *snes = snesrecomp_get_snes();
   return snes && layer >= 0 && layer < 4 && snes->ppu->bgLayer[layer].tilemapHigher ? 512 : 256;
 }
+
+void snes_frame_set_skip(bool on) { ppu_skip_set(on); }
 
 void snes_frame_set_wide(int extra) { ppu_wide_set_extra(extra); }
 

@@ -38,6 +38,11 @@ typedef int (*MmxItemsMissing)(const uint8_t *ram, MmxItem out[MMX_ITEMS_MAX]);
 /* Registra o desenho por cima da imagem larga (snes_frame_set_overlay). */
 void mmx_items_init(MmxItemsMissing missing);
 void mmx_items_leave(void);
+/* O desenho do meio do emblema, 12 x 10 pixels RGBA (0 = transparente), para
+ * outras telas. */
+#define MMX_ITEM_GLYPH_W 12
+#define MMX_ITEM_GLYPH_H 10
+void mmx_items_glyph(MmxItem item, uint32_t out[MMX_ITEM_GLYPH_W * MMX_ITEM_GLYPH_H]);
 void mmx_items_set_enabled(bool on);
 
 #endif
