@@ -4,8 +4,9 @@ Pedido do usuário em 16/12/2026: salvamento automático, com o disquete no
 canto superior direito, a cada item especial e a cada fim de fase, e uma
 opção de save state. Decidido com ele: o salvamento guarda só o progresso,
 como a senha, e carregar volta à seleção de fases (o item pego fica salvo
-mesmo saindo da fase); carregar fica no menu de pausa; o save state tem um
-lugar só.
+mesmo saindo da fase); carregar fica no menu de pausa. O save state tinha um
+lugar só; desde 24/12/2026 tem seis e há o rebobinar (pedido do usuário). Vale
+para os três jogos.
 
 ## Salvamento automático
 
@@ -82,10 +83,16 @@ jeito de continuar o jogo salvo.
 
 ## Save state
 
-Menu de pausa, "Salvar estado" e "Carregar estado", e F5 e F8 no teclado.
-Um lugar só: `mmx1-estado.sav` (save state do LakeSnes) e, ao lado,
-`mmx1-estado.msu` (um byte: o SPC está calado porque a música vai pelo
-MSU-1). Ao carregar, a faixa do MSU-1 recomeça do início; gravado com a
+Menu de pausa, "Salvar estado" e "Carregar estado": uma tela com seis lugares,
+cada um com a imagem do momento, a fase e a data (core/ui/slots.c,
+backends/snes/app/snes_slots.c). Trocar um lugar ocupado que não é o último
+usado pede confirmação. F5 e F8 no teclado salvam e carregam direto no último
+lugar usado (`<jogo>.state_slot`).
+
+Arquivos na pasta de dados: `mmx1-estado.sav` (o lugar 1, o mesmo arquivo de
+antes), `mmx1-estado-2.sav` a `-6.sav`; ao lado de cada um, `.img` (miniatura
+de 128 x 112, fase e data) e `.msu` (um byte: o SPC está calado porque a música
+vai pelo MSU-1). Ao carregar, a faixa do MSU-1 recomeça do início; gravado com a
 música no SPC, ela continua lá.
 
 Os dois (salvamento e estado) só existem com o jogo interpretado (`--recomp
@@ -96,9 +103,32 @@ O disquete é desenhado pelo core (core/ui/save_icon.c, arte própria) por
 cima da imagem do jogo, no canto superior direito, por 1,6 s e some em 0,4
 s. Cabe acima da linha 12, onde começam os itens da fase no widescreen.
 
+## Rebobinar
+
+`game.rewind` (padrão off; menu Geral > Rebobinar). Segurar R no teclado, L2 no
+controle ou o botão de setas acima do direcional, no toque. Um aviso no alto
+mostra quantos segundos ainda dá para voltar.
+
+backends/snes/snes_rewind.c guarda um estado a cada dois quadros, como
+diferença (XOR + RLE) para o seguinte, num anel de 32 MiB: uns 5 KB por estado
+e 0,05 ms por quadro nesta máquina, o que dá alguns minutos. Para isso o
+statehandler.c do LakeSnes tem uma versão nossa que copia as memórias de uma
+vez (backends/snes/lakesnes/statehandler.c).
+
+O som cala enquanto volta. A música do SPC segue do ponto certo, porque o
+estado inclui o SPC; a faixa do MSU-1 recomeça se a volta passou pelo começo
+dela e segue de onde estava se não passou. No treino de chefes, voltar para
+antes do golpe final desfaz a vitória ou a derrota, e não dá para voltar para
+antes da luta.
+
+Conferido nos três jogos em 24/12/2026: imagem, sequência do jogo depois de
+voltar e som gravado, com e sem MSU-1 (`MMX_REWIND_AT`).
+tests/snes/test_rewind.c compara byte a byte os estados devolvidos.
+
 ## Falta
 
 - Ver uma coleta de item de verdade gravando (nos testes a mudança foi feita
   com `MMX_RAM_POKE`; nenhum trajeto gravado pega item).
 - MSU-1 depois de carregar o estado: não testado com um pacote.
 - Android: sem F5/F8; só pelo menu.
+- Rebobinar: custo não medido no Odin.

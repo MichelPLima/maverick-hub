@@ -130,8 +130,8 @@ Tipos levantados nas oito fases e nas dos X-Hunters, para o brilho
 - Efeitos que brilham: 01 faísca, 02 explosão, 0B estouro, 26 fogo no chão, 3A
   orbe de luz.
 
-Os aprimoramentos visuais são os do X1 (docs/context/mmx1-brilho.md), menos
-"Cenário que brilha": ele depende de um catálogo por fase, que não foi feito.
+Os aprimoramentos visuais são os do X1 (docs/context/mmx1-brilho.md). O
+"Cenário que brilha" veio depois; ver a seção dele, abaixo.
 
 ## Senha
 

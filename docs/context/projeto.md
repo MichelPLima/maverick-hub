@@ -67,8 +67,10 @@ Modo 120 fps por interpolação.
 MSU-1 com faixas remasterizadas fornecidas pelo usuário.
 Filtros: pixel perfect, CRT, scanlines.
 HUD redesenhado em alta resolução: tentado e retirado em 15/12/2026 (sem o rosto do X, as versões ficaram genéricas; ver docs/context/mmx1-hud.md).
-Roda de armas e uso de sub-tank por atalho, sem pausar.
-Save em arquivo no lugar das senhas do X1–X3, mais save states.
+Roda de armas e uso de sub-tank por atalho, sem pausar: feito nos três em 24/12/2026 (docs/context/roda-de-armas.md).
+Save em arquivo no lugar das senhas do X1–X3, mais save states: feito. Desde 24/12/2026, seis lugares e rebobinar (docs/context/mmx1-salvamento.md).
+Treino de chefes: feito nos três em 24/12/2026 (docs/context/treino-de-chefes.md).
+Modo Original / Remaster no hub, remapear botões e vibração: feitos em 24/12/2026 (docs/context/modo-e-controles.md).
 Rastreador de upgrades por fase: feito no X1 em 16/12/2026, dentro do widescreen (os itens que faltam na fase aparecem na margem; docs/context/mmx1-widescreen.md, "Itens da fase"); no X2 e no X3 em 24/12/2026.
 Remoção do limite de sprites por linha (fim do flicker).
 Remoção do slowdown: feita nos três jogos. Desde 24/12/2026 já vem ligada e fora do menu (decisão do usuário); `mmxN.slowdown = on` volta ao original.

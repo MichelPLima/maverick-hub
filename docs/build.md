@@ -52,7 +52,7 @@ build\windows-msvc\Release\maverick-hub.exe "roms\Mega Man X3 (USA).sfc"
 
 O jogo é descoberto pelo SHA-256 da ROM, conferido contra os `games/*/config/rom.toml`; `--game mmx1`, `mmx2` ou `mmx3` escolhe sem depender dela. Sem o caminho da ROM (e sem `--headless`), abre o hub: a ROM pode ser arrastada para a janela e fica guardada nas opções.
 
-A janela, o vídeo, o áudio e a entrada são do core do hub (core/host, core/video, core/audio, core/input); o snesrecomp roda sempre headless por baixo. No hub, Tab (Y no controle, ou a engrenagem de cada jogo no toque) abre as opções do jogo antes de jogar. No jogo: Esc ou F1 abre o menu de opções (pausa), F2 troca o filtro, F3 a proporção, F11 tela cheia, F12 grava uma captura na pasta de dados do usuário, F5 salva o estado e F8 carrega (um lugar só, também no menu: Salvar estado, Carregar estado).
+A janela, o vídeo, o áudio e a entrada são do core do hub (core/host, core/video, core/audio, core/input); o snesrecomp roda sempre headless por baixo. No hub, Tab (Y no controle, ou a engrenagem de cada jogo no toque) abre as opções do jogo antes de jogar. No jogo: Esc ou F1 abre o menu de opções (pausa), F2 troca o filtro, F3 a proporção, F11 tela cheia, F12 grava uma captura na pasta de dados do usuário, F5 salva o estado e F8 carrega (no último lugar usado; o menu mostra os seis). Com as opções ligadas: segurar R (L2 no controle) rebobina; as teclas de 0 a 9 trocam de arma, T usa o sub-tanque e o analógico direito abre a roda de armas. No hub, M (X no controle) troca entre Original e Remaster.
 
 ### Opções (maverick-hub.cfg)
 
@@ -99,7 +99,13 @@ As opções `mmx1.*` da tabela valem para os outros jogos com o nome deles no co
 | `mmx1.msu1.prefix` | (descoberto) | arquivos `<prefixo>-<n>.pcm` na pasta antiga |
 | `mmx1.msu1.volume` | 80 | volume das faixas |
 | `mmx1.msu1.track.XX` | $XX − $10 (de $11 a $30) | faixa da música $XX do jogo; 0 deixa a música no SPC |
-| `input.kb.<BOTÃO>`, `input.pad.<BOTÃO>` | | teclas e botões (B Y SELECT START UP DOWN LEFT RIGHT A X L R) |
+| `mmx1.weapon_wheel` | off, on | roda de armas e sub-tanque sem pausar (ver `docs/context/roda-de-armas.md`); menu Melhorias > Roda de armas |
+| `mmx1.state_slot` | 1 (1-6) | lugar do F5 e do F8: o último usado |
+| `mmx1.training.boss`, `.weapon`, `.gear` | | última escolha do treino de chefes (nomes do chefe e da arma; full ou none) e, em `mmx1.training.best.<n>`, o recorde de cada chefe em quadros (ver `docs/context/treino-de-chefes.md`) |
+| `game.rewind` | off, on | rebobinar segurando um botão (ver `docs/context/mmx1-salvamento.md`); menu Geral > Rebobinar |
+| `input.kb.<BOTÃO>`, `input.pad.<BOTÃO>` | | teclas e botões (B Y SELECT START UP DOWN LEFT RIGHT A X L R REWIND); menu Controle > Botões |
+| `input.rumble` | off, on | vibração no dano, na morte, no tiro carregado e nas explosões; menu Controle > Vibração |
+| `custom.*` | | as escolhas do modo Personalizado, guardadas ao trocar para Original ou Remaster (ver `docs/context/modo-e-controles.md`) |
 | `input.touch` | auto, on, off | controle na tela (auto: aparece no Android ou depois de um toque; some com controle ou teclado) |
 | `video.perf_hud` | on, off | painel de desempenho: quadros do jogo por segundo, imagens diferentes por segundo (120 com o 120 fps funcionando), tempo da emulação, taxa da tela |
 | `rom.mmx1`, `rom.mmx2` | | caminho da ROM escolhida no hub |
@@ -145,6 +151,13 @@ Variáveis de depuração (os endereços dos exemplos são do X1; os dos outros 
 - `MMX_MOTION_OFF=1`: o quadro do meio do 120 fps volta a casar os sprites só pelo desenho, sem o movimento dado pelo jogo (docs/context/mmx1-120fps.md).
 - `MMX_GLOW_OBJS="1428-1628,1928-1D08:02"`: com o brilho dos tiros ligado, faz brilhar só os objetos dessas faixas de endereço (com `:tipo`, só os de +$0A igual), para descobrir o que é cada fila. `MMX_GLOW_LOG=1` escreve no stderr cada objeto desenhado por $80D6A7 (endereço, tipo e +$0B); junto com `MMX_PC_TRACE=80D6A7` dá o quadro.
 - `MMX_REVEAL_LOG=1`: com a luz no cenário ligada, escreve no stderr cada imagem em que o escuro por subtração de cor é revelado pela luz (fase, cor fixa, camadas: fundo e BG1 a BG4). Só com janela (a luz roda na apresentação). `MMX_PPU_INFO` também mostra a matemática de cor e as janelas da PPU.
+- `MMX_ACTIONS="N:nome,..."`: a N-ésima volta do laço recebe uma ação de menu (up, down, left, right, accept, back, menu, options, profile, save, load, quit); `tecla.Nome` aperta uma tecla (nome da SDL). Conta desde a abertura, no hub e no jogo. Só com janela.
+- `MMX_MENU_SHOT="N:arquivo.png"`: captura a janela na N-ésima volta com o menu aberto e sai. `MMX_HUB_TEST_AT=N`: a captura do `MMX_HUB_TEST` espera N voltas do hub.
+- `MMX_REWIND_AT="a-b,..."`: segura o rebobinar nas voltas a a b (com `game.rewind=on`). `MMX_STATE_AT` aceita o lugar no fim: `s:N:lugar`.
+- `MMX_WHEEL_STICK="quadro-quadro:x:y,..."` e `MMX_WHEEL_AT="quadro:vaga,..."`: roda de armas pelo analógico e pelos atalhos (100 = sub-tanque).
+- `MMX_TRAINING="quadro:chefe:arma:full|none"`: começa o treino nesse quadro; `MMX_TRAINING_SHOT=arquivo.png` captura a tela de preparação.
+- `MMX_RUMBLE_TRACE=1`: escreve cada vibração pedida.
+- `MMX_RAM_WATCH="D1,1F7A,..."`: escreve cada mudança desses bytes da WRAM e o PC de quem escreveu (deixa a emulação mais lenta).
 - `MMX_OBJ_TRACE=arquivo`: registra o nascimento e o fim dos objetos (posição em relação à câmera e id) e as mudanças de vida do X (`vidaX`) e dos inimigos (`vidaI`).
 
 Senhas: `python -I games/mmx1/scripts/password_pad.py 844121764423` gera o trajeto que digita a senha (as instruções estão no começo do script). 8441 2176 4423 leva à seleção de fases com os oito chefes vencidos.

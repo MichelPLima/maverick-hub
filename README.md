@@ -6,13 +6,17 @@ Maverick Hub é um hub de recompilações estáticas da série Mega Man X (X1 a 
 
 Por cima do jogo vem um remaster opcional. As melhorias começam desligadas, e o jogo original continua acessível. A exceção é a lentidão do console nas cenas cheias, que já vem retirada (`mmx1.slowdown = on` no arquivo de opções a devolve):
 
+- uma chave no hub, Original ou Remaster, liga ou desliga de uma vez as melhorias recomendadas;
 - widescreen real (o cenário e os objetos são preparados além dos 256 pixels da tela original);
 - 120 fps por interpolação, em telas de 120 Hz;
 - mods instalados pelo próprio app: músicas MSU-1 e traduções (.ips/.bps) fornecidas pelo usuário;
 - cinco níveis de dificuldade, de "Muito fácil" a "Pesadelo Maverick";
 - filtros (nítido, scanlines, CRT);
 - hub com seleção de jogo e opções de cada jogo antes de jogar, em português, inglês e espanhol;
-- controles de toque e de gamepad.
+- roda de armas e sub-tanque sem pausar;
+- salvamento automático no lugar da senha, seis save states e rebobinar;
+- treino de chefes: escolha o chefe e a arma e vá direto para a luta;
+- controles de toque, teclado e gamepad, com botões configuráveis e vibração.
 
 O jogo não é distribuído. O usuário fornece a própria ROM (X1 a X3, SNES) ou imagem de disco (X4 a X6, PS1); o app confere o SHA-256 e gera o código localmente. Nenhuma arte, música ou fonte da Capcom faz parte do repositório.
 
@@ -26,13 +30,17 @@ Maverick Hub is a hub of static recompilations of the Mega Man X series (X1 to X
 
 On top of the game comes an optional remaster. Enhancements start off, and the original game is always available. The one exception is the console's slowdown in busy scenes, which is already removed (`mmx1.slowdown = on` in the options file brings it back):
 
+- one switch in the hub, Original or Remaster, turns the recommended enhancements on or off at once;
 - true widescreen (scenery and objects are prepared beyond the original 256-pixel screen);
 - 120 fps through interpolation, on 120 Hz displays;
 - mods installed from the app itself: MSU-1 music and translations (.ips/.bps) supplied by the user;
 - five difficulty levels, from "Very easy" to "Maverick Nightmare";
 - filters (sharp, scanlines, CRT);
 - a hub to pick the game and set each game's options before playing, in Portuguese, English and Spanish;
-- touch and gamepad controls.
+- weapon wheel and sub-tanks without pausing;
+- autosave in place of passwords, six save states and rewind;
+- boss practice: pick the boss and the weapon and go straight to the fight;
+- touch, keyboard and gamepad controls, with configurable buttons and rumble.
 
 The game is not distributed. Users supply their own ROM (X1 to X3, SNES) or disc image (X4 to X6, PS1); the app checks its SHA-256 and generates the code locally. No Capcom art, music or fonts are part of this repository.
 

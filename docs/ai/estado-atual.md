@@ -1,5 +1,7 @@
 # Estado atual
 
+**24/12/2026, 22h: as cinco sugestões de melhoria estão prontas nos três jogos** (branch `feat/mmx3`, commits locais, sem push). Modo Original / Remaster no hub, roda de armas, seis lugares de save com rebobinar, remapear botões com vibração, e treino de chefes. O resumo está em "Cinco melhorias de 24/12", no fim de "Feito". APK novo (21:59) testado no emulador e instalado no Odin às 22:07, com o aval do usuário (ainda não aberto lá).
+
 **24/12/2026, noite: os três jogos ficaram com as mesmas opções** (branch `feat/mmx3`, commits locais, sem push). A pedido do usuário: "Itens da fase" e "Cenário que brilha" no X2, "Sem lentidão" sempre ligado e fora do menu nos três, e a segunda metade da fase do Spark Mandrill (X1) revista em widescreen. O resumo está em "Segundo pedido de 24/12", no fim de "Feito". APK novo (20:29) instalado no Odin em 24/12, 20:36 (ainda não aberto lá).
 
 **24/12/2026: o X3 entrou no hub** (branch `feat/mmx3`, commits locais, sem push). Roda no desktop com todas as melhorias do X1. O resumo está em "X3 no hub", no fim de "Feito"; o motor, em docs/context/mmx3-motor.md. O APK das 18:24, com os três jogos mas sem o segundo pedido de 24/12, foi instalado no Odin às 18:42 (ainda não aberto lá). O usuário vai jogar os três no Odin antes de uma v1 pública.
@@ -226,6 +228,16 @@ O trabalho da V1 até o segundo retorno do Odin está commitado (e3c8afd e os do
   - **Defeito achado no Android e corrigido**: depois de sair (pelo hub ou por "Sair do jogo"), abrir o app de novo fechava na hora, porque o Android reaproveitava o processo e o main nativo rodava outra vez com as variáveis da vez anterior. Agora o processo acaba com a atividade (`onDestroy` em HubActivity.java).
   - **APK**: 24/12, 20:29, em platform/android/app/build/outputs/apk/release, SHA-256 dc2fa145…c59b6b04. No emulador: X2 no Crystal Snail (cristais brilhando, emblemas; visto no APK das 20:21, igual fora o HubActivity), X3 no Toxic Seahorse, X1 até a abertura, sair e reabrir das duas formas; nenhum bloco das ROMs dentro dele. Instalado no Odin às 20:36.
 
+- **Cinco melhorias de 24/12 (sugeridas pelo assistente e aprovadas pelo usuário: "Gostei de todas, mas a roda de armas faz parte do remaster")**. Branch `feat/mmx3`, commit ad7021e. Tudo desligado por padrão.
+  - **Original / Remaster**: chave no alto do hub (M, X no controle, toque) e item "Modo" no menu. Remaster liga widescreen, 120 fps, sprites sem limite, salvamento automático, roda de armas e os aprimoramentos visuais dos três jogos; as escolhas feitas à mão ficam guardadas em "Personalizado" (docs/context/modo-e-controles.md).
+  - **Roda de armas e sub-tanque sem pausar**: analógico direito, teclas 0 a 9 e T, ou o botão no toque (docs/context/roda-de-armas.md).
+  - **Seis lugares de save state**, com imagem, fase e data, e **rebobinar** segurando R, L2 ou o botão no toque (docs/context/mmx1-salvamento.md). O arquivo do lugar único de antes é o lugar 1.
+  - **Remapear botões** (teclado e controle) e **vibração** (docs/context/modo-e-controles.md).
+  - **Treino de chefes**: os oito chefes de cada jogo, com a arma e o equipamento escolhidos, relógio e recorde (docs/context/treino-de-chefes.md).
+  - **Conferido no desktop**: regressão do X1 e do X2 em 4:3 e widescreen com o executável final, 1.196 arquivos de RAM e imagem, todos iguais; comparador com a ROM, 0 divergências em 9 trajetos do X1, 11 do X2 e 10 do X3; ctest 9/9 em Debug (o novo é `rewind`); 24 chefes com os dois equipamentos; vitória, derrota, sair para a partida e para o hub; rebobinar nos três jogos, com e sem MSU-1, com o som gravado; roda na pausa, com o Zero e na demonstração; captura e troca de teclas; telas nos três idiomas.
+  - **Achados e corrigidos nos testes**: a luta do Magna Centipede terminava sozinha (as armas eram dadas antes de ele se montar); rebobinar até antes da luta contaria como vitória; roda e vibração agiam na demonstração do título.
+  - **APK**: 24/12, 21:59, em platform/android/app/build/outputs/apk/release (9,3 MB), SHA-256 cd9f4d05…c443d99ef6. No emulador: chave do hub por toque e gravada, X1 com o Remaster em widescreen, roda e rebobinar por toque, salvar no lugar 2, tela de botões, treino do Blast Hornet pelo hub e a volta ao hub; nenhum bloco das ROMs dentro dele. Instalado no Odin às 22:07, por cima do das 20:29; os 46 arquivos de dados do app conferidos iguais depois (cópia deles e do APK anterior em scratch/odin_2412_22h).
+
 ## Resultado atual
 
 - 15/12/2026, terceiro retorno: o gen foi refeito com as rotinas dos ganchos novos fora (415 rotinas). Com `--recomp on --fibers on --compare 5`: intro 0 divergências (9000 quadros, depois dos mods também), menus 0 (do estado 1700), fases 1, 3 e 6 0. ctest 5/5.
@@ -273,6 +285,7 @@ Resultado anterior (14/12/2026):
 
 ## Quebrado ou em aberto
 
+- **Cinco melhorias de 24/12**: nada visto no Odin. A vibração só foi conferida pelo registro (`MMX_RUMBLE_TRACE`), nunca sentida; o botão do controle no remapeamento não foi testado com um controle de verdade; o custo do rebobinar no Odin não foi medido (0,05 ms por quadro no PC). Nenhuma luta do treino foi jogada à mão.
 - **X3**: nenhuma fase foi jogada até o fim com o controle; as cenas adiante foram vistas por ponto de retorno, save state e escrita na RAM. Nada visto no Odin.
 - **X2**: nenhuma fase foi jogada até o fim. Os trajetos cobrem o começo de cada uma; corredores, chefes, X-Hunters, revanche e Sigma foram vistos por ponto de retorno e escrita na RAM. Pegar um item de verdade com o salvamento ligado não foi visto (vencer um chefe foi: o Wheel Gator). Salas dos X-Hunters nas fases da Moth, da Centipede e do Gator não vistas em widescreen. MSU-1: numeração conferida só nas músicas dos trajetos. Nada visto no Odin.
 - **Custo do código recompilado**: ligado (`--recomp on --fibers on`), a emulação fica mais cara que no interpretador, nos dois jogos (X1 na fase 4: 9,9 contra 6,5 ms por quadro no PC; X2 no Bubble Crab: 10,7 contra 8). Medido em 24/12/2026, causa não investigada.
@@ -313,6 +326,7 @@ Em 24/12/2026 o usuário decidiu que os três jogos rodam sempre sem a lentidão
 
 ## Próximo passo
 
+0. **Cinco melhorias (24/12/2026)**: o APK das 21:59 está no Odin. O usuário confere lá a chave Remaster, a roda no analógico direito, rebobinar no L2, a vibração, o remapeamento com o controle embutido e uma luta do treino até o fim.
 0. **X3 (24/12/2026)**: o usuário joga X1, X2 e X3 no Odin e anota o que quebrar; é a jogada final antes da v1 pública. O APK instalado é o das 20:29 (SHA-256 dc2fa145...), com o segundo pedido de 24/12, posto às 20:36 com o aval dele; antes, com o executável final, comparador com 0 divergências nos três jogos e ctest 8/8 em Release; dados do aparelho conferidos iguais depois (cópia em scratch/odin_2412_noite). As ROMs originais do X2 e do X3 estão na pasta Download do Odin (as da pasta MSU-1 do cartão são modificadas e o hub as recusa). Ele precisa escolhê-las no hub e ligar as melhorias de cada um, que começam desligadas.
 0. **X2 (24/12/2026)**: APK instalado no Odin; falta o usuário escolher a ROM do X2 no hub e jogar. Lá, conferir widescreen, 120 fps, som e o custo por quadro. O X1 também deve ser reaberto, porque o programa mudou por baixo. Se estiver certo, levar a `feat/mmx2` para a main. Depois: trajetos que joguem as fases até o fim.
 0. Retorno do Odin de 18/12/2026 (Ride Armor, coração, cápsula, pausa, navio, mais o céu e o navio da superfície do Launch Octopus) e a sombra do X, com o começo da fase em espelho: commit 4a8d719 e APK de 18/12, 13:21, instalado no Odin. Falta o usuário conferir lá (ligar "Sombra do X" e ver como fica).
