@@ -271,6 +271,10 @@ bool psx_boot_disc(Psx *p, char *exe_name, size_t n);
 bool psx_load_exe(Psx *p, const uint8_t *exe, size_t size);
 /* Roda até o próximo vblank. O som sai em host.audio. */
 void psx_run_frame(Psx *p);
+/* Um passo do laço de psx_run_frame (um bloco, uma chamada do kernel ou os
+ * aparelhos), para o comparador de tools/psx-run. */
+void psx_begin_frame(Psx *p);
+void psx_step(Psx *p);
 /* Lê um arquivo do disco (até max bytes). Devolve o tamanho, 0 se não há. */
 uint32_t psx_disc_file(Psx *p, const char *path, uint32_t *lba, uint8_t *out, uint32_t max);
 

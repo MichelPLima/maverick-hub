@@ -73,6 +73,23 @@ if(MMX_BUILD_TOOLS)
   target_compile_options(psx-run PRIVATE ${MMX_WARNINGS})
 endif()
 
+# Código gerado do disco (tools/recompiler/psx_recomp.py). Fica fora do git;
+# sem ele o jogo roda no interpretador.
+file(GLOB MMX4_GEN CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/games/mmx4/gen/mmx4_gen_*.c")
+if(MMX4_GEN)
+  add_library(mmx4_gen STATIC ${MMX4_GEN})
+  target_link_libraries(mmx4_gen PUBLIC mmx_psx)
+  target_compile_definitions(mmx4_gen INTERFACE MMX4_HAS_GEN=1)
+  # O C gerado não segue o /W4 do projeto.
+  target_compile_options(mmx4_gen PRIVATE $<IF:$<C_COMPILER_ID:MSVC>,/W1;/MP,-w>)
+  if(TARGET psx-run)
+    target_link_libraries(psx-run PRIVATE mmx4_gen)
+  endif()
+  message(STATUS "mmx4: usando código gerado em games/mmx4/gen")
+else()
+  message(STATUS "mmx4: sem código gerado; só o interpretador")
+endif()
+
 # --- backend SNES e jogos ----------------------------------------------------
 
 if(MMX_BUILD_GAMES)

@@ -1,0 +1,13 @@
+# Regras da recompilação do X4 (tools/recompiler/psx_recomp.py).
+
+[recomp]
+prefix = "mmx4"
+exe = "SLUS_005.61"
+exe_sha256 = "dae43d44a9f3176208830ddbba0607bb627ebcd7faf9b36fc03dd0ffda34d2e8"
+files = 16          # em quantos arquivos dividir o C gerado
+
+# Onde fica o código. Antes dele estão as tabelas dos switches e depois os dados.
+text = ["80011B8C", "800EE40C"]
+
+# Rotinas que ficam no interpretador.
+exclude = []

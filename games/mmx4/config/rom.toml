@@ -1,0 +1,11 @@
+# Disco base do Mega Man X4 (X4).
+# O disco não vai para o repositório: o usuário o fornece e o hub confere o hash.
+
+[rom]
+title = "Mega Man X4 (USA)"
+region = "USA"
+revision = 0
+format = "bin"     # setores crus de 2352 bytes, uma faixa
+size = 592217136   # bytes (251.793 setores)
+sha256 = "3ceab06ac99add4035f912188bcbf5b16c02056f46a33d38ff0c8dbce6cb613b"
+serial = "SLUS-00561"

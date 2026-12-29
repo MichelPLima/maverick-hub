@@ -68,29 +68,35 @@ void psx_poll(Psx *p) {
   if ((p->istat & p->imask) && (p->sr & 0x401u) == 0x401u && !p->k.in_exception) psx_bios_interrupt(p);
 }
 
-void psx_run_frame(Psx *p) {
+void psx_step(Psx *p) {
+  if (p->cycles >= p->next_event) {
+    psx_poll(p);
+    return;
+  }
+  uint32_t f = p->pc & 0x1FFFFFFFu;
+  if (f < 0x10000u) {
+    psx_bios_exec(p);
+    return;
+  }
+  if (p->host.native && f < PSX_RAM_SIZE) {
+    PsxBlockFn fn = p->host.native[f >> 2];
+    if (fn) {
+      p->host.native_blocks++;
+      fn(p);
+      return;
+    }
+  }
+  psx_interp_block(p);
+}
+
+void psx_begin_frame(Psx *p) {
   p->host.frame_done = false;
   p->host.audio_frames = 0;
-  while (!p->host.frame_done) {
-    if (p->cycles >= p->next_event) {
-      psx_poll(p);
-      continue;
-    }
-    uint32_t f = p->pc & 0x1FFFFFFFu;
-    if (f < 0x10000u) {
-      psx_bios_exec(p);
-      continue;
-    }
-    if (p->host.native && f < PSX_RAM_SIZE) {
-      PsxBlockFn fn = p->host.native[f >> 2];
-      if (fn) {
-        p->host.native_blocks++;
-        fn(p);
-        continue;
-      }
-    }
-    psx_interp_block(p);
-  }
+}
+
+void psx_run_frame(Psx *p) {
+  psx_begin_frame(p);
+  while (!p->host.frame_done) psx_step(p);
   psx_spu_sync(p);
 }
 
