@@ -114,7 +114,14 @@ adb shell am start -n org.maverickhub.app/.HubActivity --es args "'--recomp on -
 - Disco escolhido pelo seletor do sistema, copiado e conferido. O `.cue`, um arquivo de 20 MB que não é o jogo e o disco entregue com o X1 escolhido tiveram o tratamento certo.
 - O X4 abre com o código recompilado. Andar, pular, carregar o tiro e abrir o menu por toque funcionam. Uma tradução PPF de teste, instalada pelo seletor, entrou no jogo.
 - Emulação em 3,3 a 4,3 ms por quadro no original e 8 ms com todas as melhorias ligadas (1,1 ms é do rebobinar). O X1, no mesmo APK e no mesmo emulador, leva 7,6 a 8,5 ms.
-- Não testado: aparelho arm64 de verdade, som, controle, 120 fps numa tela de 120 Hz. **Não instalado no Odin.**
+- Não testado: aparelho arm64 de verdade, som, controle, 120 fps numa tela de 120 Hz (o arm64 veio depois, abaixo).
 - **Versão do app**: aqui o `build.gradle` diz versionCode 1. O emulador `mmxhub_test` tinha um Maverick Hub 0.9.0 com versionCode 2, instalado em 29/12/2026, 16:00, que não saiu deste repositório. O Android recusa pôr um versionCode menor por cima (`INSTALL_FAILED_VERSION_DOWNGRADE`): antes de instalar num aparelho, confira o que há lá com `adb shell dumpsys package org.maverickhub.app` e não desinstale, porque isso apaga os salvamentos. Os testes daqui foram num emulador à parte.
+
+### No Odin 2 Portal (29/12/2026)
+
+- APK das 20:12 (SHA-256 `12258fe5…2a61de`) instalado por cima da versão 0.1 de 24/12; os dados do app ficaram iguais.
+- X4 rodado sem janela e sem som (`--headless`, pelos argumentos do `am start`) até o quadro 5300: estado da máquina e imagem iguais byte a byte aos do PC, no original e com as melhorias.
+- Emulação: 1,1 ms por quadro no original; com tudo ligado, 2,2 ms mais 0,2 ms do rebobinar. Não inclui o desenho na tela.
+- Falta ver a imagem, o som, o controle e os 120 fps.
 
 O ícone do app sai de `tools/art/app_icon.py` (desenho próprio com a fonte pesada do core), que grava os `res/mipmap-*/ic_launcher.png`.
