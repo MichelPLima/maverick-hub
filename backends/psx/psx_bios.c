@@ -167,8 +167,12 @@ static void card_event_later(Psx *p, uint32_t cls, uint32_t spec) {
   p->k.card_spec = spec;
   psx_event_set(p, PSX_EV_CARD, p->cycles + CARD_DELAY);
 }
-/* O aviso do cartão entra como a interrupção do controle. */
-void psx_bios_card_event(Psx *p) { psx_irq_raise(p, PSX_IRQ_SIO); }
+/* O aviso do cartão entra como a interrupção do controle. Como na BIOS, ela
+ * fica liberada só enquanto o cartão trabalha: o jogo não mexe na máscara. */
+void psx_bios_card_event(Psx *p) {
+  p->imask |= PSX_IRQ_SIO;
+  psx_irq_raise(p, PSX_IRQ_SIO);
+}
 
 /* --- controle ---------------------------------------------------------------------- */
 
@@ -246,6 +250,7 @@ static void irq_continue(Psx *p) {
         if (k->card_cls) {
           uint32_t cls = k->card_cls;
           k->card_cls = 0;
+          p->imask &= ~PSX_IRQ_SIO;
           if (deliver(p, cls, k->card_spec)) return;
         }
         continue;

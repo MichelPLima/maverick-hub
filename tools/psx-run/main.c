@@ -13,11 +13,17 @@
  *     --load arquivo       começa de um estado
  *     --ram N:arquivo      RAM (2 MB) no fim do quadro N
  *     --card arquivo       memory card 1 (criado se não existir)
+ *     --poke N[-M[/P]]:endereço=valor[,endereço=valor...]
+ *                          escreve na RAM antes dos quadros pedidos; 2, 4 ou 8
+ *                          dígitos hexadecimais escrevem 1, 2 ou 4 bytes
+ *     --monkey N:semente   do quadro N em diante aperta botões sozinho, sempre
+ *                          do mesmo jeito para a mesma semente
  *     --coverage arquivo   endereços dos blocos que rodaram
  *     --hash N             resumo do estado a cada N quadros
  *     --native 1           usa o código gerado (games/mmx4/gen)
  *     --compare 1          roda também no interpretador e para na primeira
  *                          diferença de estado (sai com 3)
+ *     --compare-from N     o mesmo, comparando só do quadro N em diante
  *     --log bios,cd,irq
  */
 #include <stdio.h>
@@ -38,8 +44,8 @@ typedef struct At {
   const char *path;
 } At;
 #define MAX_AT 32
-static At s_shot[MAX_AT], s_vram[MAX_AT], s_save[MAX_AT], s_ram[MAX_AT];
-static int n_shot, n_vram, n_save, n_ram;
+static At s_shot[MAX_AT], s_vram[MAX_AT], s_save[MAX_AT], s_ram[MAX_AT], s_poke[MAX_AT], s_monkey[MAX_AT];
+static int n_shot, n_vram, n_save, n_ram, n_poke, n_monkey;
 
 static bool parse_at(At *list, int *n, const char *s) {
   char *end;
@@ -55,6 +61,46 @@ static bool parse_at(At *list, int *n, const char *s) {
   return true;
 }
 static bool hits(const At *a, long f) { return f >= a->from && f <= a->to && (f - a->from) % a->step == 0; }
+
+static bool poke(Psx *p, const char *s) {
+  while (*s) {
+    char *end;
+    uint32_t at = (uint32_t)strtoul(s, &end, 16) & (PSX_RAM_SIZE - 1);
+    if (*end != '=') return false;
+    const char *v = end + 1;
+    uint32_t value = (uint32_t)strtoul(v, &end, 16);
+    size_t digits = (size_t)(end - v);
+    if ((digits != 2 && digits != 4 && digits != 8) || at + digits / 2 > PSX_RAM_SIZE) return false;
+    memcpy(p->ram + at, &value, digits / 2);
+    s = *end == ',' ? end + 1 : end;
+    if (*end && *end != ',') return false;
+  }
+  return true;
+}
+
+/* Anda quase sempre para a direita, atirando, pulando e correndo. */
+static uint32_t monkey_buttons(long frame) {
+  static uint32_t seed, held;
+  static long until;
+  if (!n_monkey || frame < s_monkey[0].from) return 0;
+  if (!seed) seed = (uint32_t)strtoul(s_monkey[0].path, NULL, 0) * 2654435761u | 1;
+  if (frame >= until) {
+#define ROLL(n) ((seed = seed * 1664525u + 1013904223u) >> 16) % (n)
+    uint32_t way = ROLL(10);
+    held = way < 7 ? 1u << PSX_RIGHT : way < 9 ? 1u << PSX_LEFT : 0;
+    if (ROLL(12) == 0) held |= 1u << PSX_UP;
+    else if (ROLL(12) == 0) held |= 1u << PSX_DOWN;
+    if (ROLL(2)) held |= 1u << PSX_CROSS;
+    if (ROLL(3) == 0) held |= 1u << PSX_CIRCLE;
+    if (ROLL(3) == 0) held |= 1u << PSX_TRIANGLE;
+    if (ROLL(40) == 0) held |= 1u << PSX_R1;
+    until = frame + 6 + ROLL(30);
+#undef ROLL
+  }
+  /* o tiro em toques curtos, com carga de vez em quando */
+  uint32_t shoot = (frame % 240) < 150 ? (frame % 8) < 4 : 1;
+  return held | (shoot ? 1u << PSX_SQUARE : 0);
+}
 
 static uint32_t s_img[640 * 512];
 static void shot(const Psx *p, const char *prefix, long frame) {
@@ -177,7 +223,7 @@ static void card_changed(int slot) {
 
 int main(int argc, char **argv) {
   const char *disc_path = NULL, *load = NULL, *coverage = NULL;
-  long frames = 600, hash_every = 0;
+  long frames = 600, hash_every = 0, compare_from = 0, compared = 0;
   bool native = false, compare = false;
   int result = 0;
   Psx *p = (Psx *)calloc(1, sizeof(Psx));
@@ -197,12 +243,15 @@ int main(int argc, char **argv) {
     else if (!strcmp(a, "--vram")) ok = parse_at(s_vram, &n_vram, v);
     else if (!strcmp(a, "--save")) ok = parse_at(s_save, &n_save, v);
     else if (!strcmp(a, "--ram")) ok = parse_at(s_ram, &n_ram, v);
+    else if (!strcmp(a, "--poke")) ok = parse_at(s_poke, &n_poke, v);
+    else if (!strcmp(a, "--monkey")) ok = parse_at(s_monkey, &n_monkey, v);
     else if (!strcmp(a, "--load")) load = v;
     else if (!strcmp(a, "--card")) s_card_path = v;
     else if (!strcmp(a, "--coverage")) coverage = v;
     else if (!strcmp(a, "--hash")) hash_every = atol(v);
     else if (!strcmp(a, "--native")) native = atoi(v) != 0;
     else if (!strcmp(a, "--compare")) native = compare = atoi(v) != 0;
+    else if (!strcmp(a, "--compare-from")) native = compare = true, compare_from = atol(v);
     else if (!strcmp(a, "--wav")) ok = (s_wav = fs_fopen(v, "wb")) != NULL;
     else if (!strcmp(a, "--log")) {
       p->host.log_bios = strstr(v, "bios") != NULL;
@@ -251,8 +300,8 @@ int main(int argc, char **argv) {
   }
   if (load) {
     size_t n;
-    uint8_t *s = fs_read_all(load, &n, PSX_STATE_BYTES);
-    if (!s || n != PSX_STATE_BYTES) {
+    uint8_t *s = fs_read_all(load, &n, PSX_SAVE_BYTES);
+    if (!s || n != PSX_SAVE_BYTES) {
       fprintf(stderr, "estado inválido: %s\n", load);
       return 1;
     }
@@ -278,22 +327,32 @@ int main(int argc, char **argv) {
     ref = (Psx *)malloc(sizeof(Psx));
     before = (uint8_t *)malloc(PSX_STATE_BYTES);
     if (!ref || !before) return 1;
-    memcpy(ref, p, sizeof(Psx));
-    ref->host.native = NULL;
-    ref->host.tty = NULL;
-    ref->host.card_changed = NULL;
   }
 
   while ((long)p->frame < frames) {
-    p->buttons[0] = (uint16_t)pad_script_held((int)p->frame + 1);
-    if (ref) {
+    long next = (long)p->frame + 1;
+    p->buttons[0] = (uint16_t)(pad_script_held((int)next) | monkey_buttons(next));
+    bool check = ref && next > compare_from;
+    if (check && !compared) {
+      memcpy(ref, p, sizeof(Psx));
+      ref->host.native = NULL;
+      ref->host.tty = NULL;
+      ref->host.card_changed = NULL;
+    }
+    for (int i = 0; i < n_poke; i++)
+      if (hits(&s_poke[i], next) && (!poke(p, s_poke[i].path) || (check && !poke(ref, s_poke[i].path)))) {
+        fprintf(stderr, "opção inválida: --poke %s\n", s_poke[i].path);
+        return 2;
+      }
+    if (check) {
       memcpy(before, p, PSX_STATE_BYTES);
+      compared++;
       ref->buttons[0] = p->buttons[0];
       psx_run_frame(ref);
     }
     psx_run_frame(p);
     long f = (long)p->frame;
-    if (ref && (memcmp(p, ref, PSX_STATE_BYTES) != 0 || p->host.audio_frames != ref->host.audio_frames ||
+    if (check && (memcmp(p, ref, PSX_STATE_BYTES) != 0 || p->host.audio_frames != ref->host.audio_frames ||
                 memcmp(p->host.audio, ref->host.audio, (size_t)p->host.audio_frames * 4) != 0)) {
       printf("quadro %ld: estado diferente\n", f);
       show_diffs(p, ref);
@@ -310,14 +369,14 @@ int main(int argc, char **argv) {
     for (int i = 0; i < n_vram; i++)
       if (hits(&s_vram[i], f)) vram_png(p, s_vram[i].path);
     for (int i = 0; i < n_save; i++)
-      if (hits(&s_save[i], f)) fs_write_all(s_save[i].path, p, PSX_STATE_BYTES);
+      if (hits(&s_save[i], f)) fs_write_all(s_save[i].path, p, PSX_SAVE_BYTES);
     for (int i = 0; i < n_ram; i++)
       if (hits(&s_ram[i], f)) fs_write_all(s_ram[i].path, p->ram, PSX_RAM_SIZE);
     if (hash_every && f % hash_every == 0) printf("quadro %ld: %016llx\n", f, (unsigned long long)hash(p, PSX_STATE_BYTES));
   }
   printf("fim: quadro %llu, pc %08X, %llu blocos interpretados, %llu nativos\n", (unsigned long long)p->frame, p->pc,
          (unsigned long long)p->host.interp_blocks, (unsigned long long)p->host.native_blocks);
-  if (ref && !result) printf("comparação: 0 divergências em %llu quadros\n", (unsigned long long)p->frame);
+  if (ref && !result) printf("comparação: 0 divergências em %ld quadros\n", compared);
   if (coverage) {
     FILE *f = fs_fopen(coverage, "w");
     if (f) {

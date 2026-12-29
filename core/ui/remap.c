@@ -28,8 +28,8 @@ static const Row k_snes[] = {
 static const Row k_psx[] = {
     {SNES_UP, "Cima", ""},       {SNES_DOWN, "Baixo", ""},      {SNES_LEFT, "Esquerda", ""},
     {SNES_RIGHT, "Direita", ""}, {SNES_B, "X", "Pulo"},         {SNES_Y, "Quadrado", "Tiro"},
-    {SNES_A, "Círculo", "Corrida"}, {SNES_X, "Triângulo", "Especial"}, {SNES_L, "L1", ""},
-    {SNES_R, "R1", ""},          {INPUT_BIND_L2, "L2", ""},     {INPUT_BIND_R2, "R2", ""},
+    {SNES_A, "Círculo", "Corrida"}, {SNES_X, "Triângulo", "Buster"}, {SNES_L, "L1", "Arma anterior"},
+    {SNES_R, "R1", "Próxima arma"}, {INPUT_BIND_L2, "L2", ""}, {INPUT_BIND_R2, "R2", "Giga Attack"},
     {SNES_START, "Start", "Pausa"}, {SNES_SELECT, "Select", ""}, {INPUT_BIND_REWIND, "Rebobinar", "Segurar"},
 };
 static const Row *k_rows = k_snes;
