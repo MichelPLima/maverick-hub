@@ -8,4 +8,5 @@ revision = 0
 format = "bin"     # setores crus de 2352 bytes, uma faixa
 size = 592217136   # bytes (251.793 setores)
 sha256 = "3ceab06ac99add4035f912188bcbf5b16c02056f46a33d38ff0c8dbce6cb613b"
+head_sha256 = "b28d243d614b39542d6b9b1d4864fb87ac0e8baeee9a98313989622465493c01" # primeiro MiB
 serial = "SLUS-00561"

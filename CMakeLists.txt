@@ -31,6 +31,7 @@ add_library(mmx_core STATIC
   core/util/sha256.c
   core/util/fs.c
   core/util/png.c
+  core/util/state_ring.c
   core/mods/patch.c
   core/mods/mods.c
   core/launcher/rom_verify.c
@@ -182,21 +183,26 @@ if(MMX_BUILD_GAMES)
     games/mmx2/src/mmx2_game.c games/mmx2/src/mmx2_glow.c games/mmx2/src/mmx2_items.c
     games/mmx2/src/mmx2_scenery.c games/mmx2/src/mmx2_wide.c
     games/mmx3/src/mmx3_game.c games/mmx3/src/mmx3_glow.c games/mmx3/src/mmx3_items.c
-    games/mmx3/src/mmx3_scenery.c games/mmx3/src/mmx3_wide.c)
+    games/mmx3/src/mmx3_scenery.c games/mmx3/src/mmx3_wide.c
+    backends/psx/app/psx_app.c
+    games/mmx4/src/mmx4_game.c)
   if(ANDROID)
     # O SDLActivity carrega libmain.so e chama SDL_main.
     add_library(maverick-hub SHARED ${MMX_APP_SOURCES})
     set_target_properties(maverick-hub PROPERTIES OUTPUT_NAME main)
-    target_link_libraries(maverick-hub PRIVATE mmx_core mmx_frontend mmx_snes snesrecomp SDL2::SDL2 android log)
+    target_link_libraries(maverick-hub PRIVATE mmx_core mmx_frontend mmx_snes mmx_psx snesrecomp SDL2::SDL2 android log)
   else()
     add_executable(maverick-hub ${MMX_APP_SOURCES})
-    target_link_libraries(maverick-hub PRIVATE mmx_core mmx_frontend mmx_snes snesrecomp SDL2::SDL2main)
+    target_link_libraries(maverick-hub PRIVATE mmx_core mmx_frontend mmx_snes mmx_psx snesrecomp SDL2::SDL2main)
+  endif()
+  if(TARGET mmx4_gen)
+    target_link_libraries(maverick-hub PRIVATE mmx4_gen)
   endif()
   target_compile_options(maverick-hub PRIVATE ${MMX_WARNINGS})
   target_include_directories(maverick-hub PRIVATE
-    "${CMAKE_BINARY_DIR}/generated" games/common games/mmx1/src games/mmx2/src games/mmx3/src)
+    "${CMAKE_BINARY_DIR}/generated" games/common games/mmx1/src games/mmx2/src games/mmx3/src games/mmx4/src)
 
-  foreach(game mmx1 mmx2 mmx3)
+  foreach(game mmx1 mmx2 mmx3 mmx4)
     # O rom.toml vai embutido no executável (o Android não tem o código-fonte).
     set(rom_toml "${CMAKE_SOURCE_DIR}/games/${game}/config/rom.toml")
     set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${rom_toml}")
@@ -209,6 +215,9 @@ if(MMX_BUILD_GAMES)
       "/* Gerado pelo CMake a partir de games/${game}/config/rom.toml. */\n"
       "static const char k_${game}_rom_toml[] =\n  \"${rom_toml_text}\";\n")
 
+    if(game STREQUAL "mmx4") # o do disco já é a biblioteca mmx4_gen
+      continue()
+    endif()
     # Código gerado da ROM (tools/recompiler/build_gen.py). Fica fora do git;
     # sem ele o jogo compila e roda só a ROM original.
     set(gen "${CMAKE_SOURCE_DIR}/games/${game}/gen/${game}_gen.c")
@@ -270,6 +279,7 @@ if(MMX_BUILD_TESTS)
     target_include_directories(test_rewind PRIVATE backends/snes
       $<TARGET_PROPERTY:lakesnes_hw,INTERFACE_INCLUDE_DIRECTORIES>
       $<TARGET_PROPERTY:snesrecomp,INTERFACE_INCLUDE_DIRECTORIES>)
+    target_link_libraries(test_rewind PRIVATE mmx_core)
     target_compile_options(test_rewind PRIVATE ${MMX_WARNINGS})
     add_test(NAME rewind COMMAND test_rewind)
   endif()
@@ -278,7 +288,8 @@ if(MMX_BUILD_TESTS)
   set(MMX1_ROM "${MMX_ROM_DIR}/Mega Man X (USA) (Rev 1).sfc")
   set(MMX2_ROM "${MMX_ROM_DIR}/Mega Man X2 (USA).sfc")
   set(MMX3_ROM "${MMX_ROM_DIR}/Mega Man X3 (USA).sfc")
-  foreach(game mmx1 mmx2 mmx3)
+  set(MMX4_ROM "${MMX_ROM_DIR}/Mega Man X4 (USA).cue")
+  foreach(game mmx1 mmx2 mmx3 mmx4)
     string(TOUPPER "${game}" game_upper)
     if(MMX_BUILD_TOOLS AND EXISTS "${${game_upper}_ROM}")
       add_test(NAME rom_${game} COMMAND rom-verify

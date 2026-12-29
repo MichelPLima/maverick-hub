@@ -20,9 +20,6 @@ uint32_t psx_disc_sectors(const PsxDisc *d);
 /* No formato de PsxHost.read_sector (user é o PsxDisc). */
 bool psx_disc_read(void *user, uint32_t lba, uint8_t *out);
 
-/* Caminho do .bin citado num .cue. false se path não é um .cue legível. */
-bool psx_disc_cue_target(const char *path, char *out, int n);
-
 #ifdef __cplusplus
 }
 #endif

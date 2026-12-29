@@ -5,6 +5,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "launcher/rom_verify.h"
 #include "util/fs.h"
 
 #define SECTOR 2352
@@ -32,42 +33,9 @@ static int64_t tell64(FILE *f) {
 #endif
 }
 
-static bool has_ext(const char *path, const char *ext) {
-  size_t n = strlen(path), e = strlen(ext);
-  if (n < e) return false;
-  for (size_t i = 0; i < e; i++) {
-    char c = path[n - e + i];
-    if (c >= 'A' && c <= 'Z') c = (char)(c + 32);
-    if (c != ext[i]) return false;
-  }
-  return true;
-}
-
-bool psx_disc_cue_target(const char *path, char *out, int n) {
-  if (!has_ext(path, ".cue")) return false;
-  size_t size;
-  char *text = (char *)fs_read_all(path, &size, 1 << 16);
-  if (!text) return false;
-  bool ok = false;
-  char *line = (char *)malloc(size + 1);
-  if (line) {
-    memcpy(line, text, size);
-    line[size] = 0;
-    char *a = strstr(line, "FILE"), *b = a ? strchr(a, '"') : NULL, *c = b ? strchr(b + 1, '"') : NULL;
-    if (c) {
-      size_t dir = strlen(path);
-      while (dir && path[dir - 1] != '/' && path[dir - 1] != '\\') dir--;
-      ok = snprintf(out, (size_t)n, "%.*s%.*s", (int)dir, path, (int)(c - b - 1), b + 1) < n;
-    }
-  }
-  free(line);
-  free(text);
-  return ok;
-}
-
 PsxDisc *psx_disc_open(const char *path) {
   char bin[1024];
-  if (psx_disc_cue_target(path, bin, sizeof(bin))) path = bin;
+  if (rom_cue_target(path, bin, sizeof(bin))) path = bin;
   FILE *f = fs_fopen(path, "rb");
   if (!f) return NULL;
   static const uint8_t sync[12] = {0, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 0};

@@ -5,8 +5,9 @@
 #include "mmx1_game.h"
 #include "mmx2_game.h"
 #include "mmx3_game.h"
+#include "mmx4_game.h"
 
 int main(int argc, char **argv) {
-  static const SnesGame *const games[] = {&g_mmx1_game, &g_mmx2_game, &g_mmx3_game};
+  static const SnesGame *const games[] = {&g_mmx1_game, &g_mmx2_game, &g_mmx3_game, &g_mmx4_game};
   return snes_app_main(argc, argv, games, (int)(sizeof(games) / sizeof(games[0])));
 }

@@ -1139,9 +1139,16 @@ float video_draw_text_styled(float x, float y, float scale, const TextStyle *st,
 
 /* ---- quadro ------------------------------------------------------------- */
 
+static float s_pixel_aspect[2] = {1.0f, 8.0f / 7.0f}; /* pixel quadrado, TV */
+
+void video_set_pixel_aspect(float square, float tv) {
+  s_pixel_aspect[0] = square;
+  s_pixel_aspect[1] = tv;
+}
+
 static void layout(void) {
   float iw = (float)V.img_w, ih = (float)V.img_h;
-  float par = V.set.aspect == VIDEO_ASPECT_TV ? 8.0f / 7.0f : 1.0f;
+  float par = s_pixel_aspect[V.set.aspect == VIDEO_ASPECT_TV];
   float fw = (float)V.fb_w, fh = (float)V.fb_h;
   if (V.set.aspect == VIDEO_ASPECT_STRETCH) {
     V.gx = 0;

@@ -90,7 +90,8 @@ static bool verify(Hub *h, const HubGame *g, const char *path, bool quiet) {
     return false;
   }
   RomVerifyResult r;
-  RomVerifyStatus st = rom_verify_file(path, &spec, &r);
+  /* quiet: um arquivo que já tinha sido conferido inteiro ao ser escolhido. */
+  RomVerifyStatus st = quiet ? rom_verify_quick(path, &spec, &r) : rom_verify_file(path, &spec, &r);
   if (st == ROM_VERIFY_OK) return true;
   if (!quiet) {
     char msg[256];

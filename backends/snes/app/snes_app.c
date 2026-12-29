@@ -156,25 +156,13 @@ static int g_only_n = 0;
 static bool g_only_set = false; /* --recomp-only dado (lista vazia = nenhuma rotina) */
 static int g_compare = 0; /* 0 = desligado */
 #define MAX_SAVE_STATES 128
-static struct {
-  long frame;
-  const char *path;
-} g_save_states[MAX_SAVE_STATES];
+static AppAt g_save_states[MAX_SAVE_STATES];
 static int g_save_state_n = 0;
-static struct {
-  long frame;
-  const char *path;
-} g_shots[MAX_SAVE_STATES];
+static AppAt g_shots[MAX_SAVE_STATES];
 static int g_shot_n = 0;
-static struct {
-  long frame;
-  const char *path;
-} g_window_shots[MAX_SAVE_STATES];
+static AppAt g_window_shots[MAX_SAVE_STATES];
 static int g_window_shot_n = 0;
-static struct {
-  long frame;
-  const char *path;
-} g_interp_shots[MAX_SAVE_STATES];
+static AppAt g_interp_shots[MAX_SAVE_STATES];
 static int g_interp_shot_n = 0;
 static const char *g_load_state = NULL;
 static long g_start_frame = 0; /* quadro do --load-state */
@@ -373,7 +361,7 @@ static bool verify_rom(const char *toml, const char *rom_path) {
     return false;
   }
   RomVerifyResult result;
-  RomVerifyStatus status = rom_verify_file(rom_path, &spec, &result);
+  RomVerifyStatus status = rom_verify_quick(rom_path, &spec, &result);
   if (status == ROM_VERIFY_OK) {
     LOG("ROM conferida: %s%s\n", spec.title,
             result.had_copier_header ? " (header de copiador ignorado)" : "");
@@ -1182,6 +1170,7 @@ static int all_menu_items(MenuItem *out) {
   for (int i = 0; i < g_game->menu_count && n < MENU_ITEM_MAX / 2; i++) out[n++] = g_game->menu[i];
   for (size_t i = 0; i < sizeof(k_menu_tail) / sizeof(k_menu_tail[0]); i++) {
     if (k_menu_tail[i].key == g_music_key && !g_game->msu_set_enabled) continue;
+    if (g_game->run && (k_menu_tail[i].key == g_patch_key || strcmp(k_menu_tail[i].label, "Mods") == 0)) continue;
     if (k_menu_tail[i].action == ACTION_LOAD_SAVE && !g_game->save_load) continue;
     if (k_menu_tail[i].action == ACTION_TRAINING && (!g_game->training || g_recomp_mode != RECOMP_OFF || g_compare))
       continue;
@@ -1575,7 +1564,7 @@ static const SnesGame *detect_game(const char *rom_path) {
     RomVerifyResult result;
     char err[256];
     if (rom_spec_parse(g_games[i]->rom_toml, "rom.toml", &spec, err, sizeof(err)) &&
-        rom_verify_file(rom_path, &spec, &result) == ROM_VERIFY_OK)
+        rom_verify_quick(rom_path, &spec, &result) == ROM_VERIFY_OK)
       return g_games[i];
   }
   return g_games[0];
@@ -1598,6 +1587,8 @@ int snes_app_main(int argc, char **argv, const SnesGame *const *games, int game_
   const char *config_path = NULL; /* NULL: o rom.toml embutido */
   const char *options_path = NULL;
   const char *game_id = NULL;
+  const char *pad_path = NULL;
+  bool recomp_set = false;
   const char *sets[64];
   int set_n = 0;
   for (int i = 1; i < argc; i++) {
@@ -1650,6 +1641,7 @@ int snes_app_main(int argc, char **argv, const SnesGame *const *games, int game_
     } else if (strcmp(argv[i], "--profile") == 0 && i + 1 < argc) {
       g_profile_top = atoi(argv[++i]);
     } else if (strcmp(argv[i], "--recomp") == 0 && i + 1 < argc) {
+      recomp_set = true;
       if (!parse_recomp_mode(argv[++i], &g_recomp_mode)) {
         print_usage();
         return 2;
@@ -1677,7 +1669,7 @@ int snes_app_main(int argc, char **argv, const SnesGame *const *games, int game_
       g_compare = atoi(argv[++i]);
       if (!g_compare) g_compare = 1;
     } else if (strcmp(argv[i], "--pad") == 0 && i + 1 < argc) {
-      if (!snes_pad_script_load(argv[++i])) return 2;
+      pad_path = argv[++i];
     } else if (strcmp(argv[i], "--load-state") == 0 && i + 1 < argc) {
       const char *v = argv[++i];
       char *end;
@@ -1726,6 +1718,7 @@ int snes_app_main(int argc, char **argv, const SnesGame *const *games, int game_
   memset(&fe, 0, sizeof(fe));
   for (int i = 0; i < game_count && i < FE_MAX_GAMES; i++) fe.game_ids[fe.game_count++] = games[i]->id;
   g_game = game_id ? find_game(game_id) : rom_path ? detect_game(rom_path) : g_games[0];
+  if (pad_path && !g_game->run && !snes_pad_script_load(pad_path)) return 2;
   fe.menu.items = k_game_menu_items;
   /* Testes: desenha o menu por cima sem pausar, para o --window-shot. */
   bool menu_test = getenv("MMX_MENU_TEST") != NULL;
@@ -1811,6 +1804,39 @@ back_to_hub:
     g_fibers = false;
   }
 
+  if (g_game->run) { /* outro console: o laço dele */
+    AppRun run = {0};
+    fe.menu.title = options_title(g_game->title);
+    g_states_ok = true;
+    fe.menu.count = game_menu_items(from_hub && !headless);
+    run.fe = &fe;
+    run.rom_path = rom_path;
+    run.headless = headless;
+    run.pad_path = pad_path;
+    run.option_at = g_option_at;
+    run.load_state = g_load_state;
+    run.start_frame = g_start_frame;
+    run.exit_frame = g_exit_frame;
+    run.shots = g_shots;
+    run.shot_n = g_shot_n;
+    run.window_shots = g_window_shots;
+    run.window_shot_n = g_window_shot_n;
+    run.interp_shots = g_interp_shots;
+    run.interp_shot_n = g_interp_shot_n;
+    run.save_states = g_save_states;
+    run.save_state_n = g_save_state_n;
+    run.perf = g_perf;
+    run.interpreted = recomp_set && g_recomp_mode == RECOMP_OFF;
+    AppResult r = g_game->run(&run);
+    if (r == APP_TO_HUB) {
+      from_hub = true;
+      rom_path = NULL;
+      goto back_to_hub;
+    }
+    if (started) snesrecomp_shutdown();
+    fe_shutdown(&fe, headless);
+    return r == APP_ERROR;
+  }
   if (!started && !snesrecomp_init(g_game->title, 3)) {
     LOG("falha ao iniciar o snesrecomp\n");
     return 1;
@@ -2072,14 +2098,7 @@ back_to_hub:
       else menu_draw(&fe.menu, fe.eff, fw, fh);
       touch_draw(fw, fh);
       video_end();
-      if (getenv("MMX_MENU_SHOT")) { /* testes: "voltas:arquivo.png" com o menu aberto (e MMX_ACTIONS) */
-        static long loops;
-        const char *spec = getenv("MMX_MENU_SHOT"), *colon = strchr(spec, ':');
-        if (colon && ++loops == atol(spec)) {
-          fe_window_shot(colon + 1, fw, fh);
-          running = false;
-        }
-      }
+      if (fe_test_menu_shot(fw, fh)) running = false;
       host_present();
       host_wait_frame(SNES_FRAME_RATE);
       {
@@ -2097,26 +2116,7 @@ back_to_hub:
 
     /* Testes: --option-at "quadro:chave=valor[,...]" (ou MMX_OPTION_AT) muda
      * uma opção como o menu muda, no quadro dado. */
-    {
-      const char *at = g_option_at ? g_option_at : getenv("MMX_OPTION_AT");
-      while (at && *at) {
-        long f = strtol(at, NULL, 10);
-        const char *colon = strchr(at, ':'), *end = strchr(at, ',');
-        if (!colon) break;
-        size_t kvn = end ? (size_t)(end - colon - 1) : strlen(colon + 1);
-        char kv[128];
-        snprintf(kv, sizeof(kv), "%.*s", (int)kvn, colon + 1);
-        char *eq = strchr(kv, '=');
-        if (f == frame && eq) {
-          *eq = 0;
-          /* Só nesta execução: não grava no arquivo de opções do usuário. */
-          options_set(fe.eff, kv, eq + 1);
-          apply_option(&fe, kv);
-          fprintf(stderr, "teste: quadro %ld: %s = %s\n", frame, kv, eq + 1);
-        }
-        at = end ? end + 1 : NULL;
-      }
-    }
+    fe_test_option_at(&fe, g_option_at, frame, apply_option);
     /* Rebobinar: enquanto o botão está apertado, cada volta carrega o estado
      * anterior e roda o quadro dele, para ter a imagem. */
     if (training_test && atol(training_test) == frame && g_states_ok) { /* testes */

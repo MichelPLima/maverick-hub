@@ -234,8 +234,6 @@ typedef struct Psx {
   uint8_t scratch[1024];
   uint16_t vram[PSX_VRAM_W * PSX_VRAM_H];
   uint16_t spu_ram[0x40000];
-  uint8_t card[2][PSX_CARD_SIZE];
-  bool card_present[2];
   /* Aparelhos */
   uint32_t istat, imask;
   uint32_t memctl[9], ram_size, cache_ctl;
@@ -253,12 +251,20 @@ typedef struct Psx {
   PsxMdec mdec;
   PsxKernel k;
 
-  /* Daqui em diante nada entra no save state. */
+  /* Os cartões ficam fora do save state: carregar um não desfaz o que o jogo
+   * gravou no cartão. */
+  uint8_t card[2][PSX_CARD_SIZE];
+  bool card_present[2];
+
+  /* Daqui em diante nada é do console. */
   PsxHost host;
 } Psx;
 
+/* O console inteiro (comparador) e o que vai para o save state. Mudou a
+ * estrutura: mude a versão. */
 #define PSX_STATE_BYTES offsetof(Psx, host)
-#define PSX_STATE_VERSION 1
+#define PSX_SAVE_BYTES offsetof(Psx, card)
+#define PSX_STATE_VERSION 2
 
 /* --- console (psx.c) ------------------------------------------------------ */
 

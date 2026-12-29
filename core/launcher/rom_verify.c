@@ -1,5 +1,7 @@
 #include "rom_verify.h"
 
+#include "util/fs.h"
+
 #include <ctype.h>
 #include <errno.h>
 #include <stdio.h>
@@ -160,8 +162,14 @@ bool rom_spec_parse(const char *text, const char *path, RomSpec *spec, char *err
       ok = parse_integer(value, &number) && number > 0;
       spec->size = (size_t)number;
       have_size = ok;
+    } else if (strcmp(key, "format") == 0) {
+      char format[16];
+      ok = parse_string(value, format, sizeof(format));
+      spec->disc = ok && strcmp(format, "bin") == 0;
+    } else if (strcmp(key, "head_sha256") == 0) {
+      ok = parse_string(value, spec->head_sha256, sizeof(spec->head_sha256)) && is_hex_sha256(spec->head_sha256);
     }
-    /* Outras chaves (format etc.) são informativas e ficam ignoradas. */
+    /* Outras chaves (serial etc.) são informativas e ficam ignoradas. */
 
     if (!ok) snprintf(err, err_size, "%s:%d: valor inválido para '%s'", path, line_no, key);
   }
@@ -203,7 +211,96 @@ RomVerifyStatus rom_verify_buffer(const uint8_t *data, size_t len, const RomSpec
   return result->status;
 }
 
+static bool has_ext(const char *path, const char *ext) {
+  size_t n = strlen(path), e = strlen(ext);
+  if (n < e) return false;
+  for (size_t i = 0; i < e; i++)
+    if (tolower((unsigned char)path[n - e + i]) != ext[i]) return false;
+  return true;
+}
+
+bool rom_cue_target(const char *path, char *out, size_t n) {
+  if (!has_ext(path, ".cue")) return false;
+  size_t size;
+  uint8_t *data = fs_read_all(path, &size, 1 << 16);
+  char *text = data ? (char *)malloc(size + 1) : NULL;
+  bool ok = false;
+  if (text) {
+    memcpy(text, data, size);
+    text[size] = 0;
+    /* FILE "nome.bin" BINARY, na mesma pasta do .cue. */
+    const char *a = strstr(text, "FILE"), *b = a ? strchr(a, '"') : NULL, *c = b ? strchr(b + 1, '"') : NULL;
+    if (c) {
+      size_t dir = strlen(path);
+      while (dir && path[dir - 1] != '/' && path[dir - 1] != '\\') dir--;
+      ok = snprintf(out, n, "%.*s%.*s", (int)dir, path, (int)(c - b - 1), b + 1) < (int)n;
+    }
+  }
+  free(text);
+  free(data);
+  return ok;
+}
+
+#define DISC_CHUNK (1u << 20)
+
+static int64_t disc_size(FILE *f) {
+#ifdef _WIN32
+  if (_fseeki64(f, 0, SEEK_END) != 0) return -1;
+  int64_t n = _ftelli64(f);
+#else
+  if (fseeko(f, 0, SEEK_END) != 0) return -1;
+  int64_t n = (int64_t)ftello(f);
+#endif
+  rewind(f);
+  return n;
+}
+
+/* Disco: lê em pedaços de 1 MiB. head_only: só o primeiro. */
+static RomVerifyStatus verify_disc(const char *path, const RomSpec *spec, bool head_only, RomVerifyResult *result) {
+  char bin[1024];
+  memset(result, 0, sizeof(*result));
+  result->status = ROM_VERIFY_IO_ERROR;
+  if (has_ext(path, ".cue")) {
+    if (!rom_cue_target(path, bin, sizeof(bin))) return result->status;
+    path = bin;
+  }
+  FILE *f = fs_fopen(path, "rb");
+  uint8_t *buf = f ? (uint8_t *)malloc(DISC_CHUNK) : NULL;
+  int64_t size = buf ? disc_size(f) : -1;
+  if (size >= 0) {
+    result->file_size = (size_t)size;
+    if ((size_t)size != spec->size) {
+      result->status = ROM_VERIFY_SIZE_MISMATCH;
+    } else {
+      Sha256 h;
+      size_t n, total = 0;
+      sha256_init(&h);
+      while ((n = fread(buf, 1, DISC_CHUNK, f)) > 0) {
+        sha256_update(&h, buf, n);
+        total += n;
+        if (head_only) break;
+      }
+      uint8_t digest[SHA256_DIGEST_SIZE];
+      sha256_final(&h, digest);
+      sha256_to_hex(digest, result->sha256);
+      if (head_only || total == spec->size)
+        result->status = strcmp(result->sha256, head_only ? spec->head_sha256 : spec->sha256) == 0
+                             ? ROM_VERIFY_OK
+                             : ROM_VERIFY_HASH_MISMATCH;
+    }
+  }
+  free(buf);
+  if (f) fclose(f);
+  return result->status;
+}
+
+RomVerifyStatus rom_verify_quick(const char *path, const RomSpec *spec, RomVerifyResult *result) {
+  if (spec->disc && spec->head_sha256[0]) return verify_disc(path, spec, true, result);
+  return rom_verify_file(path, spec, result);
+}
+
 RomVerifyStatus rom_verify_file(const char *path, const RomSpec *spec, RomVerifyResult *result) {
+  if (spec->disc) return verify_disc(path, spec, false, result);
   memset(result, 0, sizeof(*result));
   result->status = ROM_VERIFY_IO_ERROR;
 

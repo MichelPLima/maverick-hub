@@ -67,6 +67,9 @@ const VideoSettings *video_settings(void);
 /* Imagem do jogo, em bytes R,G,B,A. pitch em pixels. A largura pode mudar de
  * um quadro para outro (widescreen). */
 void video_upload_game(const uint32_t *rgba, int w, int h, int pitch);
+/* Largura do pixel do jogo em relação à altura, com VIDEO_ASPECT_SQUARE e com
+ * VIDEO_ASPECT_TV. Padrão: 1 e 8/7, os do SNES. */
+void video_set_pixel_aspect(float square, float tv);
 
 /* Brilho (aprimoramentos visuais). Chame depois de video_upload_game, que
  * apaga o brilho da imagem anterior. mask: um byte por pixel da imagem do

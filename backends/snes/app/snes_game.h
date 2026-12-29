@@ -1,5 +1,5 @@
 /*
- * Um jogo de SNES do hub: o que o laço comum (snes_app) precisa saber dele.
+ * Um jogo do hub: o que o laço comum (snes_app) precisa saber dele.
  *
  * O laço comum cuida da linha de comando, das opções, do hub, dos menus, da
  * ROM, da recompilação, do quadro, da apresentação e das ferramentas de
@@ -16,6 +16,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "app/app_run.h"
 #include "options/options.h"
 #include "snes_training.h"
 #include "ui/menu.h"
@@ -67,6 +68,11 @@ typedef enum SnesPresent {
 #define SNES_WHEEL_TANK 100
 
 typedef struct SnesGame {
+  /* Jogo de outro console (backends/psx/app): o hub, as opções e a linha de
+   * comando são os daqui, e a partida roda no laço dele. Só valem id, title,
+   * rom_toml, menu e run. */
+  AppResult (*run)(const AppRun *run);
+
   const char *id;       /* "mmx1" */
   const char *title;    /* "Mega Man X" */
   const char *rom_toml; /* texto do config/rom.toml */

@@ -99,6 +99,13 @@ void fe_screen_draw(Frontend *fe, int fb_w, int fb_h);
 /* Captura da janela inteira, com filtro e camadas (testes sem olhar a tela). */
 void fe_window_shot(const char *path, int fb_w, int fb_h);
 
+/* Testes: MMX_MENU_SHOT="voltas:arquivo.png" captura a janela na volta N com o
+ * menu aberto. true: capturou (é para sair). */
+bool fe_test_menu_shot(int fb_w, int fb_h);
+/* Testes: spec ("quadro:chave=valor[,...]", ou MMX_OPTION_AT se NULL) muda uma
+ * opção no quadro dado, como o menu, sem gravar no arquivo. */
+void fe_test_option_at(Frontend *fe, const char *spec, long frame, FrontendApply apply);
+
 /* Solta as opções, grava o que faltou e fecha som, vídeo e janela. */
 void fe_shutdown(Frontend *fe, bool headless);
 

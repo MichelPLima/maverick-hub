@@ -1,6 +1,6 @@
 /*
- * Tela "Botões": mostra e troca o que cada botão do SNES (e o rebobinar) usa
- * no teclado e no controle. Desenhada por cima do hub ou do jogo parado.
+ * Tela "Botões": mostra e troca o que cada botão do console (e o rebobinar)
+ * usa no teclado e no controle. Desenhada por cima do hub ou do jogo parado.
  *
  * Confirmar num quadro espera o próximo aperto (até seis segundos; Esc
  * cancela). Se ele já era de outro botão, os dois trocam. As opções gravadas
@@ -19,7 +19,7 @@ extern "C" {
 #endif
 
 typedef struct Remap {
-  int row;      /* 0 a INPUT_BIND_COUNT - 1; INPUT_BIND_COUNT = restaurar */
+  int row;      /* uma por botão do console; a última é "restaurar" */
   bool pad;     /* coluna do controle */
   bool waiting; /* esperando o aperto */
   uint32_t until;
@@ -28,6 +28,9 @@ typedef struct Remap {
 /* Grava uma opção; quem chama também relê os mapeamentos
  * (hub_input_load_bindings) antes de voltar. */
 typedef void (*RemapSet)(const char *key, const char *value, void *user);
+
+/* Botões e nomes do PlayStation (true) ou do SNES (padrão). */
+void remap_set_psx(bool psx);
 
 void remap_open(Remap *r);
 /* Uma vez por quadro: desiste da espera que venceu. */

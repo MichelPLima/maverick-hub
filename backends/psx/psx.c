@@ -103,14 +103,7 @@ void psx_run_frame(Psx *p) {
 /* --- partida ------------------------------------------------------------------ */
 
 void psx_reset(Psx *p) {
-  uint8_t *cards = (uint8_t *)malloc(sizeof(p->card));
-  bool present[2] = {p->card_present[0], p->card_present[1]};
-  if (cards) memcpy(cards, p->card, sizeof(p->card));
-  memset(p, 0, PSX_STATE_BYTES);
-  if (cards) memcpy(p->card, cards, sizeof(p->card));
-  free(cards);
-  p->card_present[0] = present[0];
-  p->card_present[1] = present[1];
+  memset(p, 0, PSX_SAVE_BYTES); /* os cartões ficam */
   for (int i = 0; i < PSX_EV_COUNT; i++) p->ev_time[i] = UINT64_MAX;
   p->dpcr = 0x07654321u;
   p->ram_size = 0xB88u;

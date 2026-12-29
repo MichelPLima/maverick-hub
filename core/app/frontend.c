@@ -178,6 +178,34 @@ void fe_window_shot(const char *path, int fb_w, int fb_h) {
   free(buf);
 }
 
+bool fe_test_menu_shot(int fb_w, int fb_h) {
+  static long loops;
+  const char *spec = getenv("MMX_MENU_SHOT"), *colon = spec ? strchr(spec, ':') : NULL;
+  if (!colon || ++loops != atol(spec)) return false;
+  fe_window_shot(colon + 1, fb_w, fb_h);
+  return true;
+}
+
+void fe_test_option_at(Frontend *fe, const char *spec, long frame, FrontendApply apply) {
+  const char *at = spec ? spec : getenv("MMX_OPTION_AT");
+  while (at && *at) {
+    long f = strtol(at, NULL, 10);
+    const char *colon = strchr(at, ':'), *end = strchr(at, ',');
+    if (!colon) break;
+    size_t kvn = end ? (size_t)(end - colon - 1) : strlen(colon + 1);
+    char kv[128];
+    snprintf(kv, sizeof(kv), "%.*s", (int)kvn, colon + 1);
+    char *eq = strchr(kv, '=');
+    if (f == frame && eq) {
+      *eq = 0;
+      options_set(fe->eff, kv, eq + 1);
+      apply(fe, kv);
+      fprintf(stderr, "teste: quadro %ld: %s = %s\n", frame, kv, eq + 1);
+    }
+    at = end ? end + 1 : NULL;
+  }
+}
+
 void fe_shutdown(Frontend *fe, bool headless) {
   if (fe->dirty && fe->path && !options_save(fe->file, fe->path))
     fprintf(stderr, "não foi possível gravar as opções em %s\n", fe->path);

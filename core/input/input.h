@@ -6,8 +6,8 @@
  *   input.kb.<BOTÃO>  = nome da tecla no SDL ("Z", "Return", "Left Shift")
  *   input.pad.<BOTÃO> = nome do botão do gamepad no SDL ("a", "start",
  *                       "leftshoulder", "dpup")
- * em que <BOTÃO> é B Y SELECT START UP DOWN LEFT RIGHT A X L R, ou REWIND
- * (rebobinar). No gamepad, a posição vale mais que o nome: o botão de baixo (A
+ * em que <BOTÃO> é B Y SELECT START UP DOWN LEFT RIGHT A X L R, REWIND
+ * (rebobinar), ou L2 e R2 (só no PlayStation). No gamepad, a posição vale mais que o nome: o botão de baixo (A
  * no Xbox) é o B do SNES, como no controle original; "lefttrigger" e
  * "righttrigger" são os gatilhos. A tela "Botões" (core/ui/remap) grava essas
  * chaves.
@@ -35,7 +35,7 @@ enum {
 extern const char *const snes_button_names[SNES_BUTTON_COUNT];
 
 /* O que dá para mapear: os botões do SNES e os do hub. */
-enum { INPUT_BIND_REWIND = SNES_BUTTON_COUNT, INPUT_BIND_COUNT };
+enum { INPUT_BIND_REWIND = SNES_BUTTON_COUNT, INPUT_BIND_L2, INPUT_BIND_R2, INPUT_BIND_COUNT };
 
 typedef enum InputAction {
   INPUT_ACTION_NONE,
@@ -81,6 +81,8 @@ uint16_t hub_input_snes_buttons(void);
 
 /* Rebobinar apertado. */
 bool hub_input_rewind(void);
+/* Um mapeamento qualquer apertado (INPUT_BIND_L2...). */
+bool hub_input_bind_down(int bind);
 
 /* Analógico direito, de -1 a 1 (y para baixo), do controle que mais o empurra
  * ou do botão da roda no controle de toque. */

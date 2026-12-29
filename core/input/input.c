@@ -13,11 +13,11 @@ const char *const snes_button_names[SNES_BUTTON_COUNT] = {"B",    "Y",     "SELE
                                                           "A",    "X",     "L",      "R"};
 
 static const char *const k_default_keys[INPUT_BIND_COUNT] = {
-    "Z", "A", "Right Shift", "Return", "Up", "Down", "Left", "Right", "X", "S", "Q", "W", "R"};
+    "Z", "A", "Right Shift", "Return", "Up", "Down", "Left", "Right", "X", "S", "Q", "W", "R", "D", "F"};
 
 static const char *const k_default_pad[INPUT_BIND_COUNT] = {
     "a", "x", "back", "start", "dpup", "dpdown", "dpleft", "dpright", "b", "y", "leftshoulder",
-    "rightshoulder", "lefttrigger"};
+    "rightshoulder", "lefttrigger", "lefttrigger", "righttrigger"};
 
 #define AXIS_DEADZONE 12000
 #define TRIGGER_ON 12000
@@ -60,7 +60,10 @@ static bool pad_down(SDL_GameController *gc, int v) {
 
 bool hub_input_pad_used(void) { return I.pad_last; }
 
-static const char *bind_name(int b) { return b < SNES_BUTTON_COUNT ? snes_button_names[b] : "REWIND"; }
+static const char *bind_name(int b) {
+  static const char *const k_extra[] = {"REWIND", "L2", "R2"};
+  return b < SNES_BUTTON_COUNT ? snes_button_names[b] : k_extra[b - SNES_BUTTON_COUNT];
+}
 
 void hub_input_bind_key(int bind, bool pad, char *key, int n) {
   snprintf(key, (size_t)n, "input.%s.%s", pad ? "pad" : "kb", bind_name(bind));
@@ -287,13 +290,14 @@ uint16_t hub_input_snes_buttons(void) {
   return held;
 }
 
-bool hub_input_rewind(void) {
-  if (touch_rewind()) return true;
-  if (SDL_GetKeyboardState(NULL)[I.key[INPUT_BIND_REWIND]]) return true;
+bool hub_input_bind_down(int bind) {
+  if (SDL_GetKeyboardState(NULL)[I.key[bind]]) return true;
   for (int p = 0; p < MAX_PADS; p++)
-    if (I.pads[p] && pad_down(I.pads[p], I.pad[INPUT_BIND_REWIND])) return true;
+    if (I.pads[p] && pad_down(I.pads[p], I.pad[bind])) return true;
   return false;
 }
+
+bool hub_input_rewind(void) { return touch_rewind() || hub_input_bind_down(INPUT_BIND_REWIND); }
 
 void hub_input_right_stick(float *x, float *y) {
   touch_wheel_stick(x, y);

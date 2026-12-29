@@ -8,6 +8,11 @@
  * O hash registrado é sempre o da ROM sem header de copiador. Se o arquivo
  * tiver um header de 512 bytes (tamanho % 1024 == 512), ele é ignorado na
  * conferência e o resultado informa isso.
+ *
+ * Discos (format = "bin"): o arquivo é o .bin com setores crus ou o .cue que
+ * aponta para ele. São centenas de MiB: o hash inteiro é feito ao escolher o
+ * arquivo (rom_verify_file), e ao abrir o jogo basta o tamanho e o hash do
+ * primeiro MiB (rom_verify_quick, chave head_sha256).
  */
 
 #include <stdbool.h>
@@ -24,6 +29,8 @@ typedef struct RomSpec {
   int revision;
   size_t size;                     /* tamanho esperado, sem header */
   char sha256[SHA256_HEX_SIZE];    /* hex minúsculo */
+  bool disc;                       /* format = "bin" */
+  char head_sha256[SHA256_HEX_SIZE]; /* disco: hash do primeiro MiB; pode ser vazio */
 } RomSpec;
 
 typedef enum RomVerifyStatus {
@@ -57,6 +64,13 @@ RomVerifyStatus rom_verify_buffer(const uint8_t *data, size_t len, const RomSpec
 
 /* Lê o arquivo e confere. */
 RomVerifyStatus rom_verify_file(const char *path, const RomSpec *spec, RomVerifyResult *result);
+
+/* O mesmo para um arquivo já aceito antes: nos discos, só o tamanho e o
+ * começo. */
+RomVerifyStatus rom_verify_quick(const char *path, const RomSpec *spec, RomVerifyResult *result);
+
+/* Caminho do .bin citado num .cue. false se path não é um .cue legível. */
+bool rom_cue_target(const char *path, char *out, size_t n);
 
 const char *rom_verify_status_name(RomVerifyStatus status);
 

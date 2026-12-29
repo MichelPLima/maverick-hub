@@ -12,19 +12,34 @@
 #include "video/video.h"
 
 #define WAIT_MS 6000
-#define ROWS (INPUT_BIND_COUNT + 1)
 
-/* Na ordem da tela, com o que cada um faz nos três jogos. */
-static const struct {
+/* Na ordem da tela, com o que cada um faz nos jogos. */
+typedef struct Row {
   int bind;
   const char *button, *use;
-} k_rows[INPUT_BIND_COUNT] = {
+} Row;
+static const Row k_snes[] = {
     {SNES_UP, "Cima", ""},       {SNES_DOWN, "Baixo", ""},      {SNES_LEFT, "Esquerda", ""},
     {SNES_RIGHT, "Direita", ""}, {SNES_B, "B", "Pulo"},         {SNES_Y, "Y", "Tiro"},
     {SNES_A, "A", "Corrida"},    {SNES_X, "X", ""},             {SNES_L, "L", "Arma anterior"},
     {SNES_R, "R", "Próxima arma"}, {SNES_START, "Start", "Pausa"}, {SNES_SELECT, "Select", ""},
     {INPUT_BIND_REWIND, "Rebobinar", "Segurar"},
 };
+static const Row k_psx[] = {
+    {SNES_UP, "Cima", ""},       {SNES_DOWN, "Baixo", ""},      {SNES_LEFT, "Esquerda", ""},
+    {SNES_RIGHT, "Direita", ""}, {SNES_B, "X", "Pulo"},         {SNES_Y, "Quadrado", "Tiro"},
+    {SNES_A, "Círculo", "Corrida"}, {SNES_X, "Triângulo", "Especial"}, {SNES_L, "L1", ""},
+    {SNES_R, "R1", ""},          {INPUT_BIND_L2, "L2", ""},     {INPUT_BIND_R2, "R2", ""},
+    {SNES_START, "Start", "Pausa"}, {SNES_SELECT, "Select", ""}, {INPUT_BIND_REWIND, "Rebobinar", "Segurar"},
+};
+static const Row *k_rows = k_snes;
+static int s_binds = (int)(sizeof(k_snes) / sizeof(k_snes[0]));
+#define ROWS (s_binds + 1)
+
+void remap_set_psx(bool psx) {
+  k_rows = psx ? k_psx : k_snes;
+  s_binds = (int)(psx ? sizeof(k_psx) / sizeof(k_psx[0]) : sizeof(k_snes) / sizeof(k_snes[0]));
+}
 
 /* Medidas em pixels da fonte. */
 #define LINE 13.0f
@@ -34,7 +49,7 @@ static const struct {
 #define COL_NAME 150.0f
 #define COL_KEY 110.0f
 #define WIDTH (PAD * 2 + COL_NAME + COL_KEY * 2)
-#define HEIGHT (PAD + HEAD + LINE * ROWS + FOOT)
+#define HEIGHT (PAD + HEAD + LINE * (float)ROWS + FOOT)
 
 typedef struct Layout {
   float s, x, y;
@@ -68,8 +83,9 @@ void remap_tick(Remap *r) {
 }
 
 static void restore(RemapSet set, void *user) {
-  for (int b = 0; b < INPUT_BIND_COUNT; b++)
+  for (int i = 0; i < s_binds; i++)
     for (int pad = 0; pad < 2; pad++) {
+      int b = k_rows[i].bind;
       char key[64];
       hub_input_bind_key(b, pad != 0, key, sizeof(key));
       set(key, hub_input_bind_default(b, pad != 0), user);
@@ -83,8 +99,10 @@ static void assign(int bind, bool pad, const char *value, RemapSet set, void *us
   snprintf(old, sizeof(old), "%s", hub_input_bind_value(bind, pad));
   if (strcmp(old, now) == 0) return;
   int other = -1;
-  for (int b = 0; b < INPUT_BIND_COUNT; b++)
+  for (int i = 0; i < s_binds; i++) {
+    int b = k_rows[i].bind;
     if (b != bind && strcmp(hub_input_bind_value(b, pad), now) == 0) other = b;
+  }
   if (other >= 0) {
     hub_input_bind_key(other, pad, key, sizeof(key));
     set(key, old, user);
@@ -107,7 +125,7 @@ bool remap_handle(Remap *r, InputAction a, RemapSet set, void *user) {
   case INPUT_ACTION_LEFT:
   case INPUT_ACTION_RIGHT: r->pad = !r->pad; break;
   case INPUT_ACTION_ACCEPT:
-    if (r->row == INPUT_BIND_COUNT) {
+    if (r->row == s_binds) {
       restore(set, user);
       break;
     }
@@ -126,9 +144,9 @@ bool remap_pointer(Remap *r, float px, float py, int fb_w, int fb_h, RemapSet se
   if (r->waiting) return remap_handle(r, INPUT_ACTION_CAPTURE_CANCEL, set, user);
   Layout L = layout(fb_w, fb_h);
   float x = (px - L.x) / L.s, y = (py - L.y) / L.s - PAD - HEAD;
-  if (x < PAD || x >= WIDTH - PAD || y < 0 || y >= LINE * ROWS) return false;
+  if (x < PAD || x >= WIDTH - PAD || y < 0 || y >= LINE * (float)ROWS) return false;
   int row = (int)(y / LINE);
-  bool pad = row == INPUT_BIND_COUNT || x < PAD + COL_NAME ? r->pad : x >= PAD + COL_NAME + COL_KEY;
+  bool pad = row == s_binds || x < PAD + COL_NAME ? r->pad : x >= PAD + COL_NAME + COL_KEY;
   if (row == r->row && pad == r->pad) return remap_handle(r, INPUT_ACTION_ACCEPT, set, user);
   r->row = row;
   r->pad = pad;
@@ -157,7 +175,7 @@ void remap_draw(const Remap *r, int fb_w, int fb_h) {
     float y = top + LINE * s * (float)i, ty = y + 3 * s;
     bool sel = i == r->row;
     if (sel) video_fill_rect_v(x - 4 * s, y, w + 8 * s, (LINE - 1) * s, 0x3A9CF050u, 0x1848B850u);
-    if (i == INPUT_BIND_COUNT) {
+    if (i == s_binds) {
       video_draw_text_styled(x + 10 * s, ty, s, &theme_white, tr("Restaurar os padrões"));
       if (sel && (t / 250) % 2) video_draw_text_styled(x, ty, s, &theme_gold, ">");
       continue;
