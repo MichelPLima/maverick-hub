@@ -115,7 +115,7 @@ adb shell am start -n org.maverickhub.app/.HubActivity --es args "'--recomp on -
 - O X4 abre com o código recompilado. Andar, pular, carregar o tiro e abrir o menu por toque funcionam. Uma tradução PPF de teste, instalada pelo seletor, entrou no jogo.
 - Emulação em 3,3 a 4,3 ms por quadro no original e 8 ms com todas as melhorias ligadas (1,1 ms é do rebobinar). O X1, no mesmo APK e no mesmo emulador, leva 7,6 a 8,5 ms.
 - Não testado: aparelho arm64 de verdade, som, controle, 120 fps numa tela de 120 Hz (o arm64 veio depois, abaixo).
-- **Versão do app**: aqui o `build.gradle` diz versionCode 1. O emulador `mmxhub_test` tinha um Maverick Hub 0.9.0 com versionCode 2, instalado em 29/12/2026, 16:00, que não saiu deste repositório. O Android recusa pôr um versionCode menor por cima (`INSTALL_FAILED_VERSION_DOWNGRADE`): antes de instalar num aparelho, confira o que há lá com `adb shell dumpsys package org.maverickhub.app` e não desinstale, porque isso apaga os salvamentos. Os testes daqui foram num emulador à parte.
+- **Versão do app**: na `feat/mmx4` o `build.gradle` ainda diz versionCode 1. A v0.9.0 pública (na `main`) é a 2, e o Android recusa pôr um número menor por cima (`INSTALL_FAILED_VERSION_DOWNGRADE`). Não desinstale para contornar, porque isso apaga os salvamentos: junte a `main` antes de gerar o APK.
 
 ### No Odin 2 Portal (29/12/2026)
 
