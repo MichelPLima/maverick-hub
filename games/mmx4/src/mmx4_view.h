@@ -14,7 +14,11 @@ void mmx4_view_install(PsxBlockFn *table);
 void mmx4_view_set(Psx *p, int margin, bool mid);
 void mmx4_view_set_hud_edge(bool edge);
 void mmx4_view_set_bars(bool bars);
-void mmx4_view_after_load(Psx *p);
+/* As anotações do quadro em andamento acompanham o estado do console: sem elas
+ * (side NULL), o quadro seguinte sai sem as margens. */
+size_t mmx4_view_side_size(void);
+void mmx4_view_side_save(uint8_t *side);
+void mmx4_view_after_load(Psx *p, const uint8_t *side);
 /* Testes: quadrados do cenário conferidos contra os do jogo, e diferentes. */
 void mmx4_view_check(const Psx *p, long *tiles, long *wrong);
 

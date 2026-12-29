@@ -49,6 +49,8 @@ def run(args, case):
     cmd += args.extra.split()
     if args.shots:
         cmd += ['--shot', f'{START + 60}-{end}/{args.every}:{args.shots / name}']
+    if args.mid_check:
+        cmd += ['--mid', '1', '--mid-check', f'{START + 60}-{end}/{args.every}:{args.mid_check / name}']
     if args.coverage:
         cmd += ['--coverage', str(args.coverage / f'{name}.txt')]
     t = time.time()
@@ -76,6 +78,7 @@ def main():
     ap.add_argument('--checkpoints', choices=['first', 'last', 'all'], default='first')
     ap.add_argument('--shots', type=pathlib.Path)
     ap.add_argument('--every', type=int, default=300)
+    ap.add_argument('--mid-check', type=pathlib.Path, help='pasta: confere o quadro do meio (com --view e --every)')
     ap.add_argument('--coverage', type=pathlib.Path)
     ap.add_argument('--seed', type=int, default=1)
     ap.add_argument('--view', action='store_true')

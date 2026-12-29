@@ -181,7 +181,7 @@ static void find_motion(const Psx *p, Frame *now, const Frame *before) {
   q = &now->pool[POOL_TILE];
   for (int i = 0; i < q->n; i++) {
     Owner *o = &q->at[i];
-    if (o->kind != OWNER_LAYER) continue;
+    if (o->kind != OWNER_LAYER || o->key > 2) continue;
     for (int k = 0; k < old->n; k++) {
       const Owner *w = &old->at[k];
       if (w->kind != OWNER_LAYER || w->key != o->key) continue;
@@ -361,8 +361,15 @@ void mmx4_view_set(Psx *p, int margin, bool mid) {
 void mmx4_view_set_hud_edge(bool edge) { s_hud_edge = edge; }
 void mmx4_view_set_bars(bool bars) { s_bars = bars; }
 
-void mmx4_view_after_load(Psx *p) {
-  memset(s_frame, 0, sizeof(s_frame));
+size_t mmx4_view_side_size(void) { return sizeof(s_frame); }
+void mmx4_view_side_save(uint8_t *side) { memcpy(side, s_frame, sizeof(s_frame)); }
+void mmx4_view_after_load(Psx *p, const uint8_t *side) {
+  if (side) memcpy(s_frame, side, sizeof(s_frame));
+  else memset(s_frame, 0, sizeof(s_frame));
+  /* de um arquivo: os contadores são índices */
+  for (int b = 0; b < 2; b++)
+    for (int i = 0; i < POOLS; i++)
+      if (s_frame[b].pool[i].n < 0 || s_frame[b].pool[i].n > OWNERS_MAX) memset(&s_frame[b], 0, sizeof(s_frame[b]));
   psx_scene_reset(p);
 }
 

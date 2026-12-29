@@ -5,17 +5,70 @@
  */
 #include "mmx4_game.h"
 
+#include <string.h>
+
 #include "app/psx_game.h"
 #include "mmx4_rom_toml.h"
+#include "mmx4_view.h"
+#include "mmx4_wide.h"
 
 #ifdef MMX4_HAS_GEN
 void mmx4_gen_register(PsxBlockFn *t);
 extern const char mmx4_gen_exe_sha256[];
 #endif
 
+/* --- menu --------------------------------------------------------------------- */
+
+static const char *const k_off_on[] = {"off", "on", NULL};
+static const char *const k_no_yes[] = {"Não", "Sim", NULL};
+
+static const MenuItem k_menu[] = {
+    {MENU_ITEM_HEADER, "Melhorias", NULL, NULL, NULL, 0, 0, NULL},
+    {MENU_ITEM_CHOICE, "Widescreen", "mmx4.widescreen", k_off_on, k_no_yes, 0, 0, NULL},
+    {MENU_ITEM_CHOICE, "120 fps", "video.interpolation", k_off_on, k_no_yes, 0, 0, NULL},
+};
+
+/* --- opções ------------------------------------------------------------------- */
+
+static void set_hud(const Options *o) {
+  mmx4_view_set_hud_edge(strcmp(options_get(o, "mmx4.widescreen.hud", "edge"), "center") != 0);
+}
+
+static void init(Psx *p, const Options *o) {
+  mmx4_view_after_load(p, NULL);
+  mmx4_view_set_bars(options_get_bool(o, "mmx4.widescreen.bars", true));
+  set_hud(o);
+}
+
+/* De volta ao hub: a próxima partida começa do zero. */
+static void leave(void) { mmx4_wide_set(0); }
+
+static void apply_option(const Options *o, const char *key) {
+  const char *k = key + 5; /* depois de "mmx4." */
+  if (strcmp(k, "widescreen.bars") == 0) mmx4_view_set_bars(options_get_bool(o, key, true));
+  if (strcmp(k, "widescreen.hud") == 0) set_hud(o);
+}
+
+static void install(PsxBlockFn *table) {
+  mmx4_view_install(table);
+  mmx4_wide_install(table);
+}
+
+static void set_view(Psx *p, int margin, bool mid) {
+  mmx4_view_set(p, margin, mid);
+  mmx4_wide_set(margin);
+}
+
 static PsxGame s_game = {
     .id = "mmx4",
     .title = "Mega Man X4",
+    .install = install,
+    .init = init,
+    .leave = leave,
+    .apply_option = apply_option,
+    .set_view = set_view,
+    .side_save = mmx4_view_side_save,
+    .after_load = mmx4_view_after_load,
 };
 
 static AppResult run(const AppRun *r) {
@@ -23,6 +76,7 @@ static AppResult run(const AppRun *r) {
   s_game.gen_register = mmx4_gen_register;
   s_game.gen_exe_sha256 = mmx4_gen_exe_sha256;
 #endif
+  s_game.side_size = mmx4_view_side_size();
   return psx_app_run(&s_game, r);
 }
 
@@ -30,5 +84,7 @@ const SnesGame g_mmx4_game = {
     .id = "mmx4",
     .title = "Mega Man X4",
     .rom_toml = k_mmx4_rom_toml,
+    .menu = k_menu,
+    .menu_count = (int)(sizeof(k_menu) / sizeof(k_menu[0])),
     .run = run,
 };

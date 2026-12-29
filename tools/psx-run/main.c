@@ -27,6 +27,9 @@
  *     --wide N             margem de widescreen de N pixels (só o X4)
  *     --wide-objects 0     com --wide, objetos nascem e somem como no original
  *     --mid 1              desenha também o quadro do meio; --shot grava os dois
+ *     --mid-check N[-M[/P]]:prefixo  com --mid, conta no quadro do meio os
+ *                          pixels que não existem ali perto no quadro anterior
+ *                          nem no atual; grava os três quando passam de 60
  *     --hud center         com --wide, o HUD no lugar original
  *     --log bios,cd,irq
  */
@@ -51,11 +54,12 @@ typedef struct At {
   const char *path;
 } At;
 #define MAX_AT 32
-static At s_shot[MAX_AT], s_vram[MAX_AT], s_save[MAX_AT], s_ram[MAX_AT], s_poke[MAX_AT], s_monkey[MAX_AT];
+static At s_shot[MAX_AT], s_vram[MAX_AT], s_save[MAX_AT], s_ram[MAX_AT], s_poke[MAX_AT], s_monkey[MAX_AT],
+    s_mid_check[MAX_AT];
 static int s_wide;
 static bool s_wide_objects = true;
 static bool s_mid;
-static int n_shot, n_vram, n_save, n_ram, n_poke, n_monkey;
+static int n_shot, n_vram, n_save, n_ram, n_poke, n_monkey, n_mid_check;
 
 static bool parse_at(At *list, int *n, const char *s) {
   char *end;
@@ -139,6 +143,66 @@ static void shot(const Psx *p, const char *prefix, long frame) {
   snprintf(path, sizeof(path), "%s_%05ld.png", prefix, frame);
   png_write_rgba(path, s_img, w, h);
 }
+/* --- conferência do quadro do meio ------------------------------------------ */
+
+#define NEAR 10 /* pixels: metade do que algo anda num quadro, com folga */
+static uint32_t s_before[640 * 512], s_middle[640 * 512];
+static uint32_t s_before_serial;
+static int s_before_w, s_before_h;
+static long s_mid_frames, s_mid_strange, s_mid_bad;
+
+static bool alike(uint32_t a, uint32_t b) {
+  for (int i = 0; i < 24; i += 8) {
+    int d = (int)(a >> i & 255) - (int)(b >> i & 255);
+    if (d > 24 || d < -24) return false;
+  }
+  return true;
+}
+static bool found_near(const uint32_t *img, int w, int h, int x, int y, uint32_t c) {
+  if (alike(img[y * w + x], c)) return true;
+  for (int r = 1; r <= NEAR; r++)
+    for (int dy = -r; dy <= r; dy++)
+      for (int dx = -r; dx <= r; dx += dy == -r || dy == r ? 1 : 2 * r) {
+        int px = x + dx, py = y + dy;
+        if (px >= 0 && py >= 0 && px < w && py < h && alike(img[py * w + px], c)) return true;
+      }
+  return false;
+}
+static void mid_check(const Psx *p, long frame) {
+  bool now = false;
+  const char *prefix = NULL;
+  for (int i = 0; i < n_mid_check; i++)
+    if (hits(&s_mid_check[i], frame)) now = true, prefix = s_mid_check[i].path;
+  int w, h;
+  uint32_t serial = psx_scene_serial(p);
+  psx_scene_image(p, PSX_VIEW_FULL, s_img, &w, &h);
+  if (now && serial != s_before_serial && s_before_w == w && s_before_h == h) {
+    long n = 0;
+    psx_scene_image(p, PSX_VIEW_MID, s_middle, &w, &h);
+    for (int y = 0; y < h; y++)
+      for (int x = 0; x < w; x++) {
+        uint32_t c = s_middle[y * w + x];
+        n += !found_near(s_img, w, h, x, y, c) && !found_near(s_before, w, h, x, y, c);
+      }
+    s_mid_frames++;
+    s_mid_strange += n;
+    if (n > 60) {
+      static const char *const k_part[3] = {"a", "b_mid", "c"};
+      const uint32_t *img[3] = {s_before, s_middle, s_img};
+      char path[1024];
+      s_mid_bad++;
+      for (int i = 0; i < 3; i++) {
+        snprintf(path, sizeof(path), "%s_%05ld_%05ld_%s.png", prefix, n, frame, k_part[i]);
+        png_write_rgba(path, img[i], w, h);
+      }
+    }
+  }
+  s_before_serial = serial;
+  s_before_w = w;
+  s_before_h = h;
+  memcpy(s_before, s_img, (size_t)(w * h) * 4);
+}
+
 static void vram_png(const Psx *p, const char *path) {
   uint8_t *o = (uint8_t *)malloc(PSX_VRAM_W * PSX_VRAM_H * 4);
   if (!o) return;
@@ -273,6 +337,7 @@ int main(int argc, char **argv) {
     else if (!strcmp(a, "--ram")) ok = parse_at(s_ram, &n_ram, v);
     else if (!strcmp(a, "--poke")) ok = parse_at(s_poke, &n_poke, v);
     else if (!strcmp(a, "--monkey")) ok = parse_at(s_monkey, &n_monkey, v);
+    else if (!strcmp(a, "--mid-check")) ok = parse_at(s_mid_check, &n_mid_check, v);
     else if (!strcmp(a, "--load")) load = v;
     else if (!strcmp(a, "--card")) s_card_path = v;
     else if (!strcmp(a, "--coverage")) coverage = v;
@@ -406,6 +471,7 @@ int main(int argc, char **argv) {
       off_pixels += n;
       if (n && !off_frames++) off_first = f;
     }
+    if (n_mid_check) mid_check(p, f);
     if (s_wav) {
       fwrite(p->host.audio, 4, (size_t)p->host.audio_frames, s_wav);
       s_wav_frames += (uint32_t)p->host.audio_frames;
@@ -425,6 +491,9 @@ int main(int argc, char **argv) {
   if (s_wide)
     printf("widescreen: %ld de %ld quadrados do mapa diferentes; meio diferente da tela em %ld quadros (desde %ld), %ld pixels\n",
            tiles_wrong, tiles, off_frames, off_first, off_pixels);
+  if (n_mid_check)
+    printf("quadro do meio: %ld conferidos, %ld pixels estranhos, %ld com mais de 60\n", s_mid_frames, s_mid_strange,
+           s_mid_bad);
   if (ref && !result) printf("comparação: 0 divergências em %ld quadros\n", compared);
   if (coverage) {
     FILE *f = fs_fopen(coverage, "w");

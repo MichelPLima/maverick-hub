@@ -18,6 +18,7 @@
 #include "input/touch.h"
 #include "psx_disc.h"
 #include "psx_game.h"
+#include "psx_scene.h"
 #include "ui/perf_hud.h"
 #include "ui/remap.h"
 #include "ui/save_icon.h"
@@ -38,6 +39,10 @@ static const PsxGame *s_game;
 static Psx *s_psx;
 static uint32_t s_image[IMAGE_MAX];
 static int s_w = 320, s_h = 240;
+static uint32_t s_held[IMAGE_MAX]; /* 120 fps: o quadro anterior */
+static int s_held_w, s_held_h;     /* 0: não há */
+static uint32_t s_serial;          /* quadro do jogo em s_image */
+static bool s_fresh;               /* o jogo mostrou um quadro novo nesta volta */
 
 #define LOG(...) (fprintf(stderr, "%s: ", s_game->id), fprintf(stderr, __VA_ARGS__))
 
@@ -84,11 +89,15 @@ static void card_flush(bool now) {
 
 typedef struct StateHead {
   char magic[4];
-  uint32_t version, size, reserved;
+  uint32_t version, size, side; /* side: bytes de PsxGame.side_save, depois do estado */
 } StateHead;
 
-static void after_load(void) {
-  if (s_game->after_load) s_game->after_load(s_psx);
+static int s_hold; /* quadros sem trocar a imagem: a primeira depois de carregar não tem margens */
+
+static void after_load(const uint8_t *side) {
+  psx_scene_reset(s_psx);
+  s_held_w = 0;
+  if (s_game->after_load) s_game->after_load(s_psx, side);
 }
 
 static bool state_load(const uint8_t *data, size_t size) {
@@ -96,21 +105,24 @@ static bool state_load(const uint8_t *data, size_t size) {
   if (!data || size < sizeof(h)) return false;
   memcpy(&h, data, sizeof(h));
   if (memcmp(h.magic, STATE_MAGIC, 4) != 0 || h.version != PSX_STATE_VERSION || h.size != PSX_SAVE_BYTES ||
-      size != sizeof(h) + PSX_SAVE_BYTES)
+      size != sizeof(h) + PSX_SAVE_BYTES + h.side)
     return false;
   memcpy(s_psx, data + sizeof(h), PSX_SAVE_BYTES);
-  after_load();
+  bool side = h.side && h.side == s_game->side_size;
+  after_load(side ? data + sizeof(h) + PSX_SAVE_BYTES : NULL);
+  s_hold = !s_psx->host.scene ? 0 : side ? 1 : 2;
   return true;
 }
 
 static uint8_t *state_blob(size_t *size) {
-  StateHead h = {{0}, PSX_STATE_VERSION, (uint32_t)PSX_SAVE_BYTES, 0};
+  StateHead h = {{0}, PSX_STATE_VERSION, (uint32_t)PSX_SAVE_BYTES, (uint32_t)s_game->side_size};
   memcpy(h.magic, STATE_MAGIC, 4);
-  *size = sizeof(h) + PSX_SAVE_BYTES;
+  *size = sizeof(h) + PSX_SAVE_BYTES + s_game->side_size;
   uint8_t *b = (uint8_t *)malloc(*size);
   if (!b) return NULL;
   memcpy(b, &h, sizeof(h));
   memcpy(b + sizeof(h), s_psx, PSX_SAVE_BYTES);
+  if (h.side) s_game->side_save(b + sizeof(h) + PSX_SAVE_BYTES);
   return b;
 }
 
@@ -141,7 +153,7 @@ static int s_ring_wait;
 static void rewind_set(bool on) {
   if (on == (s_ring != NULL)) return;
   s_ring_wait = 0;
-  if (on) s_ring = state_ring_create(PSX_SAVE_BYTES, REWIND_ARENA);
+  if (on) s_ring = state_ring_create(PSX_SAVE_BYTES + s_game->side_size, REWIND_ARENA);
   else {
     state_ring_free(s_ring);
     s_ring = NULL;
@@ -175,15 +187,16 @@ static void rewind_push(void) {
   if (g->clip_x1 > g->clip_x0 && g->clip_y1 > g->clip_y0)
     blank_rect(vram, (uint32_t)g->clip_x0, (uint32_t)g->clip_y0, (uint32_t)(g->clip_x1 - g->clip_x0 + 1),
                (uint32_t)(g->clip_y1 - g->clip_y0 + 1));
-  state_ring_commit(s_ring, PSX_SAVE_BYTES, 0);
+  if (s_game->side_size) s_game->side_save(b + PSX_SAVE_BYTES);
+  state_ring_commit(s_ring, PSX_SAVE_BYTES + s_game->side_size, 0);
 }
 static bool rewind_pop(void) {
   const uint8_t *b = s_ring ? state_ring_top(s_ring, NULL, NULL) : NULL;
   if (!b) return false;
   memcpy(s_psx, b, PSX_SAVE_BYTES);
+  after_load(s_game->side_size ? b + PSX_SAVE_BYTES : NULL);
   state_ring_drop(s_ring);
   s_ring_wait = 0;
-  after_load();
   return true;
 }
 
@@ -250,35 +263,96 @@ static bool boot(const AppRun *run) {
     LOG("o código gerado não é do %s deste disco\n", exe);
     native = false;
   }
-  if (native && !s_table) s_table = (PsxBlockFn *)calloc(PSX_RAM_SIZE / 4, sizeof(PsxBlockFn));
-  if (native && s_table) {
-    s_game->gen_register(s_table);
-    s_psx->host.native = s_table;
-  }
-  LOG("%s, %s\n", exe, s_psx->host.native ? "código recompilado" : "interpretado");
+  const size_t table_size = PSX_RAM_SIZE / 4 * sizeof(PsxBlockFn);
+  if (!s_table) s_table = (PsxBlockFn *)malloc(table_size);
+  if (!s_table) return false;
+  memset(s_table, 0, table_size);
+  if (native) s_game->gen_register(s_table);
+  if (s_game->install) s_game->install(s_table);
+  s_psx->host.native = s_table;
+  LOG("%s, %s\n", exe, native ? "código recompilado" : "interpretado");
   return true;
 }
 
 /* --- laço --------------------------------------------------------------------------------------- */
 
-static bool s_interp; /* video.interpolation (120 fps) */
+/* --- widescreen e 120 fps --------------------------------------------------------------------- */
+
+static bool s_interp;        /* video.interpolation (120 fps) */
+static bool s_interp_shots;  /* --interp-shot: o quadro do meio é feito mesmo sem a opção */
+static bool s_wide;          /* <id>.widescreen */
+static int s_wide_fixed;     /* <id>.widescreen.extra: pixels de cada lado; -1: pela janela */
+
+/* 120 fps só faz sentido numa tela de 100 Hz ou mais (ou sem vsync). */
+static bool interp_display_ok(void) { return host_display_hz() >= 100 || !host_vsync(); }
+
+/* Pixels a mais de cada lado para preencher a janela (ou o fixo da opção).
+ * Os 320 pixels de largura são 4:3 com 240 linhas: pixel quadrado. */
+static int wide_margin(bool headless) {
+  if (!s_wide || !s_game->set_view) return 0;
+  int e = s_wide_fixed;
+  if (e < 0 && headless) e = 53; /* 16:9 */
+  if (e < 0) {
+    int fw, fh;
+    host_drawable_size(&fw, &fh);
+    e = fh > 0 ? (int)(((float)fw * PSX_SCREEN_H / (float)fh - PSX_SCREEN_W) * 0.5f) : 0;
+  }
+  return e < 0 ? 0 : e > PSX_MARGIN_MAX ? PSX_MARGIN_MAX : e;
+}
+
+static void update_view(bool headless) {
+  static int margin;
+  static bool mid;
+  bool want_mid = s_interp_shots || (s_interp && !headless && interp_display_ok());
+  int want = wide_margin(headless);
+  if (!s_game->set_view || (want == margin && want_mid == mid && (s_psx->host.scene || (!want && !want_mid)))) return;
+  if (want != margin) s_held_w = 0;
+  margin = want;
+  mid = want_mid;
+  s_game->set_view(s_psx, margin, mid);
+}
 
 static void apply_option(Frontend *fe, const char *key) {
   fe_apply_common(fe, key);
   if (strcmp(key, "game.rewind") == 0) rewind_set(options_get_bool(fe->eff, key, false));
   if (strcmp(key, "video.interpolation") == 0) s_interp = options_get_bool(fe->eff, key, false);
   size_t n = strlen(s_game->id);
-  if (strncmp(key, s_game->id, n) == 0 && key[n] == '.' && s_game->apply_option) s_game->apply_option(fe->eff, key);
+  if (strncmp(key, s_game->id, n) != 0 || key[n] != '.') return;
+  if (strcmp(key + n + 1, "widescreen") == 0) {
+    s_wide = options_get_bool(fe->eff, key, false);
+    /* Ligado numa janela estreita: alarga a janela para 16:9. */
+    if (s_wide && wide_margin(false) < 32) {
+      int fw, fh;
+      host_drawable_size(&fw, &fh);
+      host_set_window_size(fh * 16 / 9, fh);
+    }
+  } else if (s_game->apply_option) {
+    s_game->apply_option(fe->eff, key);
+  }
 }
 
-/* A imagem do quadro, em s_image. */
+/* A imagem do quadro, em s_image; a de antes vai para s_held. */
 static void grab_image(void) {
-  psx_gpu_display_size(s_psx, &s_w, &s_h);
-  if (s_w * s_h > IMAGE_MAX) s_h = IMAGE_MAX / s_w;
-  psx_gpu_display(s_psx, s_image, s_w);
+  if (s_hold > 0) {
+    s_hold--;
+    return;
+  }
+  if (s_psx->host.scene) {
+    memcpy(s_held, s_image, (size_t)(s_w * s_h) * sizeof(uint32_t));
+    s_held_w = s_w;
+    s_held_h = s_h;
+  } else {
+    s_held_w = 0;
+  }
+  uint32_t serial = psx_scene_serial(s_psx);
+  s_fresh = serial != s_serial;
+  s_serial = serial;
+  int w, h;
+  psx_gpu_display_size(s_psx, &w, &h);
+  psx_scene_image(s_psx, PSX_VIEW_FULL, s_image, &s_w, &s_h);
   /* Todo modo de vídeo ocupa a mesma largura na TV: 4:3 com 240 linhas. */
-  float lines = s_h > 288 ? (float)s_h * 0.5f : (float)s_h;
-  float par = 320.0f / (float)s_w * ((float)s_h / lines);
+  float lines = h > 288 ? (float)h * 0.5f : (float)h;
+  float par = 320.0f / (float)w * ((float)h / lines);
   video_set_pixel_aspect(par, par);
 }
 
@@ -410,14 +484,36 @@ static void draw_menu(Loop *l) {
   host_wait_frame(FRAME_RATE);
 }
 
+/* Qual imagem vai na parte i das vezes que o quadro é mostrado. */
+static void upload_image(bool twice, bool second_half) {
+  static uint32_t middle[IMAGE_MAX];
+  int w = s_w, h = s_h;
+  const uint32_t *img = s_image;
+  if (twice && !second_half && s_held_w) {
+    img = s_held;
+    w = s_held_w;
+    h = s_held_h;
+  } else if (twice && second_half && s_held_w && s_fresh) {
+    psx_scene_image(s_psx, PSX_VIEW_MID, middle, &w, &h);
+    img = middle;
+  }
+  video_upload_game(img, w, h, w);
+}
+
 static void present(Loop *l, long frame, bool rewinding) {
   const AppRun *run = l->run;
   /* Numa tela múltipla de 60 Hz com vsync, cada quadro vai k vezes e a troca
-   * de buffers dá o ritmo; nas outras, o relógio. */
-  int k = host_vsync_multiple(FRAME_RATE), presents = k >= 1 ? k : 1;
+   * de buffers dá o ritmo; nas outras, o relógio.
+   *
+   * 120 fps: a sequência na tela é ..., quadro F-1, meio entre F-1 e F,
+   * quadro F, ... Custa meio quadro de atraso, como no SNES. */
+  int k = host_vsync_multiple(FRAME_RATE);
+  const bool twice = s_interp && !rewinding && s_psx->host.scene && (k >= 2 || (k == 0 && interp_display_ok()));
+  const int presents = k >= 1 ? k : twice ? 2 : 1;
   const bool menu_test = getenv("MMX_MENU_TEST") != NULL; /* testes: o menu por cima, sem parar */
   for (int i = 0; i < presents; i++) {
-    if (i == 0) video_upload_game(s_image, s_w, s_h, s_w);
+    const bool first_of_image = i == 0 || (twice && i == presents / 2);
+    if (first_of_image) upload_image(twice, i >= presents / 2);
     int fw, fh;
     host_drawable_size(&fw, &fh);
     video_begin(fw, fh);
@@ -431,7 +527,7 @@ static void present(Loop *l, long frame, bool rewinding) {
       for (int s = 0; s < run->window_shot_n; s++)
         if (run->window_shots[s].frame == frame) fe_window_shot(run->window_shots[s].path, fw, fh);
     host_present();
-    perf_hud_present(i == 0);
+    perf_hud_present(first_of_image);
     host_wait_frame(FRAME_RATE * presents);
   }
 }
@@ -480,6 +576,7 @@ static void loop(Loop *l) {
       audio_resync();
     }
     fe_test_option_at(fe, run->option_at, frame, apply_option);
+    update_view(run->headless);
 
     bool held = !run->headless && hub_input_rewind();
     bool rewinding = s_ring && (rewind_test(turns) || held) && rewind_pop();
@@ -512,6 +609,13 @@ static void loop(Loop *l) {
       }
     for (int i = 0; i < run->shot_n && !rewinding; i++)
       if (run->shots[i].frame == frame) png_write_rgba(run->shots[i].path, s_image, s_w, s_h);
+    for (int i = 0; i < run->interp_shot_n && !rewinding; i++)
+      if (run->interp_shots[i].frame == frame) {
+        static uint32_t middle[IMAGE_MAX];
+        int w, h;
+        psx_scene_image(s_psx, PSX_VIEW_MID, middle, &w, &h);
+        png_write_rgba(run->interp_shots[i].path, middle, w, h);
+      }
 
     static const int16_t k_silence[2 * 2048] = {0};
     int samples = s_psx->host.audio_frames;
@@ -537,16 +641,6 @@ AppResult psx_app_run(const PsxGame *game, const AppRun *run) {
     s_disc = NULL;
     return APP_ERROR;
   }
-  if (run->load_state) {
-    size_t size = 0;
-    uint8_t *b = fs_read_all(run->load_state, &size, 16u << 20);
-    bool ok = state_load(b, size);
-    free(b);
-    if (!ok) {
-      LOG("estado inválido: %s\n", run->load_state);
-      return APP_ERROR;
-    }
-  }
   /* Testes: MMX_STATE_DIR (terminada em barra) troca a pasta dos estados;
    * headless, só com ela, para não mexer nos do usuário. */
   const char *dir = getenv("MMX_STATE_DIR");
@@ -558,11 +652,32 @@ AppResult psx_app_run(const PsxGame *game, const AppRun *run) {
   perf_hud_set_enabled(options_get_bool(fe->eff, "video.perf_hud", false));
   perf_hud_set_display_hz(host_display_hz());
   s_interp = options_get_bool(fe->eff, "video.interpolation", false);
+  s_interp_shots = run->interp_shot_n > 0;
+  char key[96];
+  snprintf(key, sizeof(key), "%s.widescreen", game->id);
+  s_wide = options_get_bool(fe->eff, key, false);
+  snprintf(key, sizeof(key), "%s.widescreen.extra", game->id);
+  s_wide_fixed = options_get_int(fe->eff, key, -1);
+  s_held_w = 0;
+  s_serial = 0;
+  s_hold = 0;
   rewind_clear();
   rewind_set(options_get_bool(fe->eff, "game.rewind", false));
   if (game->init) game->init(s_psx, fe->eff);
+  if (run->load_state) {
+    size_t size = 0;
+    uint8_t *b = fs_read_all(run->load_state, &size, 16u << 20);
+    bool ok = state_load(b, size);
+    free(b);
+    if (!ok) {
+      LOG("estado inválido: %s\n", run->load_state);
+      l.running = false;
+      l.result = APP_ERROR;
+    }
+  }
   loop(&l);
   if (game->leave) game->leave();
+  psx_scene_config(s_psx, 0, false, NULL);
   card_flush(true);
   rewind_set(false);
   remap_set_psx(false);

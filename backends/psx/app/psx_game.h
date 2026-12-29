@@ -26,11 +26,21 @@ typedef struct PsxGame {
    * de que ele veio. NULL: tudo no interpretador. */
   void (*gen_register)(PsxBlockFn *table);
   const char *gen_exe_sha256;
+  /* Põe os ganchos das melhorias na tabela de blocos, por cima do código
+   * gerado (ou da tabela vazia, no interpretador). */
+  void (*install)(PsxBlockFn *table);
 
   void (*init)(Psx *p, const Options *o); /* começo de cada partida */
   void (*leave)(void);
   void (*apply_option)(const Options *o, const char *key); /* uma "<id>.*" mudou no menu */
-  void (*after_load)(Psx *p);  /* um estado foi carregado */
+  /* Pixels a mais de cada lado (0: tela original) e quadro do meio para os
+   * 120 fps. Tem que chamar psx_scene_config. */
+  void (*set_view)(Psx *p, int margin, bool mid);
+  /* O que o módulo do jogo sabe do quadro em andamento vai junto com o estado,
+   * ao lado dele. Ao carregar, side é NULL se o estado não tem essa parte. */
+  size_t side_size;
+  void (*side_save)(uint8_t *side);
+  void (*after_load)(Psx *p, const uint8_t *side);
   void (*after_frame)(Psx *p); /* depois de cada quadro jogado */
   /* Onde o jogo está ("Sky Lagoon"), para os save states. false: menus. */
   bool (*place)(const Psx *p, char *text, size_t n);
