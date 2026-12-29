@@ -153,9 +153,6 @@ int snes_frame_bg_height(int layer);
 /* Grava a imagem do último quadro em PNG. */
 bool snes_frame_write_png(const char *path);
 
-/* Grava qualquer imagem RGBA (bytes R,G,B,A) em PNG. */
-bool snes_write_png(const char *path, const void *rgba, int w, int h);
-
 #ifdef __cplusplus
 }
 #endif

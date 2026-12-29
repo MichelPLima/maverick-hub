@@ -92,6 +92,7 @@
 extern Snes *snesrecomp_get_snes(void);
 
 #include "audio/audio.h"
+#include "app/frontend.h"
 #include "frame_compare.h"
 #include "host/host.h"
 #include "input/input.h"
@@ -101,6 +102,7 @@ extern Snes *snesrecomp_get_snes(void);
 #include "mods/mods.h"
 #include "mods/patch.h"
 #include "util/fs.h"
+#include "util/png.h"
 #include "snes_game.h"
 #include "snes_overclock.h"
 #include "snes_rewind.h"
@@ -116,7 +118,6 @@ extern Snes *snesrecomp_get_snes(void);
 #include "ui/i18n.h"
 #include "ui/menu.h"
 #include "ui/perf_hud.h"
-#include "ui/remap.h"
 #include "ui/save_icon.h"
 #include "ui/slots.h"
 #include "ui/theme.h"
@@ -389,18 +390,6 @@ static bool verify_rom(const char *toml, const char *rom_path) {
   return false;
 }
 
-/* Opções de vídeo e áudio a partir do arquivo de opções. */
-static void apply_video_options(const Options *o) {
-  VideoSettings vs;
-  memset(&vs, 0, sizeof(vs));
-  vs.filter = (VideoFilter)options_get_choice(o, "video.filter", video_filter_names, VIDEO_FILTER_NEAREST);
-  vs.aspect = (VideoAspect)options_get_choice(o, "video.aspect", video_aspect_names, VIDEO_ASPECT_SQUARE);
-  vs.color = (VideoColor)options_get_choice(o, "video.color", video_color_names, VIDEO_COLOR_ORIGINAL);
-  vs.integer_scale = options_get_bool(o, "video.integer_scale", false);
-  vs.curvature = options_get_bool(o, "video.crt_curvature", false);
-  video_set_settings(&vs);
-}
-
 /* SNESRECOMP_SHOT_FRAMES (contado do início do processo, como no snesrecomp). */
 static long g_env_shots[32];
 static int g_env_shot_n;
@@ -418,24 +407,7 @@ static void parse_env_capture(void) {
   if (e) g_env_exit = strtol(e, NULL, 10);
 }
 
-/* Menu de opções (Esc/F1). As melhorias que ainda não existem aparecem
- * desabilitadas, com aviso. */
-enum {
-  ACTION_RESUME = 1,
-  ACTION_QUIT,
-  ACTION_INSTALL_MOD,
-  ACTION_INSTALL_MOD_FOLDER,
-  ACTION_OPEN_MODS,
-  ACTION_HUB,
-  ACTION_SAVE_STATE,
-  ACTION_LOAD_STATE,
-  ACTION_LOAD_SAVE,
-  ACTION_REMAP,
-  ACTION_TRAINING,         /* abre a escolha do chefe */
-  ACTION_TRAINING_START,
-  ACTION_TRAINING_RESTART,
-  ACTION_TRAINING_EXIT,
-};
+/* Menu de opções (Esc/F1). */
 static const char *const k_off_on[] = {"off", "on", NULL};
 static const char *const k_no_yes[] = {"Não", "Sim", NULL};
 static const char *const k_touch_values[] = {"auto", "on", "off", NULL};
@@ -657,18 +629,6 @@ static const MenuItem k_menu_tail[] = {
     {MENU_ITEM_ACTION, "Sair do jogo", NULL, NULL, NULL, 0, ACTION_QUIT, NULL},
 };
 
-/* Estado da apresentação (só com janela). */
-typedef struct Frontend {
-  Options *file;     /* o que vai para o arquivo */
-  Options *eff;      /* arquivo + --set: o que vale nesta execução */
-  const char *path;  /* arquivo de opções */
-  bool dirty;
-  bool batch; /* várias opções de uma vez: grava só no fim */
-  int shot_counter;
-  bool menu_open;
-  Menu menu;
-} Frontend;
-
 /* Sem lentidão: overclock da CPU emulada (backends/snes/snes_overclock), sempre
  * ligado (decisão do usuário, 24/12/2026). A lentidão do console volta com
  * <id>.slowdown = on no arquivo de opções; não está no menu. Em headless ela é
@@ -687,16 +647,11 @@ static void apply_overclock(const Options *eff) {
 
 /* Aplica uma opção mudada no menu. */
 static void apply_option(Frontend *fe, const char *key) {
-  if (strncmp(key, "video.", 6) == 0) apply_video_options(fe->eff);
-  if (strcmp(key, "video.fullscreen") == 0) host_set_fullscreen(options_get_bool(fe->eff, key, false));
-  if (strcmp(key, "audio.volume") == 0) audio_set_volume(options_get_int(fe->eff, key, 100));
-  if (strcmp(key, "input.touch") == 0) touch_init(fe->eff);
+  fe_apply_common(fe, key);
   if (strcmp(key, "input.rumble") == 0 && g_game->rumble_set_enabled)
     g_game->rumble_set_enabled(options_get_bool(fe->eff, key, false));
   if (strcmp(key, "game.rewind") == 0) snes_rewind_set_enabled(g_states_ok && options_get_bool(fe->eff, key, false));
-  if (strcmp(key, "video.perf_hud") == 0) perf_hud_set_enabled(options_get_bool(fe->eff, key, false));
   if (strcmp(key, "ui.language") == 0) {
-    i18n_set(options_get(fe->eff, key, "auto"));
     mods_refresh();
     options_title(g_options_game);
   }
@@ -727,85 +682,9 @@ static void apply_option(Frontend *fe, const char *key) {
   }
 }
 
-/* Jogos com módulo, para o modo Original / Remaster. */
-#define MAX_GAMES 8
-static int game_ids(const char **ids) {
-  int n = 0;
-  for (int i = 0; i < g_game_count && n < MAX_GAMES; i++) ids[n++] = g_games[i]->id;
-  return n;
-}
-
-/* O item "Modo" do menu acompanha as opções. */
-static void sync_profile(Frontend *fe) {
-  const char *ids[MAX_GAMES];
-  int n = game_ids(ids);
-  options_set(fe->eff, PROFILE_KEY, profile_values[profile_current(fe->eff, ids, n)]);
-}
-
-static void set_option(Frontend *fe, const char *key, const char *value) {
-  options_set(fe->file, key, value);
-  options_set(fe->eff, key, value);
-  if (fe->batch) return;
-  sync_profile(fe);
-  /* Grava na hora: no Android o app costuma ser encerrado pelo sistema, sem
-   * passar pelo fim do main. */
-  fe->dirty = !fe->path || !options_save(fe->file, fe->path);
-}
-
-typedef struct ProfileChange {
-  Frontend *fe;
-  void (*apply)(Frontend *fe, const char *key);
-} ProfileChange;
-
-static void on_profile_set(const char *key, const char *value, void *user) {
-  ProfileChange *c = (ProfileChange *)user;
-  set_option(c->fe, key, value);
-  if (c->apply) c->apply(c->fe, key);
-}
-
-/* Troca o modo; apply põe em vigor cada opção que mudou. */
-static void set_profile(Frontend *fe, Profile p, void (*apply)(Frontend *fe, const char *key)) {
-  const char *ids[MAX_GAMES];
-  int n = game_ids(ids);
-  ProfileChange c = {fe, apply};
-  fe->batch = true;
-  profile_apply(fe->eff, ids, n, p, on_profile_set, &c);
-  fe->batch = false;
-  sync_profile(fe);
-  fe->dirty = !fe->path || !options_save(fe->file, fe->path);
-  LOG("modo %s\n", options_get(fe->eff, PROFILE_KEY, ""));
-}
-
-/* Uma escolha do menu mudou. */
-static void change_option(Frontend *fe, const char *key, const char *value,
-                          void (*apply)(Frontend *fe, const char *key)) {
-  if (strcmp(key, PROFILE_KEY) != 0) {
-    set_option(fe, key, value);
-    if (apply) apply(fe, key);
-    return;
-  }
-  Profile now = (Profile)options_get_choice(fe->eff, PROFILE_KEY, profile_values, PROFILE_ORIGINAL), p = PROFILE_ORIGINAL;
-  while (p < PROFILE_CUSTOM && strcmp(profile_values[p], value) != 0) p = (Profile)(p + 1);
-  /* Sem escolhas guardadas, o Personalizado é pulado. */
-  if (p == PROFILE_CUSTOM && !profile_has_custom(fe->eff))
-    p = now == PROFILE_ORIGINAL ? PROFILE_REMASTER : PROFILE_ORIGINAL;
-  set_profile(fe, p, apply);
-}
-
-static void cycle_choice(Frontend *fe, const char *key, const char *const *names, int count, int def) {
-  int cur = options_get_choice(fe->eff, key, names, def);
-  set_option(fe, key, names[(cur + 1) % count]);
-  apply_video_options(fe->eff);
-  LOG("%s = %s\n", key, options_get(fe->eff, key, ""));
-}
-
 /* Save states (snes_slots) na pasta de dados do usuário. O F5 e o F8 usam o
  * último lugar escolhido na tela (<id>.state_slot, de 1 a 6). */
 static char g_state_dir[1100]; /* pasta dos save states; vazio = desligado */
-static int state_slot(const Options *eff) {
-  int n = options_get_int(eff, game_key("state_slot"), 1) - 1;
-  return n < 0 || n >= SLOTS_COUNT ? 0 : n;
-}
 
 static void after_state_load(bool msu_stale) {
   if (g_game->msu_after_load) g_game->msu_after_load(msu_stale);
@@ -1055,25 +934,6 @@ static void trace_voices(long frame) {
   fprintf(stderr, "\n");
 }
 
-/* Captura da janela inteira, com filtro e camadas (testes sem olhar a tela). */
-static void write_window_shot(const char *path, int fw, int fh) {
-  uint8_t *buf = (uint8_t *)malloc((size_t)fw * fh * 4);
-  if (buf && video_read_screen(buf, fw, fh)) snes_write_png(path, buf, fw, fh);
-  free(buf);
-}
-
-static void shutdown_frontend(Frontend *fe, bool headless) {
-  if (fe->dirty && fe->path && !options_save(fe->file, fe->path))
-    LOG("não foi possível gravar as opções em %s\n", fe->path);
-  audio_shutdown();
-  if (!headless) video_shutdown();
-  hub_input_shutdown();
-  host_shutdown();
-  options_free(fe->file);
-  options_free(fe->eff);
-  fe->file = fe->eff = NULL;
-}
-
 /* O projeto se chamava MMX Recomp Hub e guardava as opções em
  * <dados>/mmx-hub/mmx-hub.cfg. Sem arquivo novo, copia o antigo uma vez (no
  * desktop; no Android o pacote mudou e a pasta antiga é de outro app). */
@@ -1129,34 +989,7 @@ static void select_game(const SnesGame *g, const Options *eff) {
 }
 
 /* Telas abertas por um item do menu, por cima dele. */
-enum { SCREEN_NONE, SCREEN_REMAP, SCREEN_SLOTS, SCREEN_TRAINING, SCREEN_RESULT };
-static int g_screen;
-static Remap g_remap;
-static Slots g_slots;
-
-static void open_remap(void) {
-  remap_open(&g_remap);
-  g_screen = SCREEN_REMAP;
-}
-
-static void open_slots(const Options *eff, bool saving) {
-  memset(&g_slots, 0, sizeof(g_slots));
-  g_slots.saving = saving;
-  g_slots.current = g_slots.cursor = state_slot(eff);
-  snes_slots_view(&g_slots);
-  g_screen = SCREEN_SLOTS;
-}
-
-static void close_screen(void) {
-  hub_input_capture_stop();
-  g_screen = SCREEN_NONE;
-}
-
-static void set_binding(const char *key, const char *value, void *user) {
-  Frontend *fe = (Frontend *)user;
-  set_option(fe, key, value);
-  hub_input_load_bindings(fe->eff);
-}
+enum { SCREEN_TRAINING = FE_SCREEN_APP, SCREEN_RESULT };
 
 /* --- treino de chefes (snes_training) --- */
 
@@ -1174,7 +1007,7 @@ static int training_choice(const Options *eff, const char *name, const char *con
   return options_get_choice(eff, game_key(name), values, 0);
 }
 
-static void open_training(void) {
+static void open_training(Frontend *fe) {
   static char keys[3][64];
   const SnesTraining *t = g_game->training;
   static const char *const k_names[3] = {"training.boss", "training.weapon", "training.gear"};
@@ -1196,7 +1029,7 @@ static void open_training(void) {
   g_training_menu.items = g_training_items;
   g_training_menu.count = (int)(sizeof(items) / sizeof(items[0]));
   menu_reset(&g_training_menu);
-  g_screen = SCREEN_TRAINING;
+  fe->screen = SCREEN_TRAINING;
 }
 
 /* O tempo de uma luta: "0:42,3". */
@@ -1215,7 +1048,7 @@ static void open_result(Frontend *fe) {
   bool record = best <= 0 || frames < best;
   if (record) {
     snprintf(value, sizeof(value), "%d", frames);
-    set_option(fe, key, value);
+    fe_set_option(fe, key, value);
   }
   fight_time(now, sizeof(now), frames);
   snprintf(g_training_text, sizeof(g_training_text), tr("%s vencido em %s"), t->bosses[boss], now);
@@ -1240,7 +1073,7 @@ static void open_result(Frontend *fe) {
   g_training_menu.count = 3;
   g_training_menu.notice = g_training_note;
   menu_reset(&g_training_menu);
-  g_screen = SCREEN_RESULT;
+  fe->screen = SCREEN_RESULT;
 }
 
 /* Vai para a luta escolhida. Vindo de uma partida, ela fica guardada. */
@@ -1318,54 +1151,27 @@ static void training_clock_draw(void) {
  * fazer: ACTION_RESUME (um estado foi gravado ou carregado: fecha o menu
  * também) ou uma das ACTION_TRAINING_*; 0 se não há nada. */
 static int screen_action(Frontend *fe, InputAction a) {
+  if (fe->screen < FE_SCREEN_APP) return fe_screen_action(fe, a) ? ACTION_RESUME : 0;
   float px = 0, py = 0;
   int pw = 0, ph = 0;
   if (a == INPUT_ACTION_POINTER) {
     touch_pointer(&px, &py);
     host_drawable_size(&pw, &ph);
   }
-  if (g_screen == SCREEN_REMAP) {
-    bool done = a == INPUT_ACTION_POINTER ? remap_pointer(&g_remap, px, py, pw, ph, set_binding, fe)
-                                          : remap_handle(&g_remap, a, set_binding, fe);
-    if (done) close_screen();
-    return 0;
-  }
-  if (g_screen == SCREEN_TRAINING || g_screen == SCREEN_RESULT) {
-    MenuResult r = a == INPUT_ACTION_POINTER ? menu_pointer(&g_training_menu, px, py, fe->eff, pw, ph)
-                                             : menu_handle(&g_training_menu, a, fe->eff);
-    if (r.event == MENU_EVENT_CHANGED) set_option(fe, r.changed_key, r.changed_value);
-    if (r.event == MENU_EVENT_ACTION && r.action == ACTION_TRAINING) open_training();
-    else if (r.event == MENU_EVENT_ACTION && r.action != ACTION_RESUME) return r.action;
-    /* Voltar: da escolha, para o menu; do resultado, sai do treino. */
-    else if (r.event == MENU_EVENT_BACK && g_screen == SCREEN_RESULT) return ACTION_TRAINING_EXIT;
-    else if (r.event == MENU_EVENT_BACK || r.event == MENU_EVENT_ACTION) close_screen();
-    return 0;
-  }
-  SlotsEvent ev = a == INPUT_ACTION_POINTER ? slots_pointer(&g_slots, px, py, pw, ph) : slots_handle(&g_slots, a);
-  if (ev == SLOTS_EVENT_BACK) close_screen();
-  if (ev != SLOTS_EVENT_PICK) return 0;
-  int slot = g_slots.cursor;
-  if (!(g_slots.saving ? save_state_slot(slot) : load_state_slot(slot))) {
-    g_slots.confirm = false;
-    g_slots.notice = g_slots.saving ? "Não deu para salvar o estado." : "Não deu para carregar o estado.";
-    return 0;
-  }
-  char n[4];
-  snprintf(n, sizeof(n), "%d", slot + 1);
-  set_option(fe, game_key("state_slot"), n);
-  close_screen();
-  return ACTION_RESUME;
+  MenuResult r = a == INPUT_ACTION_POINTER ? menu_pointer(&g_training_menu, px, py, fe->eff, pw, ph)
+                                           : menu_handle(&g_training_menu, a, fe->eff);
+  if (r.event == MENU_EVENT_CHANGED) fe_set_option(fe, r.changed_key, r.changed_value);
+  if (r.event == MENU_EVENT_ACTION && r.action == ACTION_TRAINING) open_training(fe);
+  else if (r.event == MENU_EVENT_ACTION && r.action != ACTION_RESUME) return r.action;
+  /* Voltar: da escolha, para o menu; do resultado, sai do treino. */
+  else if (r.event == MENU_EVENT_BACK && fe->screen == SCREEN_RESULT) return ACTION_TRAINING_EXIT;
+  else if (r.event == MENU_EVENT_BACK || r.event == MENU_EVENT_ACTION) fe_close_screen(fe);
+  return 0;
 }
 
-static void screen_draw(const Options *eff, int fw, int fh) {
-  if (g_screen == SCREEN_REMAP) {
-    remap_tick(&g_remap);
-    remap_draw(&g_remap, fw, fh);
-  } else if (g_screen == SCREEN_SLOTS) {
-    slots_draw(&g_slots, fw, fh);
-  } else if (g_screen) {
-    menu_draw(&g_training_menu, eff, fw, fh);
-  }
+static void screen_draw(Frontend *fe, int fw, int fh) {
+  if (fe->screen < FE_SCREEN_APP) fe_screen_draw(fe, fw, fh);
+  else menu_draw(&g_training_menu, fe->eff, fw, fh);
 }
 
 /* Itens do menu do jogo atual, na ordem: começo, seções do jogo e fim. */
@@ -1482,10 +1288,10 @@ static bool install_mod(Frontend *fe, const char *path) {
     if (!mine) continue;
     char part[64];
     if (m->kind == MOD_MUSIC) {
-      set_option(fe, g_music_key, m->id);
+      fe_set_option(fe, g_music_key, m->id);
       snprintf(part, sizeof(part), tr(m->tracks == 1 ? "1 faixa" : "%d faixas"), m->tracks);
     } else {
-      set_option(fe, g_patch_key, m->id);
+      fe_set_option(fe, g_patch_key, m->id);
       snprintf(part, sizeof(part), "%s", tr("patch"));
     }
     size_t w = strlen(what);
@@ -1559,7 +1365,7 @@ static bool run_hub(Frontend *fe) {
     for (int i = 0; i < n; i++) {
       HubEvent ev = HUB_EVENT_NONE;
       if (actions[i] == INPUT_ACTION_QUIT) return false;
-      if (menu_open && g_screen && actions[i] != INPUT_ACTION_FULLSCREEN && actions[i] != INPUT_ACTION_DROP_FILE) {
+      if (menu_open && fe->screen && actions[i] != INPUT_ACTION_FULLSCREEN && actions[i] != INPUT_ACTION_DROP_FILE) {
         if (screen_action(fe, actions[i]) == ACTION_TRAINING_START) {
           /* Entra no jogo do cursor, já no treino. */
           char err[256];
@@ -1571,7 +1377,7 @@ static bool run_hub(Frontend *fe) {
             g_training_menu.notice = g_training_note;
             g_training_menu.notice_error = true;
           } else {
-            close_screen();
+            fe_close_screen(fe);
             g_training_launch = true;
             return true;
           }
@@ -1594,13 +1400,13 @@ static bool run_hub(Frontend *fe) {
           r = menu_handle(&menu, actions[i], fe->eff);
         }
         if (r.event == MENU_EVENT_CHANGED) {
-          change_option(fe, r.changed_key, r.changed_value, apply_option_hub);
+          fe_change_option(fe, r.changed_key, r.changed_value, apply_option_hub);
         } else if (r.event == MENU_EVENT_BACK || (r.event == MENU_EVENT_ACTION && r.action == ACTION_RESUME)) {
           menu_open = false;
         } else if (r.event == MENU_EVENT_ACTION && r.action == ACTION_REMAP) {
-          open_remap();
+          fe_open_remap(fe);
         } else if (r.event == MENU_EVENT_ACTION && r.action == ACTION_TRAINING) {
-          open_training();
+          open_training(fe);
         } else if (r.event == MENU_EVENT_ACTION && r.action == ACTION_INSTALL_MOD) {
           menu.notice_error = false;
           menu.notice = tr(host_request_file() ? "Escolha o arquivo do mod."
@@ -1617,8 +1423,7 @@ static bool run_hub(Frontend *fe) {
         continue;
       }
       if (actions[i] == INPUT_ACTION_FULLSCREEN) {
-        host_set_fullscreen(!host_is_fullscreen());
-        set_option(fe, "video.fullscreen", host_is_fullscreen() ? "on" : "off");
+        fe_toggle_fullscreen(fe);
         continue;
       }
       if (actions[i] == INPUT_ACTION_DROP_FILE && mods_is_candidate(host_dropped_file())) {
@@ -1636,15 +1441,14 @@ static bool run_hub(Frontend *fe) {
       else ev = hub_handle(&g_hub, actions[i], fe->eff);
       if (ev == HUB_EVENT_QUIT) return false;
       if (ev == HUB_EVENT_PROFILE) {
-        const char *ids[MAX_GAMES];
         Profile p = g_hub.want_profile >= 0 ? (Profile)g_hub.want_profile
-                                            : profile_next(fe->eff, ids, game_ids(ids));
-        set_profile(fe, p, apply_option_hub);
+                                            : profile_next(fe->eff, fe->game_ids, fe->game_count);
+        fe_set_profile(fe, p, apply_option_hub);
         static const char *const k_said[PROFILE_COUNT] = {
             "Original: os três jogos como no console.",
             "Remaster: widescreen, 120 fps, efeitos visuais, roda de armas e salvamento automático nos três jogos.",
             "Personalizado: as melhorias que você escolheu."};
-        p = profile_current(fe->eff, ids, game_ids(ids));
+        p = profile_current(fe->eff, fe->game_ids, fe->game_count);
         snprintf(g_hub.status, sizeof(g_hub.status), "%s", tr(k_said[p]));
         g_hub.status_error = false;
         continue;
@@ -1678,7 +1482,7 @@ static bool run_hub(Frontend *fe) {
         if (kept != g_hub.rom_path) snprintf(g_hub.rom_path, sizeof(g_hub.rom_path), "%s", kept);
         char key[64];
         snprintf(key, sizeof(key), "rom.%s", g_hub.games[g_hub.selected].id);
-        set_option(fe, key, g_hub.rom_path);
+        fe_set_option(fe, key, g_hub.rom_path);
       }
     }
     int fw, fh;
@@ -1686,7 +1490,7 @@ static bool run_hub(Frontend *fe) {
     video_begin(fw, fh);
     hub_draw(&g_hub, fe->eff, fw, fh);
     if (menu_open) {
-      if (g_screen) screen_draw(fe->eff, fw, fh);
+      if (fe->screen) screen_draw(fe, fw, fh);
       else menu_draw(&menu, fe->eff, fw, fh);
       touch_draw(fw, fh);
     }
@@ -1694,7 +1498,7 @@ static bool run_hub(Frontend *fe) {
     /* testes: MMX_HUB_TEST_AT=N espera N quadros do hub (com MMX_ACTIONS) */
     static int hub_frames;
     if (hub_test && ++hub_frames > (getenv("MMX_HUB_TEST_AT") ? atoi(getenv("MMX_HUB_TEST_AT")) : 0)) {
-      write_window_shot(getenv("MMX_HUB_TEST"), fw, fh);
+      fe_window_shot(getenv("MMX_HUB_TEST"), fw, fh);
       return false;
     }
     host_present();
@@ -1727,8 +1531,7 @@ static int ask_saved_game(Frontend *fe, bool from_hub) {
     for (int i = 0; i < n; i++) {
       if (actions[i] == INPUT_ACTION_QUIT) return START_QUIT;
       if (actions[i] == INPUT_ACTION_FULLSCREEN) {
-        host_set_fullscreen(!host_is_fullscreen());
-        set_option(fe, "video.fullscreen", host_is_fullscreen() ? "on" : "off");
+        fe_toggle_fullscreen(fe);
         continue;
       }
       MenuResult r;
@@ -1756,7 +1559,7 @@ static int ask_saved_game(Frontend *fe, bool from_hub) {
       snprintf(path, sizeof(path), "%s", getenv("MMX_SAVE_ASK_TEST"));
       char *load = strstr(path, ":load");
       if (load) *load = 0;
-      write_window_shot(path, fw, fh);
+      fe_window_shot(path, fw, fh);
       return load ? START_LOAD : START_NEW;
     }
     host_present();
@@ -1921,6 +1724,7 @@ int snes_app_main(int argc, char **argv, const SnesGame *const *games, int game_
    * dependam da máquina), depois os --set, que não são gravados. */
   Frontend fe;
   memset(&fe, 0, sizeof(fe));
+  for (int i = 0; i < game_count && i < FE_MAX_GAMES; i++) fe.game_ids[fe.game_count++] = games[i]->id;
   g_game = game_id ? find_game(game_id) : rom_path ? detect_game(rom_path) : g_games[0];
   fe.menu.items = k_game_menu_items;
   /* Testes: desenha o menu por cima sem pausar, para o --window-shot. */
@@ -1943,7 +1747,7 @@ int snes_app_main(int argc, char **argv, const SnesGame *const *games, int game_
     options_load(fe.eff, options_path);
   }
   for (int i = 0; i < set_n; i++) options_parse_assignment(fe.eff, sets[i]);
-  sync_profile(&fe);
+  fe_sync_profile(&fe);
 
   HostConfig hc;
   memset(&hc, 0, sizeof(hc));
@@ -1957,7 +1761,7 @@ int snes_app_main(int argc, char **argv, const SnesGame *const *games, int game_
   hc.window_h = options_get_int(fe.eff, "video.window_height", 224 * 4);
   if (!host_init(&hc) || (!headless && !video_init(host_is_gles()))) return 1;
   if (!headless) {
-    apply_video_options(fe.eff);
+    fe_apply_video(fe.eff);
     audio_init(48000, options_get_int(fe.eff, "audio.latency_ms", 64));
   } else if (getenv("MMX_AUDIO_CAPTURE")) { /* testes: a saída de áudio num WAV */
     audio_init_capture(getenv("MMX_AUDIO_CAPTURE"), 48000);
@@ -1985,7 +1789,7 @@ back_to_hub:
         audio_shutdown();
         video_shutdown();
       }
-      shutdown_frontend(&fe, headless);
+      fe_shutdown(&fe, headless);
       if (started) snesrecomp_shutdown();
       return 0;
     }
@@ -2074,6 +1878,8 @@ back_to_hub:
     if (headless || getenv("MMX_STATE_DIR"))
       snprintf(g_state_dir, sizeof(g_state_dir), "%s", getenv("MMX_STATE_DIR") ? getenv("MMX_STATE_DIR") : "");
     snes_slots_init(g_state_dir, g_game->id);
+    fe.slots = (FrontendSlots){snes_slots_view, save_state_slot, load_state_slot};
+    snprintf(fe.slot_key, sizeof(fe.slot_key), "%s.state_slot", g_game->id);
     snes_training_set_dir(g_state_dir, g_game->id);
     if (g_game->save_init) {
       g_game->save_init(save_path);
@@ -2158,7 +1964,7 @@ back_to_hub:
         if (actions[i] == INPUT_ACTION_MENU || actions[i] == INPUT_ACTION_BACK) menu_action = ACTION_TRAINING_EXIT;
         continue;
       }
-      if (fe.menu_open && g_screen && actions[i] != INPUT_ACTION_QUIT && actions[i] != INPUT_ACTION_FULLSCREEN &&
+      if (fe.menu_open && fe.screen && actions[i] != INPUT_ACTION_QUIT && actions[i] != INPUT_ACTION_FULLSCREEN &&
           actions[i] != INPUT_ACTION_SCREENSHOT) {
         int todo = screen_action(&fe, actions[i]);
         if (todo) menu_action = todo;
@@ -2177,7 +1983,7 @@ back_to_hub:
           r = menu_handle(&fe.menu, actions[i], fe.eff);
         }
         if (r.event == MENU_EVENT_CHANGED) {
-          change_option(&fe, r.changed_key, r.changed_value, apply_option);
+          fe_change_option(&fe, r.changed_key, r.changed_value, apply_option);
         } else if (r.event == MENU_EVENT_BACK || (r.event == MENU_EVENT_ACTION && r.action == ACTION_RESUME)) {
           fe.menu_open = false;
         } else if (r.event == MENU_EVENT_ACTION && r.action == ACTION_QUIT) {
@@ -2186,11 +1992,11 @@ back_to_hub:
           running = false;
           to_hub = true;
         } else if (r.event == MENU_EVENT_ACTION && r.action == ACTION_REMAP) {
-          open_remap();
+          fe_open_remap(&fe);
         } else if (r.event == MENU_EVENT_ACTION && (r.action == ACTION_SAVE_STATE || r.action == ACTION_LOAD_STATE)) {
-          open_slots(fe.eff, r.action == ACTION_SAVE_STATE);
+          fe_open_slots(&fe, r.action == ACTION_SAVE_STATE);
         } else if (r.event == MENU_EVENT_ACTION && r.action == ACTION_TRAINING) {
-          open_training();
+          open_training(&fe);
         } else if (r.event == MENU_EVENT_ACTION &&
                    (r.action == ACTION_TRAINING_RESTART || r.action == ACTION_TRAINING_EXIT)) {
           menu_action = r.action;
@@ -2221,21 +2027,20 @@ back_to_hub:
         break;
       case INPUT_ACTION_QUIT: running = false; break;
       case INPUT_ACTION_FULLSCREEN:
-        host_set_fullscreen(!host_is_fullscreen());
-        set_option(&fe, "video.fullscreen", host_is_fullscreen() ? "on" : "off");
+        fe_toggle_fullscreen(&fe);
         break;
       case INPUT_ACTION_SCREENSHOT: take_screenshot(&fe); break;
       case INPUT_ACTION_SAVE_STATE:
-        if (g_states_ok && !snes_training_active()) save_state_slot(state_slot(fe.eff));
+        if (g_states_ok && !snes_training_active()) save_state_slot(fe_state_slot(&fe));
         break;
       case INPUT_ACTION_LOAD_STATE:
-        if (g_states_ok && !snes_training_active()) load_state_slot(state_slot(fe.eff));
+        if (g_states_ok && !snes_training_active()) load_state_slot(fe_state_slot(&fe));
         break;
       case INPUT_ACTION_NEXT_FILTER:
-        cycle_choice(&fe, "video.filter", video_filter_names, VIDEO_FILTER_COUNT, VIDEO_FILTER_NEAREST);
+        fe_cycle_choice(&fe, "video.filter", video_filter_names, VIDEO_FILTER_COUNT, VIDEO_FILTER_NEAREST);
         break;
       case INPUT_ACTION_NEXT_ASPECT:
-        cycle_choice(&fe, "video.aspect", video_aspect_names, VIDEO_ASPECT_COUNT, VIDEO_ASPECT_SQUARE);
+        fe_cycle_choice(&fe, "video.aspect", video_aspect_names, VIDEO_ASPECT_COUNT, VIDEO_ASPECT_SQUARE);
         break;
       default: break;
       }
@@ -2253,7 +2058,7 @@ back_to_hub:
           after_state_load(false);
         }
       }
-      close_screen();
+      fe_close_screen(&fe);
       fe.menu_open = false;
       fe.menu.count = game_menu_items(hub_back);
     }
@@ -2263,7 +2068,7 @@ back_to_hub:
       int fw, fh;
       host_drawable_size(&fw, &fh);
       video_begin(fw, fh);
-      if (g_screen) screen_draw(fe.eff, fw, fh);
+      if (fe.screen) screen_draw(&fe, fw, fh);
       else menu_draw(&fe.menu, fe.eff, fw, fh);
       touch_draw(fw, fh);
       video_end();
@@ -2271,7 +2076,7 @@ back_to_hub:
         static long loops;
         const char *spec = getenv("MMX_MENU_SHOT"), *colon = strchr(spec, ':');
         if (colon && ++loops == atol(spec)) {
-          write_window_shot(colon + 1, fw, fh);
+          fe_window_shot(colon + 1, fw, fh);
           running = false;
         }
       }
@@ -2413,7 +2218,7 @@ back_to_hub:
         char op = at[0];
         char *end;
         long f = strtol(at + 2, &end, 10);
-        int slot = *end == ':' ? atoi(end + 1) - 1 : state_slot(fe.eff); /* "s:N:lugar" */
+        int slot = *end == ':' ? atoi(end + 1) - 1 : fe_state_slot(&fe); /* "s:N:lugar" */
         if (f == frame && op == 's') fprintf(stderr, "teste: quadro %ld: salvar estado %s\n", frame, save_state_slot(slot) ? "ok" : "falhou");
         if (f == frame && op == 'l') fprintf(stderr, "teste: quadro %ld: carregar estado %s\n", frame, load_state_slot(slot) ? "ok" : "falhou");
         if (f == frame && op == 'g') fprintf(stderr, "teste: quadro %ld: carregar jogo salvo %s\n", frame, load_saved_game() ? "ok" : "falhou");
@@ -2457,7 +2262,7 @@ back_to_hub:
         training_progress_draw(fw, fh);
         video_end();
         if (getenv("MMX_TRAINING_SHOT") && snes_training_progress() > 0.4f) /* testes */
-          write_window_shot(getenv("MMX_TRAINING_SHOT"), fw, fh);
+          fe_window_shot(getenv("MMX_TRAINING_SHOT"), fw, fh);
         host_present();
         drawn = SDL_GetTicks64();
       }
@@ -2476,7 +2281,7 @@ back_to_hub:
       if (g_interp_shots[i].frame == frame) {
         int w, h;
         const uint32_t *img = snes_frame_interp(0.5f, &w, &h);
-        if (img) snes_write_png(g_interp_shots[i].path, img, w, h);
+        if (img) png_write_rgba(g_interp_shots[i].path, img, w, h);
       }
     Uint64 lt_present = SDL_GetPerformanceCounter();
     if (!headless) {
@@ -2538,7 +2343,7 @@ back_to_hub:
         video_end();
         if (pi == presents - 1)
           for (int i = 0; i < g_window_shot_n; i++)
-            if (g_window_shots[i].frame == frame) write_window_shot(g_window_shots[i].path, fw, fh);
+            if (g_window_shots[i].frame == frame) fe_window_shot(g_window_shots[i].path, fw, fh);
         Uint64 pt0 = SDL_GetPerformanceCounter();
         host_present();
         g_perf_swap += SDL_GetPerformanceCounter() - pt0;
@@ -2631,7 +2436,7 @@ back_to_hub:
   }
   audio_shutdown();
   if (!headless) video_shutdown();
-  shutdown_frontend(&fe, headless);
+  fe_shutdown(&fe, headless);
   snesrecomp_shutdown();
   return status;
 }

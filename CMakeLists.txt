@@ -30,6 +30,7 @@ endif()
 add_library(mmx_core STATIC
   core/util/sha256.c
   core/util/fs.c
+  core/util/png.c
   core/mods/patch.c
   core/mods/mods.c
   core/launcher/rom_verify.c
@@ -39,6 +40,8 @@ add_library(mmx_core STATIC
   core/input/pad_script.c
 )
 target_include_directories(mmx_core PUBLIC core)
+# stb_image_write.h, do png.c.
+target_include_directories(mmx_core PRIVATE third_party/snesrecomp/ext)
 target_compile_options(mmx_core PRIVATE ${MMX_WARNINGS})
 
 # --- tools -----------------------------------------------------------------
@@ -68,7 +71,6 @@ target_compile_options(mmx_psx PRIVATE ${MMX_WARNINGS})
 
 if(MMX_BUILD_TOOLS)
   add_executable(psx-run tools/psx-run/main.c)
-  target_include_directories(psx-run PRIVATE third_party/snesrecomp/ext)
   target_link_libraries(psx-run PRIVATE mmx_psx)
   target_compile_options(psx-run PRIVATE ${MMX_WARNINGS})
 endif()
@@ -145,7 +147,9 @@ if(MMX_BUILD_GAMES)
     core/ui/remap.c
     core/ui/slots.c
     core/ui/hub.c
-    core/ui/i18n.c)
+    core/ui/i18n.c
+    core/app/frontend.c
+    core/app/state_slots.c)
   target_include_directories(mmx_frontend PUBLIC core)
   target_link_libraries(mmx_frontend PUBLIC mmx_core SDL2::SDL2)
   target_compile_options(mmx_frontend PRIVATE ${MMX_WARNINGS})
@@ -161,8 +165,6 @@ if(MMX_BUILD_GAMES)
     backends/snes/snes_overclock.c
     backends/snes/snes_rewind.c)
   target_include_directories(mmx_snes PUBLIC backends/snes)
-  # stb_image_write.h (a implementação é compilada pelo snesrecomp).
-  target_include_directories(mmx_snes PRIVATE third_party/snesrecomp/ext)
   target_link_libraries(mmx_snes PUBLIC mmx_core snesrecomp)
   target_compile_options(mmx_snes PRIVATE ${MMX_WARNINGS})
 

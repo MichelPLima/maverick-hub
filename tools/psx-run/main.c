@@ -28,16 +28,7 @@
 #include "psx.h"
 #include "psx_disc.h"
 #include "util/fs.h"
-
-#define STB_IMAGE_WRITE_STATIC
-#define STB_IMAGE_WRITE_IMPLEMENTATION
-#ifdef _MSC_VER
-#pragma warning(push, 0)
-#endif
-#include "stb_image_write.h"
-#ifdef _MSC_VER
-#pragma warning(pop)
-#endif
+#include "util/png.h"
 
 static const char *const k_names[PSX_BUTTON_COUNT] = {"SELECT", "L3", "R3", "START", "UP", "RIGHT", "DOWN", "LEFT",
                                                       "L2", "R2", "L1", "R1", "TRIANGLE", "CIRCLE", "CROSS", "SQUARE"};
@@ -72,18 +63,19 @@ static void shot(const Psx *p, const char *prefix, long frame) {
   psx_gpu_display_size(p, &w, &h);
   psx_gpu_display(p, s_img, w);
   snprintf(path, sizeof(path), "%s_%05ld.png", prefix, frame);
-  if (!stbi_write_png(path, w, h, 4, s_img, w * 4)) fprintf(stderr, "não gravei %s\n", path);
+  png_write_rgba(path, s_img, w, h);
 }
 static void vram_png(const Psx *p, const char *path) {
-  uint8_t *o = (uint8_t *)malloc(PSX_VRAM_W * PSX_VRAM_H * 3);
+  uint8_t *o = (uint8_t *)malloc(PSX_VRAM_W * PSX_VRAM_H * 4);
   if (!o) return;
   for (int i = 0; i < PSX_VRAM_W * PSX_VRAM_H; i++) {
     uint16_t c = p->vram[i];
-    o[i * 3] = (uint8_t)((c & 31) << 3);
-    o[i * 3 + 1] = (uint8_t)(((c >> 5) & 31) << 3);
-    o[i * 3 + 2] = (uint8_t)(((c >> 10) & 31) << 3);
+    o[i * 4] = (uint8_t)((c & 31) << 3);
+    o[i * 4 + 1] = (uint8_t)(((c >> 5) & 31) << 3);
+    o[i * 4 + 2] = (uint8_t)(((c >> 10) & 31) << 3);
+    o[i * 4 + 3] = 255;
   }
-  stbi_write_png(path, PSX_VRAM_W, PSX_VRAM_H, 3, o, PSX_VRAM_W * 3);
+  png_write_rgba(path, o, PSX_VRAM_W, PSX_VRAM_H);
   free(o);
 }
 

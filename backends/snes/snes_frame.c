@@ -15,7 +15,7 @@
 
 #include "ppu_wide.h" /* fork do PPU: backends/snes/lakesnes */
 
-#include "stb_image_write.h" /* implementação no stb_impl.c do snesrecomp */
+#include "util/png.h"
 
 extern Snes *snesrecomp_get_snes(void);
 
@@ -373,11 +373,4 @@ void snes_frame_present_to_platform(void) {
   platform_present_frame(s_platform_buf);
 }
 
-bool snes_frame_write_png(const char *path) { return snes_write_png(path, s_image, s_w, s_h); }
-
-bool snes_write_png(const char *path, const void *rgba, int w, int h) {
-  bool ok = stbi_write_png(path, w, h, 4, rgba, w * 4) != 0;
-  if (ok) fprintf(stderr, "captura: %s\n", path);
-  else fprintf(stderr, "captura: falha ao gravar %s\n", path);
-  return ok;
-}
+bool snes_frame_write_png(const char *path) { return png_write_rgba(path, s_image, s_w, s_h); }
