@@ -4,6 +4,8 @@ O app Android é o mesmo hub do desktop (core/, backends/ e games/), compilado c
 
 **O APK leva o código gerado das ROMs** (games/mmx1/gen a games/mmx4/gen, quando existem). Ele serve para uso pessoal, no aparelho de quem tem a ROM, e não pode ser distribuído. Sem o gen de um jogo, ele roda só no interpretador.
 
+**APK público (Releases):** compile num clone limpo do repositório, sem nenhuma pasta games/*/gen (o log do CMake tem que dizer "sem código gerado" nos quatro jogos), e suba `versionCode` e `versionName` em platform/android/app/build.gradle.
+
 ## Pré-requisitos
 
 - Android SDK com `platforms;android-36`, `build-tools;36.x`, `ndk;28.2.13676358` e `cmake;3.31.6` (o caminho vem do `ANDROID_HOME`, ou de `sdk.dir` em platform/android/local.properties, que fica fora do git).
@@ -115,7 +117,7 @@ adb shell am start -n org.maverickhub.app/.HubActivity --es args "'--recomp on -
 - O X4 abre com o código recompilado. Andar, pular, carregar o tiro e abrir o menu por toque funcionam. Uma tradução PPF de teste, instalada pelo seletor, entrou no jogo.
 - Emulação em 3,3 a 4,3 ms por quadro no original e 8 ms com todas as melhorias ligadas (1,1 ms é do rebobinar). O X1, no mesmo APK e no mesmo emulador, leva 7,6 a 8,5 ms.
 - Não testado: aparelho arm64 de verdade, som, controle, 120 fps numa tela de 120 Hz (o arm64 veio depois, abaixo).
-- **Versão do app**: na `feat/mmx4` o `build.gradle` ainda diz versionCode 1. A v0.9.0 pública (na `main`) é a 2, e o Android recusa pôr um número menor por cima (`INSTALL_FAILED_VERSION_DOWNGRADE`). Não desinstale para contornar, porque isso apaga os salvamentos: junte a `main` antes de gerar o APK.
+- **Versão do app**: os APKs de 29/12 com o X4 têm o versionCode 1. A v0.9.0 pública é a 2, e o Android recusa pôr um número menor por cima (`INSTALL_FAILED_VERSION_DOWNGRADE`). Desde a junção com a `main`, a `feat/mmx4` está no 3 (0.10.0). Não desinstale para contornar uma recusa, porque isso apaga os salvamentos.
 
 ### No Odin 2 Portal (29/12/2026)
 
