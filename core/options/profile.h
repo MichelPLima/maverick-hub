@@ -45,6 +45,11 @@ Profile profile_next(const Options *o, const char *const *ids, int n);
 typedef void (*ProfileSet)(const char *key, const char *value, void *user);
 void profile_apply(const Options *o, const char *const *ids, int n, Profile p, ProfileSet set, void *user);
 
+/* Um jogo novo no hub (nada dele gravado ainda) entra no modo Remaster se os
+ * outros já estão nele; senão o modo viraria Personalizado sozinho. true: mudou
+ * algo. */
+bool profile_join(const Options *o, const char *const *ids, int n, ProfileSet set, void *user);
+
 #ifdef __cplusplus
 }
 #endif

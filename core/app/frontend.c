@@ -75,6 +75,14 @@ void fe_set_profile(Frontend *fe, Profile p, FrontendApply apply) {
   fprintf(stderr, "modo %s\n", options_get(fe->eff, PROFILE_KEY, ""));
 }
 
+void fe_join_profile(Frontend *fe) {
+  ProfileChange c = {fe, NULL};
+  fe->batch = true;
+  bool changed = profile_join(fe->file, fe->game_ids, fe->game_count, on_profile_set, &c);
+  fe->batch = false;
+  if (changed) save_file(fe);
+}
+
 void fe_change_option(Frontend *fe, const char *key, const char *value, FrontendApply apply) {
   if (strcmp(key, PROFILE_KEY) != 0) {
     fe_set_option(fe, key, value);

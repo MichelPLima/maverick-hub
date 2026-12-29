@@ -72,6 +72,8 @@ void fe_set_option(Frontend *fe, const char *key, const char *value);
  * opção em vigor; pode ser NULL. */
 void fe_change_option(Frontend *fe, const char *key, const char *value, FrontendApply apply);
 void fe_set_profile(Frontend *fe, Profile p, FrontendApply apply);
+/* Depois de ler o arquivo: um jogo novo no hub acompanha o modo Remaster. */
+void fe_join_profile(Frontend *fe);
 /* O item "Modo" do menu acompanha as opções. */
 void fe_sync_profile(Frontend *fe);
 /* A escolha seguinte de uma opção de vídeo (F2 e F3). */

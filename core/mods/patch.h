@@ -1,5 +1,6 @@
 /*
- * Patches de ROM (traduções e hacks): IPS e BPS, aplicados na memória.
+ * Patches de ROM (traduções e hacks): IPS e BPS, aplicados na memória. Os de
+ * disco (PPF) só são reconhecidos aqui: quem os aplica é mods/ppf.h.
  *
  * O BPS traz o CRC32 da ROM de origem, então um patch feito para outra versão
  * é recusado. O IPS não traz nada disso: só dá para conferir o tamanho.
@@ -21,17 +22,18 @@ typedef enum PatchFormat {
   PATCH_FORMAT_NONE,
   PATCH_FORMAT_IPS,
   PATCH_FORMAT_BPS,
+  PATCH_FORMAT_PPF,
 } PatchFormat;
 
 typedef enum PatchStatus {
   PATCH_OK,
-  PATCH_BAD_FORMAT,   /* não é IPS/BPS, ou está corrompido */
-  PATCH_WRONG_SOURCE, /* feito para outra ROM (CRC32 do BPS) */
+  PATCH_BAD_FORMAT,   /* não é o formato esperado, ou está corrompido */
+  PATCH_WRONG_SOURCE, /* feito para outra ROM (CRC32 do BPS, bloco do PPF) */
   PATCH_TOO_BIG,      /* a ROM resultante passaria do limite */
   PATCH_NO_MEMORY,
 } PatchStatus;
 
-/* Formato pelo começo do arquivo ("PATCH" ou "BPS1"). */
+/* Formato pelo começo do arquivo ("PATCH", "BPS1" ou "PPF10" a "PPF30"). */
 PatchFormat patch_detect(const uint8_t *data, size_t size);
 
 /* Aplica o patch em src. A saída (alocada; liberar com free) vai para *out.

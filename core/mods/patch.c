@@ -34,6 +34,8 @@ uint32_t patch_crc32(const uint8_t *data, size_t size) {
 PatchFormat patch_detect(const uint8_t *data, size_t size) {
   if (size >= 8 && memcmp(data, "PATCH", 5) == 0) return PATCH_FORMAT_IPS;
   if (size >= 4 + 3 + 12 && memcmp(data, "BPS1", 4) == 0) return PATCH_FORMAT_BPS;
+  if (size >= 5 && memcmp(data, "PPF", 3) == 0 && data[3] >= '1' && data[3] <= '3' && data[4] == '0')
+    return PATCH_FORMAT_PPF;
   return PATCH_FORMAT_NONE;
 }
 

@@ -33,6 +33,7 @@ add_library(mmx_core STATIC
   core/util/png.c
   core/util/state_ring.c
   core/mods/patch.c
+  core/mods/ppf.c
   core/mods/mods.c
   core/launcher/rom_verify.c
   core/fiber/fiber.c
@@ -62,6 +63,7 @@ add_library(mmx_psx STATIC
   backends/psx/psx_cd.c
   backends/psx/psx_cpu.c
   backends/psx/psx_disc.c
+  backends/psx/psx_gen.c
   backends/psx/psx_gpu.c
   backends/psx/psx_gte.c
   backends/psx/psx_mdec.c
@@ -278,6 +280,11 @@ if(MMX_BUILD_TESTS)
   target_link_libraries(test_mods PRIVATE mmx_core)
   target_compile_options(test_mods PRIVATE ${MMX_WARNINGS})
   add_test(NAME mods COMMAND test_mods "${MMX_TEST_TMP}")
+
+  add_executable(test_profile tests/core/test_profile.c)
+  target_link_libraries(test_profile PRIVATE mmx_core)
+  target_compile_options(test_profile PRIVATE ${MMX_WARNINGS})
+  add_test(NAME profile COMMAND test_profile)
 
   if(MMX_BUILD_GAMES)
     add_executable(test_cx4 tests/snes/test_cx4.c)

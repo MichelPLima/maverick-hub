@@ -24,6 +24,7 @@ import os
 import struct
 import sys
 import tomllib
+import zlib
 
 RAM = 0x80000000
 S16 = lambda v: v - 0x10000 if v & 0x8000 else v
@@ -283,6 +284,7 @@ class Function:
 class Emitter:
     def __init__(self, prog, fn):
         self.prog, self.fn = prog, fn
+        self.words = set()  # tudo que o código gerado levou em conta
 
     # --- um bloco: registradores em variáveis locais, gravados no fim ---
     def reg(self, n):
@@ -442,6 +444,7 @@ class Emitter:
         prog, ops = self.prog, self.extent(start)
         if ops is None:
             return None
+        self.words.update(ops + [ops[-1] + 4])
         self.cached, self.loads, self.fresh, self.dirty = set(), [], set(), set()
         self.code, self.pending, self.uses_ld = [], 0, False
         tail, cyc = [], 0
@@ -533,6 +536,20 @@ class Emitter:
         return good, o + body + ['}', '']
 
 
+def spans(prog, words):
+    """Os trechos de uma rotina, com o CRC-32: (endereço, crc, palavras, se a
+    rotina continua no próximo). É como o programa sabe, num disco com patch,
+    quais rotinas ainda valem."""
+    out = []
+    for a in sorted(w for w in words if prog.has(w)):
+        if out and a == out[-1][0] + 4 * out[-1][1]:
+            out[-1][1] += 1
+        else:
+            out.append([a, 1])
+    crc = lambda a, n: zlib.crc32(struct.pack(f'<{n}I', *(prog.op(a + 4 * i) for i in range(n))))
+    return [(a, crc(a, n), n, int(i + 1 < len(out))) for i, (a, n) in enumerate(out)]
+
+
 def main():
     sys.stdout.reconfigure(encoding='utf-8')
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -611,7 +628,7 @@ def main():
     order = sorted(functions)
     total = sum(sum(len(o) for o in functions[e].blocks.values()) for e in order)
     table, size, idx, instrs = {}, 0, 0, 0
-    lines, names = [], []
+    lines, names, ranges = [], [], []
 
     def flush():
         nonlocal lines, idx, size
@@ -631,13 +648,15 @@ def main():
     blocks = 0
     for e in order:
         fn = functions[e]
-        good, text = Emitter(prog, fn).function()
+        emitter = Emitter(prog, fn)
+        good, text = emitter.function()
         mine = [s for s in good if s not in table]
         if not mine:
             continue
         for s in mine:
             table[s] = e
             names.append((s, e))
+        ranges += spans(prog, emitter.words)
         lines += text
         n = sum(len(fn.blocks[s]) for s in good)
         size += n
@@ -647,11 +666,13 @@ def main():
             flush()
     flush()
     with open(os.path.join(args.out, f'{prefix}_gen_table.c'), 'w', encoding='utf-8', newline='\n') as f:
-        f.write('/* Gerado por tools/recompiler/psx_recomp.py. Derivado do disco: não versionar. */\n#include "psx.h"\n\n')
+        f.write('/* Gerado por tools/recompiler/psx_recomp.py. Derivado do disco: não versionar. */\n#include "psx_gen.h"\n\n')
         for i in range(idx):
             f.write(f'void {prefix}_gen_part_{i:02d}(PsxBlockFn *t);\n')
-        f.write(f'void {prefix}_gen_register(PsxBlockFn *t);\nextern const char {prefix}_gen_exe_sha256[];\n')
-        f.write(f'const char {prefix}_gen_exe_sha256[] = "{sha}";\n\n')
+        f.write(f'void {prefix}_gen_register(PsxBlockFn *t);\nextern const PsxGenCode {prefix}_gen_code;\n\n')
+        f.write('static const PsxGenRange k_ranges[] = {\n')
+        f.writelines(f'    {{0x{a:08X}u, 0x{crc:08X}u, {n}, {more}}},\n' for a, crc, n, more in ranges)
+        f.write(f'}};\nconst PsxGenCode {prefix}_gen_code = {{k_ranges, {len(ranges)}}};\n\n')
         f.write(f'void {prefix}_gen_register(PsxBlockFn *t) {{\n')
         for i in range(idx):
             f.write(f'  {prefix}_gen_part_{i:02d}(t);\n')

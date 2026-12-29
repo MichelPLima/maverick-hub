@@ -23,7 +23,7 @@
 
 #ifdef MMX4_HAS_GEN
 void mmx4_gen_register(PsxBlockFn *t);
-extern const char mmx4_gen_exe_sha256[];
+extern const PsxGenCode mmx4_gen_code;
 #endif
 
 /* --- menu --------------------------------------------------------------------- */
@@ -144,7 +144,7 @@ static PsxGame s_game = {
 static AppResult run(const AppRun *r) {
 #ifdef MMX4_HAS_GEN
   s_game.gen_register = mmx4_gen_register;
-  s_game.gen_exe_sha256 = mmx4_gen_exe_sha256;
+  s_game.gen_code = &mmx4_gen_code;
 #endif
   s_game.side_size = mmx4_view_side_size();
   return psx_app_run(&s_game, r);
@@ -157,6 +157,7 @@ const SnesGame g_mmx4_game = {
     .menu = k_menu,
     .menu_count = (int)(sizeof(k_menu) / sizeof(k_menu[0])),
     .run = run,
+    .check_patch = psx_app_check_patch,
     .training_info = &g_mmx4_training.info,
     .has_save = true,
 };

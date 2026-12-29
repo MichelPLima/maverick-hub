@@ -22,6 +22,7 @@ typedef struct AppAt {
 typedef struct AppRun {
   Frontend *fe; /* opções e menu do jogo, já montados */
   const char *rom_path;
+  const char *patch_path; /* tradução do disco, já conferida, ou NULL */
   bool headless;
   /* Ferramentas de teste (ver docs/build.md); o padrão de tudo é desligado. */
   const char *pad_path;   /* --pad */

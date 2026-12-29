@@ -16,16 +16,19 @@ static bool ends_with_ci(const char *s, const char *suffix) {
   return true;
 }
 
-static bool is_patch_name(const char *name) { return ends_with_ci(name, ".ips") || ends_with_ci(name, ".bps"); }
+static bool is_patch_name(const char *name, bool disc) {
+  return disc ? ends_with_ci(name, ".ppf") : ends_with_ci(name, ".ips") || ends_with_ci(name, ".bps");
+}
 
 /* Confere o começo do arquivo. */
-static bool is_patch_file(const char *path) {
+static bool is_patch_file(const char *path, bool disc) {
   FILE *f = fs_fopen(path, "rb");
   if (!f) return false;
   uint8_t head[32];
   size_t n = fread(head, 1, sizeof(head), f);
   fclose(f);
-  return patch_detect(head, n) != PATCH_FORMAT_NONE;
+  PatchFormat kind = patch_detect(head, n);
+  return disc ? kind == PATCH_FORMAT_PPF : kind == PATCH_FORMAT_IPS || kind == PATCH_FORMAT_BPS;
 }
 
 /* --- faixas ----------------------------------------------------------------- */
@@ -133,6 +136,7 @@ typedef struct ScanCtx {
   const char *mod_id;   /* id dela ("Pacote" ou "Pacote/sub") */
   const char *mod_name; /* nome dela */
   int depth;
+  bool disc;
 } ScanCtx;
 
 static bool scan_mod_patch(const char *name, bool is_dir, void *user) {
@@ -144,11 +148,11 @@ static bool scan_mod_patch(const char *name, bool is_dir, void *user) {
     char id[256], sub_name[128];
     snprintf(id, sizeof(id), "%s/%s", c->mod_id, name);
     snprintf(sub_name, sizeof(sub_name), "%s", c->mod_name);
-    ScanCtx sub = {c->out, c->root, path, id, sub_name, c->depth + 1};
+    ScanCtx sub = {c->out, c->root, path, id, sub_name, c->depth + 1, c->disc};
     fs_list(path, scan_mod_patch, &sub);
     return true;
   }
-  if (!is_patch_name(name) || !is_patch_file(path)) return true;
+  if (!is_patch_name(name, c->disc) || !is_patch_file(path, c->disc)) return true;
   Mod *m = push(c->out);
   if (!m) return false;
   m->kind = MOD_PATCH;
@@ -170,7 +174,7 @@ static bool scan_root(const char *name, bool is_dir, void *user) {
   char path[1024];
   fs_join(path, sizeof(path), c->root, name);
   if (!is_dir) {
-    if (!is_patch_name(name) || !is_patch_file(path)) return true;
+    if (!is_patch_name(name, c->disc) || !is_patch_file(path, c->disc)) return true;
     Mod *m = push(c->out);
     if (!m) return false;
     m->kind = MOD_PATCH;
@@ -182,7 +186,7 @@ static bool scan_root(const char *name, bool is_dir, void *user) {
   }
   char track_dir[1024], prefix[128];
   int tracks = 0;
-  if (mods_find_tracks(path, track_dir, sizeof(track_dir), prefix, sizeof(prefix), &tracks)) {
+  if (!c->disc && mods_find_tracks(path, track_dir, sizeof(track_dir), prefix, sizeof(prefix), &tracks)) {
     Mod *m = push(c->out);
     if (!m) return false;
     m->kind = MOD_MUSIC;
@@ -193,7 +197,7 @@ static bool scan_root(const char *name, bool is_dir, void *user) {
     m->tracks = tracks;
   }
   int first_patch = c->out->count;
-  ScanCtx sub = {c->out, c->root, path, name, name, 0};
+  ScanCtx sub = {c->out, c->root, path, name, name, 0, c->disc};
   fs_list(path, scan_mod_patch, &sub);
   /* Os patches de mods usam prefix só durante a leitura (nome do arquivo):
    * com mais de um na pasta, o nome mostrado ganha o do arquivo. */
@@ -210,9 +214,9 @@ static bool scan_root(const char *name, bool is_dir, void *user) {
   return true;
 }
 
-void mods_scan(const char *root, ModList *out) {
+void mods_scan(const char *root, bool disc, ModList *out) {
   out->count = 0;
-  ScanCtx c = {out, root, NULL, NULL, NULL, 0};
+  ScanCtx c = {out, root, NULL, NULL, NULL, 0, disc};
   fs_list(root, scan_root, &c);
 }
 
@@ -240,7 +244,7 @@ int mods_count(const ModList *l, ModKind kind) {
 typedef struct PatchFind {
   const char *dir;
   int depth;
-  bool found;
+  bool disc, found;
 } PatchFind;
 
 static bool find_patch(const char *name, bool is_dir, void *user) {
@@ -249,30 +253,30 @@ static bool find_patch(const char *name, bool is_dir, void *user) {
   fs_join(path, sizeof(path), p->dir, name);
   if (is_dir) {
     if (p->depth < 1) {
-      PatchFind sub = {path, p->depth + 1, false};
+      PatchFind sub = {path, p->depth + 1, p->disc, false};
       fs_list(path, find_patch, &sub);
       p->found = sub.found;
     }
-  } else if (is_patch_name(name) && is_patch_file(path)) {
+  } else if (is_patch_name(name, p->disc) && is_patch_file(path, p->disc)) {
     p->found = true;
   }
   return !p->found;
 }
 
-bool mods_is_candidate(const char *path) {
+bool mods_is_candidate(const char *path, bool disc) {
   if (fs_is_dir(path)) {
     char track_dir[1024], prefix[128];
     int tracks;
-    if (mods_find_tracks(path, track_dir, sizeof(track_dir), prefix, sizeof(prefix), &tracks)) return true;
-    PatchFind p = {path, 0, false};
+    if (!disc && mods_find_tracks(path, track_dir, sizeof(track_dir), prefix, sizeof(prefix), &tracks)) return true;
+    PatchFind p = {path, 0, disc, false};
     fs_list(path, find_patch, &p);
     return p.found;
   }
-  return is_patch_file(path);
+  return is_patch_file(path, disc);
 }
 
-ModInstall mods_install(const char *root, const char *path, bool move, char *name_out, size_t name_n) {
-  if (!mods_is_candidate(path)) return MOD_INSTALL_NOT_MOD;
+ModInstall mods_install(const char *root, bool disc, const char *path, bool move, char *name_out, size_t name_n) {
+  if (!mods_is_candidate(path, disc)) return MOD_INSTALL_NOT_MOD;
   if (!fs_mkdirs(root)) return MOD_INSTALL_FAILED;
   bool dir = fs_is_dir(path);
   char base[256], stem[256], ext[32] = "";

@@ -18,6 +18,7 @@
 
 #include "app/app_run.h"
 #include "app/training_ui.h"
+#include "mods/patch.h"
 #include "options/options.h"
 #include "snes_training.h"
 #include "ui/menu.h"
@@ -71,8 +72,10 @@ typedef enum SnesPresent {
 typedef struct SnesGame {
   /* Jogo de outro console (backends/psx/app): o hub, as opções e a linha de
    * comando são os daqui, e a partida roda no laço dele. Só valem id, title,
-   * rom_toml, menu, run e, para o menu, training_info e has_save. */
+   * rom_toml, menu, run, check_patch e, para o menu, training_info e has_save. */
   AppResult (*run)(const AppRun *run);
+  /* Jogo em disco: confere um patch PPF antes de abrir o jogo. */
+  PatchStatus (*check_patch)(const char *rom_path, const char *patch_path);
 
   const char *id;       /* "mmx1" */
   const char *title;    /* "Mega Man X" */

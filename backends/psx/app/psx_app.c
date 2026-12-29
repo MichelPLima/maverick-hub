@@ -28,7 +28,6 @@
 #include "ui/wheel.h"
 #include "util/fs.h"
 #include "util/png.h"
-#include "util/sha256.h"
 #include "util/state_ring.h"
 #include "video/video.h"
 
@@ -229,17 +228,11 @@ static PsxBlockFn *s_table;
 
 static void tty(const char *text) { fputs(text, stderr); }
 
-/* O código gerado só vale para o executável de que veio. */
-static bool exe_matches(const char *exe) {
-  uint8_t *data = (uint8_t *)malloc(PSX_RAM_SIZE + 0x800), digest[SHA256_DIGEST_SIZE];
-  char hex[SHA256_HEX_SIZE] = "";
-  uint32_t n = data ? psx_disc_file(s_psx, exe, NULL, data, PSX_RAM_SIZE + 0x800) : 0;
-  if (n) {
-    sha256(data, n, digest);
-    sha256_to_hex(digest, hex);
-  }
-  free(data);
-  return strcmp(hex, s_game->gen_exe_sha256) == 0;
+PatchStatus psx_app_check_patch(const char *rom_path, const char *patch_path) {
+  PsxDisc *d = psx_disc_open(rom_path);
+  PatchStatus st = d ? psx_disc_patch(d, patch_path) : PATCH_BAD_FORMAT;
+  psx_disc_close(d);
+  return st;
 }
 
 static bool boot(const AppRun *run) {
@@ -255,6 +248,10 @@ static bool boot(const AppRun *run) {
     LOG("não foi possível abrir o disco %s\n", run->rom_path);
     return false;
   }
+  if (run->patch_path && psx_disc_patch(s_disc, run->patch_path) != PATCH_OK) {
+    LOG("patch recusado: %s\n", run->patch_path);
+    return false;
+  }
   s_psx->host.read_sector = psx_disc_read;
   s_psx->host.user = s_disc;
   s_psx->host.sectors = psx_disc_sectors(s_disc);
@@ -264,16 +261,14 @@ static bool boot(const AppRun *run) {
     return false;
   }
   bool native = s_game->gen_register && !run->interpreted;
-  if (native && !exe_matches(exe)) {
-    LOG("o código gerado não é do %s deste disco\n", exe);
-    native = false;
-  }
   const size_t table_size = PSX_RAM_SIZE / 4 * sizeof(PsxBlockFn);
   if (!s_table) s_table = (PsxBlockFn *)malloc(table_size);
   if (!s_table) return false;
   memset(s_table, 0, table_size);
   if (native) s_game->gen_register(s_table);
   if (s_game->install) s_game->install(s_table);
+  int changed = s_game->gen_code ? psx_gen_check(s_psx, s_game->gen_code, s_table) : 0;
+  if (changed) LOG("%d rotinas mudadas pelo patch ficam no interpretador\n", changed);
   s_psx->host.native = s_table;
   LOG("%s, %s\n", exe, native ? "código recompilado" : "interpretado");
   return true;

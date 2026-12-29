@@ -6,6 +6,7 @@
 #include <string.h>
 
 #include "launcher/rom_verify.h"
+#include "mods/ppf.h"
 #include "util/fs.h"
 
 #define SECTOR 2352
@@ -15,6 +16,8 @@ struct PsxDisc {
   FILE *f;
   uint32_t sectors;
   uint32_t first, count; /* o que está em cache */
+  uint8_t *patch_data;
+  PpfPatch *patch;
   uint8_t cache[CACHE * SECTOR];
 };
 
@@ -55,7 +58,36 @@ PsxDisc *psx_disc_open(const char *path) {
 void psx_disc_close(PsxDisc *d) {
   if (!d) return;
   fclose(d->f);
+  ppf_free(d->patch);
+  free(d->patch_data);
   free(d);
+}
+
+PatchStatus psx_disc_patch(PsxDisc *d, const char *path) {
+  size_t size = 0;
+  uint8_t *data = fs_read_all(path, &size, 256u << 20);
+  PpfPatch *patch = data ? ppf_open(data, size) : NULL;
+  PatchStatus st = patch ? PATCH_OK : PATCH_BAD_FORMAT;
+  if (patch) {
+    uint64_t at;
+    const uint8_t *original = ppf_original(patch, &at);
+    uint8_t block[PPF_BLOCK];
+    if (ppf_end(patch) > (uint64_t)d->sectors * SECTOR ||
+        (original && (seek64(d->f, (int64_t)at, SEEK_SET) != 0 || fread(block, 1, PPF_BLOCK, d->f) != PPF_BLOCK ||
+                      memcmp(block, original, PPF_BLOCK) != 0)))
+      st = PATCH_WRONG_SOURCE;
+  }
+  if (st != PATCH_OK) {
+    ppf_free(patch);
+    free(data);
+    return st;
+  }
+  ppf_free(d->patch);
+  free(d->patch_data);
+  d->patch = patch;
+  d->patch_data = data;
+  d->count = 0;
+  return PATCH_OK;
 }
 
 uint32_t psx_disc_sectors(const PsxDisc *d) { return d->sectors; }
@@ -69,6 +101,7 @@ bool psx_disc_read(void *user, uint32_t lba, uint8_t *out) {
     if (seek64(d->f, (int64_t)lba * SECTOR, SEEK_SET) != 0) return false;
     n = (uint32_t)(fread(d->cache, SECTOR, n, d->f));
     if (!n) return false;
+    if (d->patch) ppf_apply(d->patch, (uint64_t)lba * SECTOR, d->cache, (size_t)n * SECTOR);
     d->first = lba;
     d->count = n;
   }

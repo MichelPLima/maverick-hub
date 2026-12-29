@@ -1,5 +1,5 @@
 /*
- * Testes de patches (IPS e BPS feitos aqui mesmo) e da leitura e instalação de
+ * Testes de patches (IPS, BPS e PPF feitos aqui mesmo) e da leitura e instalação de
  * mods numa pasta temporária. Nenhuma ROM real envolvida.
  */
 #include <stdint.h>
@@ -7,6 +7,7 @@
 
 #include "mods/mods.h"
 #include "mods/patch.h"
+#include "mods/ppf.h"
 #include "test_main.h"
 #include "util/fs.h"
 
@@ -125,6 +126,69 @@ static void test_bps(void) {
   CHECK(patch_apply(g_buf, pn, g_src, sizeof(g_src), 0, &out, &n) == PATCH_BAD_FORMAT);
 }
 
+/* Cabeçalho das três versões, com o bloco de conferência na 2 e na 3. */
+static void ppf_head(int version, const uint8_t *block, bool undo) {
+  char head[6] = {'P', 'P', 'F', (char)('0' + version), '0', (char)(version - 1)};
+  g_len = 0;
+  put(head, 6);
+  for (int i = 0; i < 50; i++) put8(' ');
+  if (version == 2) put_le32(123456);
+  if (version == 3) {
+    put8(0);
+    put8(block != NULL);
+    put8(undo);
+    put8(0);
+  }
+  if (block) put(block, PPF_BLOCK);
+}
+static void ppf_record(int version, uint32_t at, const char *data, bool undo) {
+  size_t n = strlen(data);
+  put_le32(at);
+  if (version == 3) put_le32(0);
+  put8((uint8_t)n);
+  put(data, n);
+  if (undo) put("????????", n);
+}
+
+static void test_ppf(void) {
+  static uint8_t block[PPF_BLOCK];
+  uint8_t img[64], part[8];
+  uint64_t at;
+  for (int i = 0; i < PPF_BLOCK; i++) block[i] = (uint8_t)(i * 7);
+  for (int v = 1; v <= 3; v++) {
+    bool undo = v == 3;
+    ppf_head(v, v > 1 ? block : NULL, undo);
+    /* Fora de ordem, e o segundo por cima do primeiro. */
+    ppf_record(v, 40, "zzzz", undo);
+    ppf_record(v, 10, "abcdef", undo);
+    ppf_record(v, 12, "XY", undo);
+    if (v > 1) put("@BEGIN_FILE_ID.DIZtexto@END_FILE_ID.DIZ", 39);
+    CHECK(patch_detect(g_buf, g_len) == PATCH_FORMAT_PPF);
+    PpfPatch *p = ppf_open(g_buf, g_len);
+    CHECK(p != NULL);
+    if (!p) continue;
+    const uint8_t *original = ppf_original(p, &at);
+    CHECK(v == 1 ? original == NULL : original && memcmp(original, block, PPF_BLOCK) == 0);
+    CHECK(at == 0x9320);
+    CHECK(ppf_end(p) == 44);
+    memcpy(img, g_src, 64);
+    ppf_apply(p, 0, img, 64);
+    CHECK(memcmp(img + 10, "abXYef", 6) == 0 && memcmp(img + 40, "zzzz", 4) == 0);
+    CHECK(memcmp(img, g_src, 10) == 0 && memcmp(img + 16, g_src + 16, 24) == 0 && memcmp(img + 44, g_src + 44, 20) == 0);
+    /* Lido aos pedaços, dá na mesma. */
+    for (int i = 0; i < 64; i += 8) {
+      memcpy(part, g_src + i, 8);
+      ppf_apply(p, (uint64_t)i, part, 8);
+      CHECK(memcmp(part, img + i, 8) == 0);
+    }
+    ppf_free(p);
+  }
+  g_len -= 41; /* cortado no meio do último registro */
+  CHECK(ppf_open(g_buf, g_len) == NULL);
+  ppf_head(3, NULL, false); /* sem registro nenhum */
+  CHECK(ppf_open(g_buf, g_len) == NULL);
+}
+
 static void write_path(const char *rel, const void *data, size_t n) {
   char p[1024];
   fs_join(p, sizeof(p), g_tmp, rel);
@@ -152,7 +216,7 @@ static void test_scan_install(void) {
 
   ModList l;
   memset(&l, 0, sizeof(l));
-  mods_scan(root, &l); /* pasta ainda não existe */
+  mods_scan(root, false, &l); /* pasta ainda não existe */
   CHECK(l.count == 0);
 
   mkdir_rel("mods/Pacote/Sub");
@@ -167,7 +231,7 @@ static void test_scan_install(void) {
   write_path("mods/solto.ips", "PATCHEOF", 8);
   write_path("mods/falso.ips", "nada disso", 10);
 
-  mods_scan(root, &l);
+  mods_scan(root, false, &l);
   CHECK(l.count == 4);
   CHECK(mods_count(&l, MOD_MUSIC) == 2);
   CHECK(mods_count(&l, MOD_PATCH) == 2);
@@ -193,20 +257,32 @@ static void test_scan_install(void) {
   write_path("entrada/nada.txt", "x", 1);
   char name[256], p[1024];
   fs_join(p, sizeof(p), src_dir, "Pacote");
-  CHECK(mods_install(root, p, false, name, sizeof(name)) == MOD_INSTALL_OK);
+  CHECK(mods_install(root, false, p, false, name, sizeof(name)) == MOD_INSTALL_OK);
   CHECK_STR(name, "Pacote (2)");
   CHECK(fs_is_dir(p)); /* copiou, não moveu */
   fs_join(p, sizeof(p), src_dir, "novo.ips");
-  CHECK(mods_install(root, p, true, name, sizeof(name)) == MOD_INSTALL_OK);
+  CHECK(mods_install(root, false, p, true, name, sizeof(name)) == MOD_INSTALL_OK);
   CHECK_STR(name, "novo.ips");
   CHECK(!fs_exists(p)); /* moveu */
   fs_join(p, sizeof(p), src_dir, "nada.txt");
-  CHECK(mods_install(root, p, false, name, sizeof(name)) == MOD_INSTALL_NOT_MOD);
+  CHECK(mods_install(root, false, p, false, name, sizeof(name)) == MOD_INSTALL_NOT_MOD);
 
-  mods_scan(root, &l);
+  mods_scan(root, false, &l);
   m = find_kind(&l, MOD_MUSIC, "Pacote (2)");
   CHECK(m && m->tracks == 1 && strcmp(m->prefix, "mmx") == 0);
   CHECK(find_kind(&l, MOD_PATCH, "novo.ips") != NULL);
+
+  /* Num jogo em disco, só os .ppf contam. */
+  ppf_head(1, NULL, false);
+  ppf_record(1, 0, "a", false);
+  write_path("entrada/disco.ppf", g_buf, g_len);
+  fs_join(p, sizeof(p), src_dir, "disco.ppf");
+  CHECK(!mods_is_candidate(p, false) && mods_is_candidate(p, true));
+  CHECK(mods_install(root, true, p, false, name, sizeof(name)) == MOD_INSTALL_OK);
+  fs_join(p, sizeof(p), src_dir, "Pacote");
+  CHECK(!mods_is_candidate(p, true));
+  mods_scan(root, true, &l);
+  CHECK(l.count == 1 && find_kind(&l, MOD_PATCH, "disco.ppf") != NULL);
   mods_free(&l);
   fs_remove_tree(root);
   fs_remove_tree(src_dir);
@@ -222,6 +298,7 @@ int main(int argc, char **argv) {
   for (int i = 0; i < 64; i++) g_src[i] = (uint8_t)(i * 37 + 3);
   test_ips();
   test_bps();
+  test_ppf();
   test_scan_install();
   return TEST_RESULT();
 }

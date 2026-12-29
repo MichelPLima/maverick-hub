@@ -24,6 +24,7 @@
  *     --compare 1          roda também no interpretador e para na primeira
  *                          diferença de estado (sai com 3)
  *     --compare-from N     o mesmo, comparando só do quadro N em diante
+ *     --patch arquivo      tradução em PPF, aplicada ao disco
  *     --wide N             margem de widescreen de N pixels (só o X4)
  *     --wide-objects 0     com --wide, objetos nascem e somem como no original
  *     --mid 1              desenha também o quadro do meio; --shot grava os dois
@@ -48,6 +49,7 @@
 #include "mmx4_install.h"
 #include "psx.h"
 #include "psx_disc.h"
+#include "psx_gen.h"
 #include "psx_scene.h"
 #include "util/fs.h"
 #include "util/png.h"
@@ -390,6 +392,7 @@ static void wav_header(void) {
 
 #ifdef MMX4_HAS_GEN
 void mmx4_gen_register(PsxBlockFn *t);
+extern const PsxGenCode mmx4_gen_code;
 #endif
 
 /* --- comparador: código gerado × interpretador --------------------------------- */
@@ -453,7 +456,7 @@ static void card_changed(int slot) {
 }
 
 int main(int argc, char **argv) {
-  const char *disc_path = NULL, *load = NULL, *coverage = NULL;
+  const char *disc_path = NULL, *patch = NULL, *load = NULL, *coverage = NULL;
   long frames = 600, hash_every = 0, compare_from = 0, compared = 0;
   bool native = false, compare = false;
   int result = 0;
@@ -484,6 +487,7 @@ int main(int argc, char **argv) {
     else if (!strcmp(a, "--native")) native = atoi(v) != 0;
     else if (!strcmp(a, "--compare")) native = compare = atoi(v) != 0;
     else if (!strcmp(a, "--compare-from")) native = compare = true, compare_from = atol(v);
+    else if (!strcmp(a, "--patch")) patch = v;
     else if (!strcmp(a, "--wide")) s_wide = atoi(v);
     else if (!strcmp(a, "--wide-objects")) s_wide_objects = atoi(v) != 0;
     else if (!strcmp(a, "--mid")) s_mid = atoi(v) != 0;
@@ -521,6 +525,11 @@ int main(int argc, char **argv) {
   PsxDisc *disc = psx_disc_open(disc_path);
   if (disc) {
     char exe[64];
+    PatchStatus st = patch ? psx_disc_patch(disc, patch) : PATCH_OK;
+    if (st != PATCH_OK) {
+      fprintf(stderr, "%s: %s\n", patch, patch_status_text(st));
+      return 1;
+    }
     p->host.read_sector = psx_disc_read;
     p->host.user = disc;
     p->host.sectors = psx_disc_sectors(disc);
@@ -557,6 +566,8 @@ int main(int argc, char **argv) {
     mmx4_gen_register(table);
     p->host.native = table;
     mmx4_install(table);
+    int changed = psx_gen_check(p, &mmx4_gen_code, table);
+    if (changed) fprintf(stderr, "%d rotinas mudadas ficam no interpretador\n", changed);
     if (s_wide_objects) mmx4_wide_set(s_wide);
 #else
     fprintf(stderr, "sem código gerado neste build\n");

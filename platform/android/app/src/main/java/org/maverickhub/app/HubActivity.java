@@ -30,11 +30,11 @@ import java.util.zip.ZipInputStream;
  * desktop. O hub confere o hash antes de usar.
  *
  * Mods (core/mods): um .zip é extraído para <pasta externa>/import/<nome>, e
- * um patch (.ips, .bps) vai para lá com o nome original. O código nativo
+ * um patch (.ips, .bps, .ppf) vai para lá com o nome original. O código nativo
  * reconhece a pasta ou o patch e o move para a pasta de mods do jogo.
  *
  * Pasta de mod (pickFolder, ACTION_OPEN_DOCUMENT_TREE): os arquivos de mod
- * dela e das subpastas (.pcm, .msu, .ips, .bps) são copiados para
+ * dela e das subpastas (.pcm, .msu, .ips, .bps, .ppf) são copiados para
  * <pasta externa>/import/<nome da pasta> e seguem o mesmo caminho do zip.
  */
 public class HubActivity extends SDLActivity {
@@ -42,7 +42,9 @@ public class HubActivity extends SDLActivity {
     private static final int REQUEST_PICK_FILE = 4201;
     private static final int REQUEST_PICK_FOLDER = 4202;
     /** Arquivos copiados de uma pasta de mod; o resto (ROM, textos) fica. */
-    private static final String[] MOD_EXTENSIONS = { ".pcm", ".msu", ".ips", ".bps" };
+    private static final String[] MOD_EXTENSIONS = { ".pcm", ".msu", ".ips", ".bps", ".ppf" };
+    /** ROMs de SNES têm poucos MiB; a imagem de um CD, até uns 900. */
+    private static final long ROM_LIMIT = 1L << 30;
     /** Limite da cópia de uma pasta, como no zip: pacotes MSU-1 passam de 1 GiB. */
     private static final long FOLDER_LIMIT = 4L << 30;
 
@@ -156,20 +158,29 @@ public class HubActivity extends SDLActivity {
                     while (got < head.length && (n = in.read(head, got, head.length - got)) > 0) got += n;
                     in.reset();
                     File dropped;
+                    String kind = new String(head, 0, got, "US-ASCII");
+                    if (name != null && name.toLowerCase(java.util.Locale.ROOT).endsWith(".cue")) {
+                        // O .cue só aponta para o .bin, e daqui não se chega a ele.
+                        toast(msg("Escolha o arquivo .bin do disco, não o .cue.",
+                                "Choose the disc's .bin file, not the .cue.",
+                                "Elige el archivo .bin del disco, no el .cue."));
+                        return;
+                    }
                     if (got >= 4 && head[0] == 'P' && head[1] == 'K' && head[2] == 3 && head[3] == 4) {
                         toast(msg("Extraindo o mod...", "Extracting the mod...", "Extrayendo el mod..."));
                         dropped = new File(importRoot(), safeName(stem(name), "mod"));
                         extractZip(in, dropped);
-                    } else if ((got >= 5 && new String(head, 0, 5, "US-ASCII").equals("PATCH"))
-                            || (got >= 4 && new String(head, 0, 4, "US-ASCII").equals("BPS1"))) {
+                    } else if (kind.equals("PATCH") || kind.startsWith("BPS1") || kind.matches("PPF[123]0")) {
                         dropped = new File(importRoot(), safeName(name, "mod.ips"));
-                        copy(in, dropped, 64L << 20);
+                        copy(in, dropped, 256L << 20);
                     } else {
                         // ROM. Nome temporário: só vira definitivo depois que
                         // o hub confere o hash (host_adopt_file), para um
                         // arquivo errado não apagar a ROM boa escolhida antes.
                         dropped = new File(getFilesDir(), "escolhido.tmp");
-                        copy(in, dropped, 64L << 20); // ROMs de SNES têm poucos MiB
+                        if (in.available() > (16 << 20))
+                            toast(msg("Copiando o disco...", "Copying the disc...", "Copiando el disco..."));
+                        copy(in, dropped, ROM_LIMIT);
                     }
                     SDLActivity.onNativeDropFile(dropped.getAbsolutePath());
                 } catch (Exception e) {

@@ -7,6 +7,8 @@
  *   - Patch (tradução, hack): um arquivo .ips ou .bps, solto na pasta de mods
  *     ou dentro da pasta do mod.
  *
+ * Jogos em disco (disc = true) só têm patches, e em .ppf.
+ *
  * Uma pasta com faixas e um patch vale pelos dois. O nome de cada mod é o da
  * pasta (ou do arquivo, sem a extensão); o id gravado nas opções é o caminho
  * relativo à pasta de mods.
@@ -41,7 +43,7 @@ typedef struct ModList {
 } ModList;
 
 /* Lê a pasta de mods (que pode não existir: lista vazia). */
-void mods_scan(const char *root, ModList *out);
+void mods_scan(const char *root, bool disc, ModList *out);
 void mods_free(ModList *l);
 const Mod *mods_find(const ModList *l, ModKind kind, const char *id);
 int mods_count(const ModList *l, ModKind kind);
@@ -57,14 +59,14 @@ typedef enum ModInstall {
   MOD_INSTALL_FAILED,  /* não deu para copiar */
 } ModInstall;
 
-/* É algo que mods_install aceita (pasta, .ips ou .bps)? Confere o conteúdo,
+/* É algo que mods_install aceita (uma pasta ou um patch)? Confere o conteúdo,
  * não só o nome. */
-bool mods_is_candidate(const char *path);
+bool mods_is_candidate(const char *path, bool disc);
 
 /* Instala na pasta de mods: uma pasta (copiada inteira) ou um patch solto.
  * Com move, tenta mover em vez de copiar (arquivos já trazidos pelo app).
  * name_out recebe o nome com que o mod ficou. */
-ModInstall mods_install(const char *root, const char *path, bool move, char *name_out, size_t name_n);
+ModInstall mods_install(const char *root, bool disc, const char *path, bool move, char *name_out, size_t name_n);
 
 #ifdef __cplusplus
 }

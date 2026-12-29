@@ -82,6 +82,11 @@ static void set_status(Hub *h, bool error, const char *msg) {
   h->status_error = error;
 }
 
+/* Os seletores de arquivo (Android) só entregam um arquivo: o .bin. */
+static const char k_pick_disc[] = "Escolha o arquivo .bin do disco.";
+static const char k_drop_disc[] = "Arraste o .cue ou o .bin do disco para a janela.";
+static bool on_disc(const HubGame *g) { return strcmp(g->platform, "PS1") == 0; }
+
 static bool verify(Hub *h, const HubGame *g, const char *path, bool quiet) {
   RomSpec spec;
   char err[256];
@@ -140,8 +145,8 @@ HubEvent hub_handle(Hub *h, InputAction a, const Options *o) {
       break;
     }
     if (hub_check_saved_rom(h, h->selected, o)) return HUB_EVENT_LAUNCH;
-    if (host_request_file()) set_status(h, false, "Escolha o arquivo da ROM.");
-    else set_status(h, false, "Arraste o arquivo da ROM para esta janela.");
+    if (host_request_file()) set_status(h, false, on_disc(g) ? k_pick_disc : "Escolha o arquivo da ROM.");
+    else set_status(h, false, on_disc(g) ? k_drop_disc : "Arraste o arquivo da ROM para esta janela.");
     break;
   }
   case INPUT_ACTION_OPTIONS:
@@ -341,7 +346,7 @@ static void draw_lcd(const Hub *h, const HubLayout *L, GameState st) {
     if (st == GAME_SOON) msg = "Esse jogo ainda não tem módulo no hub.";
     else if (st == GAME_READY) msg = touch_used() ? "Toque de novo para jogar." : "Pronto para jogar.";
     else if (touch_used() || hub_input_pad_used()) msg = "Confirme para escolher o arquivo da ROM.";
-    else msg = "Arraste o arquivo da ROM para a janela.";
+    else msg = on_disc(&h->games[h->selected]) ? k_drop_disc : "Arraste o arquivo da ROM para a janela.";
     msg = tr(msg);
   }
   int max_lines = (int)((L->lcd_y + L->lcd_h - 10 * u - y) / video_font_height(ts));

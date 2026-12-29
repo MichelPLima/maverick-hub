@@ -425,9 +425,13 @@ static char g_mod_label_buf[2 * MAX_MOD_CHOICES][MOD_LABEL_MAX + 4];
 static char g_music_help[160], g_patch_help[160];
 static char g_music_key[96], g_patch_key[96]; /* "<id>.mods.music" e "<id>.mods.patch" */
 static char g_patched_rom[1200]; /* ROM com o patch aplicado, pronta para carregar */
+static char g_disc_patch[1024];  /* patch de disco, já conferido: aplicado na leitura */
+
+/* Os jogos em disco só têm patches, e em .ppf. */
+static bool on_disc(void) { return g_game->check_patch != NULL; }
 
 static void mods_refresh(void) {
-  mods_scan(g_mods_root, &g_mods);
+  mods_scan(g_mods_root, on_disc(), &g_mods);
   int nm = 0, np = 0, nb = 0;
   g_music_values[nm] = "off";
   g_music_labels[nm++] = "Original";
@@ -458,8 +462,9 @@ static void mods_refresh(void) {
   if (music_n) snprintf(g_music_help, sizeof(g_music_help), tr("Pacotes MSU-1 instalados: %d."), music_n);
   else snprintf(g_music_help, sizeof(g_music_help), "%s", tr("Nenhum pacote MSU-1. Instale pela engrenagem do jogo no hub."));
   snprintf(g_patch_help, sizeof(g_patch_help), "%s",
-           tr(patch_n ? "Patch .ips/.bps na ROM. Vale ao abrir o jogo."
-                      : "Nenhuma tradução. Instale pela engrenagem do jogo no hub."));
+           tr(!patch_n    ? "Nenhuma tradução. Instale pela engrenagem do jogo no hub."
+              : on_disc() ? "Patch .ppf no disco. Vale ao abrir o jogo."
+                          : "Patch .ips/.bps na ROM. Vale ao abrir o jogo."));
 }
 
 static void mods_setup(const Options *o) {
@@ -522,16 +527,27 @@ static size_t ips_header_skip(const char *name) {
 }
 
 /* Tradução escolhida: aplica o patch na ROM (já conferida) e grava o
- * resultado na pasta de dados, em g_patched_rom. 0 = sem patch, 1 = pronto,
- * -1 = erro (mensagem em err). */
+ * resultado na pasta de dados, em g_patched_rom. O de um disco só é conferido:
+ * fica em g_disc_patch. 0 = sem patch, 1 = pronto, -1 = erro (mensagem em
+ * err). */
 static int prepare_patched_rom(const Options *o, const char *rom_path, char *err, size_t err_n) {
-  g_patched_rom[0] = 0;
+  g_patched_rom[0] = g_disc_patch[0] = 0;
   const char *v = options_get(o, g_patch_key, "off");
   if (strcmp(v, "off") == 0) return 0;
   const Mod *m = mods_find(&g_mods, MOD_PATCH, v);
   if (!m) {
     snprintf(err, err_n, tr("Tradução não encontrada: %s."), v);
     return -1;
+  }
+  if (on_disc()) {
+    PatchStatus st = g_game->check_patch(rom_path, m->path);
+    if (st != PATCH_OK) {
+      snprintf(err, err_n, "%s: %s.", m->name, tr(patch_status_text(st)));
+      return -1;
+    }
+    snprintf(g_disc_patch, sizeof(g_disc_patch), "%s", m->path);
+    LOG("tradução %s no disco (%s)\n", m->name, m->id);
+    return 1;
   }
   size_t rom_n = 0, patch_n = 0, out_n = 0;
   uint8_t *rom = fs_read_all(rom_path, &rom_n, 16u << 20);
@@ -577,7 +593,7 @@ static const char *options_title(const char *game) {
 static const MenuItem k_menu_head[] = {
     {MENU_ITEM_HEADER, "Geral", NULL, NULL, NULL, 0, 0, NULL},
     {MENU_ITEM_CHOICE, "Modo", PROFILE_KEY, profile_values, profile_labels, 0, 0, NULL,
-     "Remaster liga as melhorias recomendadas nos três jogos."},
+     "Remaster liga as melhorias recomendadas em todos os jogos."},
     {MENU_ITEM_CHOICE, "Idioma", "ui.language", i18n_values, i18n_labels, 0, 0, NULL},
     {MENU_ITEM_CHOICE, "Rebobinar", "game.rewind", k_off_on, k_no_yes, 0, 0, NULL,
      "Segure R no teclado ou L2 no controle para voltar no tempo."},
@@ -1028,7 +1044,6 @@ static int all_menu_items(MenuItem *out) {
   for (int i = 0; i < g_game->menu_count && n < MENU_ITEM_MAX / 2; i++) out[n++] = g_game->menu[i];
   for (size_t i = 0; i < sizeof(k_menu_tail) / sizeof(k_menu_tail[0]); i++) {
     if (k_menu_tail[i].key == g_music_key && !g_game->msu_set_enabled) continue;
-    if (g_game->run && (k_menu_tail[i].key == g_patch_key || strcmp(k_menu_tail[i].label, "Mods") == 0)) continue;
     if (k_menu_tail[i].action == ACTION_LOAD_SAVE && !g_game->save_load && !g_game->has_save) continue;
     if (k_menu_tail[i].action == ACTION_TRAINING &&
         (!training_info() || (!g_game->run && (g_recomp_mode != RECOMP_OFF || g_compare))))
@@ -1036,6 +1051,11 @@ static int all_menu_items(MenuItem *out) {
     out[n++] = k_menu_tail[i];
   }
   return n;
+}
+
+static const char *drop_mod_text(void) {
+  return on_disc() ? "Arraste a pasta do mod ou o .ppf para a janela."
+                   : "Arraste a pasta do mod, o .ips ou o .bps para a janela.";
 }
 
 /* Opções do jogo abertas pela engrenagem do hub, antes de jogar: as mesmas
@@ -1052,21 +1072,24 @@ static int hub_menu_items(void) {
     if (all[i].key == g_patch_key) {
       MenuItem install = {MENU_ITEM_ACTION, "Instalar mod", NULL, NULL, NULL, 0, ACTION_INSTALL_MOD, NULL,
 #ifdef __ANDROID__
-                          "Escolha um .zip (pacote MSU-1 ou tradução), .ips ou .bps."
+                          on_disc() ? "Escolha um .zip com a tradução ou o .ppf."
+                                    : "Escolha um .zip (pacote MSU-1 ou tradução), .ips ou .bps."
 #else
-                          "Arraste a pasta do mod, o .ips ou o .bps para a janela."
+                          drop_mod_text()
 #endif
       };
       k_hub_menu_items[n++] = install;
 #ifdef __ANDROID__
       MenuItem folder = {MENU_ITEM_ACTION, "Instalar mod de uma pasta", NULL, NULL, NULL, 0,
                          ACTION_INSTALL_MOD_FOLDER, NULL,
-                         "Escolha a pasta com os .pcm (MSU-1) ou o patch (.ips/.bps)."};
+                         on_disc() ? "Escolha a pasta com o patch (.ppf)."
+                                   : "Escolha a pasta com os .pcm (MSU-1) ou o patch (.ips/.bps)."};
       k_hub_menu_items[n++] = folder;
 #endif
 #ifndef __ANDROID__
       MenuItem open = {MENU_ITEM_ACTION, "Abrir pasta de mods", NULL, NULL, NULL, 0, ACTION_OPEN_MODS, NULL,
-                       "Cada pasta ali dentro é um mod; .ips e .bps soltos também."};
+                       on_disc() ? "Cada pasta ali dentro é um mod; .ppf soltos também."
+                                 : "Cada pasta ali dentro é um mod; .ips e .bps soltos também."};
       k_hub_menu_items[n++] = open;
 #endif
     }
@@ -1120,12 +1143,13 @@ static bool install_mod(Frontend *fe, const char *path) {
   snprintf(import_dir, sizeof(import_dir), "%simport", host_pref_path());
   bool move = strncmp(path, import_dir, strlen(import_dir)) == 0;
   char name[256];
-  ModInstall r = mods_install(g_mods_root, path, move, name, sizeof(name));
+  ModInstall r = mods_install(g_mods_root, on_disc(), path, move, name, sizeof(name));
   if (move) fs_remove_tree(import_dir);
   if (r != MOD_INSTALL_OK) {
     snprintf(g_mod_msg, sizeof(g_mod_msg), "%s",
-             tr(r == MOD_INSTALL_NOT_MOD ? "Nada de MSU-1 (.pcm) ou patch (.ips/.bps) ali."
-                                         : "Não foi possível copiar o mod."));
+             tr(r != MOD_INSTALL_NOT_MOD ? "Não foi possível copiar o mod."
+                : on_disc()              ? "Nenhum patch (.ppf) ali."
+                                         : "Nada de MSU-1 (.pcm) ou patch (.ips/.bps) ali."));
     return false;
   }
   mods_refresh();
@@ -1255,12 +1279,10 @@ static bool run_hub(Frontend *fe) {
           training_ui_open(fe, training_info());
         } else if (r.event == MENU_EVENT_ACTION && r.action == ACTION_INSTALL_MOD) {
           menu.notice_error = false;
-          menu.notice = tr(host_request_file() ? "Escolha o arquivo do mod."
-                                               : "Arraste a pasta do mod, o .ips ou o .bps para a janela.");
+          menu.notice = tr(host_request_file() ? "Escolha o arquivo do mod." : drop_mod_text());
         } else if (r.event == MENU_EVENT_ACTION && r.action == ACTION_INSTALL_MOD_FOLDER) {
           menu.notice_error = false;
-          menu.notice = tr(host_request_folder() ? "Escolha a pasta do mod."
-                                                 : "Arraste a pasta do mod, o .ips ou o .bps para a janela.");
+          menu.notice = tr(host_request_folder() ? "Escolha a pasta do mod." : drop_mod_text());
         } else if (r.event == MENU_EVENT_ACTION && r.action == ACTION_OPEN_MODS) {
           fs_mkdirs(g_mods_root);
           menu.notice_error = !host_open_folder(g_mods_root);
@@ -1272,7 +1294,7 @@ static bool run_hub(Frontend *fe) {
         fe_toggle_fullscreen(fe);
         continue;
       }
-      if (actions[i] == INPUT_ACTION_DROP_FILE && mods_is_candidate(host_dropped_file())) {
+      if (actions[i] == INPUT_ACTION_DROP_FILE && mods_is_candidate(host_dropped_file(), on_disc())) {
         bool ok = install_mod(fe, host_dropped_file());
         if (menu_open) {
           menu.notice = g_mod_msg;
@@ -1291,8 +1313,8 @@ static bool run_hub(Frontend *fe) {
                                             : profile_next(fe->eff, fe->game_ids, fe->game_count);
         fe_set_profile(fe, p, apply_option_hub);
         static const char *const k_said[PROFILE_COUNT] = {
-            "Original: os três jogos como no console.",
-            "Remaster: widescreen, 120 fps, efeitos visuais, roda de armas e salvamento automático nos três jogos.",
+            "Original: todos os jogos como no console.",
+            "Remaster: widescreen, 120 fps, efeitos visuais, roda de armas e salvamento automático em todos os jogos.",
             "Personalizado: as melhorias que você escolheu."};
         p = profile_current(fe->eff, fe->game_ids, fe->game_count);
         snprintf(g_hub.status, sizeof(g_hub.status), "%s", tr(k_said[p]));
@@ -1543,6 +1565,7 @@ int snes_app_main(int argc, char **argv, const SnesGame *const *games, int game_
   if (options_path) {
     options_load(fe.file, options_path);
     options_load(fe.eff, options_path);
+    fe_join_profile(&fe);
   }
   for (int i = 0; i < set_n; i++) options_parse_assignment(fe.eff, sets[i]);
   fe_sync_profile(&fe);
@@ -1622,6 +1645,7 @@ back_to_hub:
     run.refresh_menu = refresh_run_menu;
     run.draw_hub = from_hub ? hub_behind : NULL;
     run.rom_path = rom_path;
+    run.patch_path = g_disc_patch[0] ? g_disc_patch : NULL;
     run.headless = headless;
     run.pad_path = pad_path;
     run.option_at = g_option_at;
