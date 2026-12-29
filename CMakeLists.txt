@@ -142,6 +142,7 @@ if(MMX_BUILD_GAMES)
     core/video/gl.c
     core/video/font.c
     core/video/font_heavy.c
+    core/video/glow_fx.c
     core/video/video.c
     core/audio/audio.c
     core/audio/msu_pcm.c

@@ -2,7 +2,6 @@
  * dash, luz no cenário...): ver mmx_glow.h e docs/context/mmx1-brilho.md. */
 #include "mmx_glow.h"
 
-#include <math.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -11,7 +10,7 @@
 #include "mmx_sprites.h"
 #include "ppu_wide.h"
 #include "snes_frame.h"
-#include "video/video.h"
+#include "video/glow_fx.h"
 
 /* O X1 desenha alguns tiros só em quadros alternados: o Storm Tornado (tipo
  * 11) se inscreve na lista de desenho só com o contador $0B9C par ($83:95C9).
@@ -34,19 +33,7 @@ static const MmxGlowGame *s_game;
 
 #define MAX_OBJS 32      /* objetos acompanhados num quadro */
 #define MAX_LIGHTS 32
-#define TRAIL_POINTS 7   /* posições guardadas por luz (a atual e 6 antes) */
-#define TRAIL_JUMP 48.0f /* mais que isso entre dois quadros: outro objeto na mesma vaga */
 #define IMG_PIXELS (PPU_WIDE_MAX_WIDTH * 239)
-
-/* Rastro do dash: o X de alguns quadros atrás, parado no mapa. */
-#define STAMPS 16
-#define STAMP_MAX 96 /* o X na Ride Armor passa de 64 de altura com o soco */
-#define AFTER_STEP 6    /* quadros entre duas imagens do rastro */
-#define AFTER_COUNT 3
-
-const char *const mmx_glow_values[] = {"off", "soft", "normal", "strong", NULL};
-const char *const mmx_glow_labels[] = {"Desligado", "Suave", "Normal", "Forte", NULL};
-static const float k_strength[] = {0.0f, 0.6f, 1.0f, 1.6f};
 
 /* Apelidos das categorias (MMX_GLOW_*). */
 enum {
@@ -72,7 +59,7 @@ typedef struct Light {
   float r, g, b;  /* cor da luz, o canal maior em 1 */
   float power;    /* 0 a 1, pelo tamanho na tela */
   int npts;
-  float px[TRAIL_POINTS], py[TRAIL_POINTS]; /* [0] = agora, em pixels da imagem */
+  float px[GLOW_TRAIL_POINTS], py[GLOW_TRAIL_POINTS]; /* [0] = agora, em pixels da imagem */
 } Light;
 
 typedef struct Frame {
@@ -95,8 +82,7 @@ typedef struct Frame {
   uint8_t sc_glow[5][256], sc_emit[5][256];
   bool depth;        /* profundidade neste quadro (jogando) */
   bool has_player;   /* o X na imagem, jogando (sombra) */
-  float pcx, pcy;    /* centro dos pixels dele */
-  int pbx0, pby0, pbx1, pby1; /* caixa deles */
+  int pfloor;        /* os pés dele */
   float haze[3];     /* cor da névoa: média do fundo distante, suavizada */
   uint32_t aura;     /* cor da aura neste quadro (0 = sem aura) */
   long tick;
@@ -113,8 +99,7 @@ static bool s_scenery;   /* cenário que brilha */
 static bool s_depth;     /* profundidade no fundo distante */
 static bool s_shadow;    /* sombra do X pela luz dos tiros */
 static bool s_on;        /* alguma das sete */
-static float s_haze[3];  /* média do fundo distante, de quadro em quadro */
-static bool s_haze_valid;
+static GlowHaze s_haze;
 static long s_tick;
 
 /* Entradas conferidas do quadro em desenho. */
@@ -137,21 +122,11 @@ static uint8_t s_mid_emit[IMG_PIXELS];
 static uint8_t s_mid_mask[IMG_PIXELS];
 static uint32_t s_mid_color[IMG_PIXELS];
 static bool s_mid_dirty;
-/* Imagem com o rastro do dash (cópia da do jogo). */
-static uint32_t s_trail_img[IMG_PIXELS];
-
 /* Cor da carga (das faíscas) e quando foi vista. */
 static float s_charge_r, s_charge_g, s_charge_b;
 static long s_charge_tick = -1000;
 
-typedef struct Stamp {
-  long tick; /* 0 = vaga livre */
-  int wx, wy; /* canto no mapa */
-  int w, h;
-  uint32_t pix[STAMP_MAX * STAMP_MAX]; /* A = 0: transparente */
-} Stamp;
-static Stamp s_stamps[STAMPS];
-static int s_stamp_next;
+static GlowStamps *s_stamps; /* rastro do dash */
 
 /* ---- objetos ------------------------------------------------------------- */
 
@@ -302,7 +277,7 @@ void mmx_glow_reset(void) {
     if (s_frames[i].has_color && s_frames[i].color) memset(s_frames[i].color, 0, sizeof(s_color_buf[0]));
     s_frames[i].has_color = false;
   }
-  for (int i = 0; i < STAMPS; i++) s_stamps[i].tick = 0;
+  glow_stamps_clear(s_stamps);
   s_charge_tick = -1000;
 }
 
@@ -321,14 +296,8 @@ static void update_active(void) {
   }
   s_on = on;
   /* Sem o brilho dos tiros, a aura e o brilho dos inimigos usam o Normal. */
-  float k = s_level > 0 ? k_strength[s_level] : (s_world || s_aura || s_scenery) ? k_strength[2] : 0.0f;
+  float k = s_level > 0 ? glow_level_strength[s_level] : (s_world || s_aura || s_scenery) ? glow_level_strength[2] : 0.0f;
   video_set_glow_strength(k);
-}
-
-static void set_level(const char *name) {
-  s_level = 0;
-  for (int i = 0; mmx_glow_values[i]; i++)
-    if (name && strcmp(name, mmx_glow_values[i]) == 0) s_level = i;
 }
 
 /* As opções de liga e desliga, pelo fim da chave. */
@@ -344,12 +313,12 @@ static const struct {
 void mmx_glow_load_options(const Options *o, const char *id) {
   char key[64];
   snprintf(key, sizeof(key), "%s.visual.glow", id);
-  set_level(options_get(o, key, "off"));
+  s_level = glow_level(options_get(o, key, "off"));
   for (size_t i = 0; i < SWITCHES; i++) {
     snprintf(key, sizeof(key), "%s.visual.%s", id, k_switches[i].name);
     *k_switches[i].on = options_get_bool(o, key, false);
   }
-  s_haze_valid = false;
+  s_haze.valid = false;
   update_active();
 }
 
@@ -357,10 +326,10 @@ void mmx_glow_apply_option(const Options *o, const char *key) {
   const char *k = strstr(key, ".visual.");
   if (!k) return;
   k += strlen(".visual.");
-  if (strcmp(k, "glow") == 0) set_level(options_get(o, key, "off"));
+  if (strcmp(k, "glow") == 0) s_level = glow_level(options_get(o, key, "off"));
   for (size_t i = 0; i < SWITCHES; i++)
     if (strcmp(k, k_switches[i].name) == 0) *k_switches[i].on = options_get_bool(o, key, false);
-  if (strcmp(k, "depth") == 0) s_haze_valid = false;
+  if (strcmp(k, "depth") == 0) s_haze.valid = false;
   update_active();
 }
 
@@ -483,7 +452,7 @@ static void add_ghosts(Frame *f, const Frame *prev, const uint8_t *ram) {
     int ax, ay;
     obj_anchor(ram, o->obj, &ax, &ay);
     int dx = ax - o->ax, dy = ay - o->ay;
-    if (abs(dx) > TRAIL_JUMP || abs(dy) > TRAIL_JUMP) continue;
+    if (abs(dx) > GLOW_TRAIL_JUMP || abs(dy) > GLOW_TRAIL_JUMP) continue;
     paint_ghost(prev, o, dx, dy, f->mask, f->color, f->w, f->h, left, right);
     f->has_color = true;
     Light *L = &f->lights[f->n++];
@@ -500,7 +469,7 @@ static void add_ghosts(Frame *f, const Frame *prev, const uint8_t *ram) {
     L->px[0] = o->px[0] + (float)dx;
     L->py[0] = o->py[0] + (float)dy;
     L->npts = 1;
-    for (int k = 0; k < o->npts && L->npts < TRAIL_POINTS; k++) {
+    for (int k = 0; k < o->npts && L->npts < GLOW_TRAIL_POINTS; k++) {
       L->px[L->npts] = o->px[k];
       L->py[L->npts] = o->py[k];
       L->npts++;
@@ -508,45 +477,26 @@ static void add_ghosts(Frame *f, const Frame *prev, const uint8_t *ram) {
   }
 }
 
-/* Acumulado dos pixels de um objeto na imagem. */
+/* Os pixels de um objeto na imagem. */
 typedef struct Acc {
   uint16_t obj;
   int cat;
-  double sr, sg, sb, sw, cx, cy;
-  int count;
-  int bx0, by0, bx1, by1;
+  GlowSum sum;
 } Acc;
 
-static void light_color(const Acc *a, float *r, float *g, float *b) {
-  float cr = (float)(a->sr / a->sw), cg = (float)(a->sg / a->sw), cb = (float)(a->sb / a->sw);
-  float mean = (cr + cg + cb) / 3.0f;
-  cr = fmaxf(0.0f, mean + (cr - mean) * 1.6f);
-  cg = fmaxf(0.0f, mean + (cg - mean) * 1.6f);
-  cb = fmaxf(0.0f, mean + (cb - mean) * 1.6f);
-  float mx = fmaxf(1e-3f, fmaxf(cr, fmaxf(cg, cb)));
-  *r = cr / mx;
-  *g = cg / mx;
-  *b = cb / mx;
+/* Os códigos do mapa de entradas que são do X. */
+static void player_codes(const Frame *f, bool is[256]) {
+  memset(is, 0, 256 * sizeof(bool));
+  for (int i = 0; i < 128; i++) is[i + 1] = f->cat[i] == CAT_PLAYER;
 }
+/* O ponto do mapa no canto da imagem. */
+static int map_x(const Frame *f) { return f->camx - (f->w - 256) / 2; }
 
-/* Guarda os pixels do X deste quadro, com o canto no mapa. */
-static void push_stamp(const Frame *f, const Acc *x) {
-  int w = x->bx1 - x->bx0, h = x->by1 - x->by0;
-  if (w <= 0 || h <= 0 || w > STAMP_MAX || h > STAMP_MAX) return;
-  Stamp *s = &s_stamps[s_stamp_next];
-  s_stamp_next = (s_stamp_next + 1) % STAMPS;
-  int extra = (f->w - 256) / 2;
-  s->tick = f->tick;
-  s->wx = x->bx0 - extra + f->camx;
-  s->wy = x->by0 + f->camy;
-  s->w = w;
-  s->h = h;
-  for (int y = 0; y < h; y++)
-    for (int xx = 0; xx < w; xx++) {
-      size_t p = (size_t)(x->by0 + y) * f->w + x->bx0 + xx;
-      uint8_t e = f->ent[p];
-      s->pix[y * STAMP_MAX + xx] = e && f->cat[e - 1] == CAT_PLAYER ? f->img[p] | 0xFF000000u : 0;
-    }
+static void push_stamp(const Frame *f, const GlowSum *x) {
+  bool is[256];
+  player_codes(f, is);
+  if (!s_stamps) s_stamps = glow_stamps_create();
+  glow_stamps_push(s_stamps, f->tick, x, f->img, f->ent, is, f->w, map_x(f), f->camy);
 }
 
 /* Profundidade: nos três jogos o fundo distante (paralaxe) é o BG2 sem o bit de
@@ -554,30 +504,6 @@ static void push_stamp(const Frame *f, const Acc *x) {
  * o chão da frente do Launch Octopus é BG3 (docs/context/mmx1-brilho.md,
  * "Profundidade"). */
 #define DEPTH_CODE 2
-
-/* Cor da névoa: a média do fundo distante na imagem, puxada aos poucos (uns
- * 7 quadros) para não piscar quando a cena troca. Com pouco fundo na tela,
- * fica a anterior. */
-static void depth_haze(Frame *f, const uint32_t *img, int w, int h) {
-  double r = 0, g = 0, b = 0;
-  long n = 0;
-  size_t total = (size_t)w * h;
-  for (size_t p = 0; p < total; p++) {
-    if (f->layers[p] != DEPTH_CODE) continue;
-    uint32_t c = img[p];
-    r += c & 0xFF;
-    g += (c >> 8) & 0xFF;
-    b += (c >> 16) & 0xFF;
-    n++;
-  }
-  if (n * 50 >= (long)total) {
-    float m[3] = {(float)(r / n / 255.0), (float)(g / n / 255.0), (float)(b / n / 255.0)};
-    for (int i = 0; i < 3; i++) s_haze[i] = s_haze_valid ? s_haze[i] + (m[i] - s_haze[i]) * 0.15f : m[i];
-    s_haze_valid = true;
-  }
-  if (!s_haze_valid) f->depth = false;
-  memcpy(f->haze, s_haze, sizeof(f->haze));
-}
 
 void mmx_glow_after_frame(void) {
   const Frame *prev = &s_frames[s_cur];
@@ -616,11 +542,14 @@ void mmx_glow_after_frame(void) {
   f->camy = (int16_t)ram16(ram, RAM_CAM_Y);
   bool play = playing(ram);
   f->depth = s_depth && play && layers;
-  if (f->depth) depth_haze(f, img, w, h);
+  if (f->depth) {
+    static const bool k_far[256] = {[DEPTH_CODE] = true};
+    glow_haze(&s_haze, img, f->layers, k_far, w, h);
+    f->depth = s_haze.valid;
+    memcpy(f->haze, s_haze.c, sizeof(f->haze));
+  }
 
-  /* Um passe pela imagem: cor, centro e caixa de cada objeto acompanhado.
-   * Cor: média dos pixels, pesando os claros e saturados (o miolo branco do
-   * tiro não decide a cor da luz). */
+  /* Um passe pela imagem: cor, centro e caixa de cada objeto acompanhado. */
   static Acc acc[MAX_OBJS];
   int nacc = 0;
   int8_t slot[128];
@@ -633,11 +562,9 @@ void mmx_glow_after_frame(void) {
     while (k < nacc && acc[k].obj != key) k++;
     if (k == nacc) {
       if (nacc == MAX_OBJS) continue;
-      memset(&acc[k], 0, sizeof(acc[k]));
       acc[k].obj = key;
       acc[k].cat = f->cat[i];
-      acc[k].bx0 = w;
-      acc[k].by0 = h;
+      glow_sum_init(&acc[k].sum, w, h);
       nacc++;
     }
     slot[i] = (int8_t)k;
@@ -647,63 +574,46 @@ void mmx_glow_after_frame(void) {
       for (int x = 0; x < w; x++) {
         uint8_t e = f->ent[(size_t)y * w + x];
         if (!e || slot[e - 1] < 0) continue;
-        Acc *a = &acc[slot[e - 1]];
-        uint32_t p = img[(size_t)y * w + x];
-        float r = (float)(p & 0xFF) / 255.0f, g = (float)((p >> 8) & 0xFF) / 255.0f,
-              b = (float)((p >> 16) & 0xFF) / 255.0f;
-        float lum = r * 0.3f + g * 0.59f + b * 0.11f;
-        float mx = fmaxf(r, fmaxf(g, b)), mn = fminf(r, fminf(g, b));
-        float wt = lum * (0.12f + mx - mn) * (0.12f + mx - mn) + 1e-4f;
-        a->sr += r * wt;
-        a->sg += g * wt;
-        a->sb += b * wt;
-        a->sw += wt;
-        a->cx += x + 0.5;
-        a->cy += y + 0.5;
-        a->count++;
-        if (x < a->bx0) a->bx0 = x;
-        if (y < a->by0) a->by0 = y;
-        if (x + 1 > a->bx1) a->bx1 = x + 1;
-        if (y + 1 > a->by1) a->by1 = y + 1;
+        glow_sum_add(&acc[slot[e - 1]].sum, x, y, img[(size_t)y * w + x]);
       }
   }
 
   const Acc *player = NULL;
   for (int k = 0; k < nacc; k++) {
     const Acc *a = &acc[k];
-    if (a->count < 2) continue;
+    if (a->sum.count < 2) continue;
     if (a->cat == CAT_PLAYER) {
       player = a;
       continue;
     }
     if (a->cat == CAT_CHARGE) {
-      light_color(a, &s_charge_r, &s_charge_g, &s_charge_b);
+      glow_sum_color(&a->sum, &s_charge_r, &s_charge_g, &s_charge_b);
       s_charge_tick = s_tick;
     }
     if ((!glowing(a->cat) && !emits(a->cat)) || f->n == MAX_LIGHTS) continue;
     Light *L = &f->lights[f->n++];
-    light_color(a, &L->r, &L->g, &L->b);
+    glow_sum_color(&a->sum, &L->r, &L->g, &L->b);
     L->obj = a->obj;
     L->cat = (uint8_t)a->cat;
     L->glow = glowing(a->cat);
-    L->count = a->count;
+    L->count = a->sum.count;
     L->ghost = false;
     L->dx = L->dy = 0;
-    L->bx0 = a->bx0;
-    L->by0 = a->by0;
-    L->bx1 = a->bx1;
-    L->by1 = a->by1;
+    L->bx0 = a->sum.x0;
+    L->by0 = a->sum.y0;
+    L->bx1 = a->sum.x1;
+    L->by1 = a->sum.y1;
     L->type = ram[a->obj + OBJ_TYPE];
     obj_anchor(ram, a->obj, &L->ax, &L->ay);
-    L->power = fminf(1.0f, 0.4f + (float)a->count / 70.0f);
-    L->px[0] = (float)(a->cx / a->count);
-    L->py[0] = (float)(a->cy / a->count);
+    L->power = glow_sum_power(&a->sum);
+    L->px[0] = (float)(a->sum.cx / a->sum.count);
+    L->py[0] = (float)(a->sum.cy / a->sum.count);
     L->npts = 1;
     /* Histórico: o mesmo objeto no quadro anterior, perto daqui. */
     const Light *o = find_light(prev, L->obj);
-    if (o && a->cat != CAT_CHARGE && o->type == L->type && fabsf(o->px[0] - L->px[0]) <= TRAIL_JUMP &&
-        fabsf(o->py[0] - L->py[0]) <= TRAIL_JUMP) {
-      for (int i = 0; i < o->npts && L->npts < TRAIL_POINTS; i++) {
+    if (o && a->cat != CAT_CHARGE && o->type == L->type && fabsf(o->px[0] - L->px[0]) <= GLOW_TRAIL_JUMP &&
+        fabsf(o->py[0] - L->py[0]) <= GLOW_TRAIL_JUMP) {
+      for (int i = 0; i < o->npts && L->npts < GLOW_TRAIL_POINTS; i++) {
         L->px[L->npts] = o->px[i];
         L->py[L->npts] = o->py[i];
         L->npts++;
@@ -723,15 +633,10 @@ void mmx_glow_after_frame(void) {
   if (f->scenery) f->has_emit = scenery_mask(f, f->layers, f->colors, w, h, f->mask, s_light ? f->emit : NULL);
   if (play) add_ghosts(f, prev, ram);
 
-  if (s_trail && play && player && s_game->dashing(ram)) push_stamp(f, player);
+  if (s_trail && play && player && s_game->dashing(ram)) push_stamp(f, &player->sum);
   f->has_player = s_shadow && play && player && layers;
   if (f->has_player) {
-    f->pcx = (float)(player->cx / player->count);
-    f->pcy = (float)(player->cy / player->count);
-    f->pbx0 = player->bx0;
-    f->pby0 = player->by0;
-    f->pbx1 = player->bx1;
-    f->pby1 = player->by1;
+    f->pfloor = player->sum.y1;
   }
 }
 
@@ -743,81 +648,14 @@ const uint32_t *mmx_glow_image(SnesPresent which, const uint32_t *img, int w, in
   if (f->w != w || f->h != h) return img;
   const uint8_t *ent = which == SNES_PRESENT_MIDDLE ? snes_frame_interp_glow() : f->ent;
   if (!ent) return img;
-  /* Do mais velho para o mais novo, para o mais novo ficar por cima. */
-  const Stamp *draw[AFTER_COUNT];
-  int nd = 0;
-  for (int k = AFTER_COUNT; k >= 1; k--) {
-    long want = f->tick - (long)k * AFTER_STEP;
-    for (int i = 0; i < STAMPS; i++)
-      if (s_stamps[i].tick && s_stamps[i].tick == want) draw[nd++] = &s_stamps[i];
-  }
-  if (!nd) return img;
-  memcpy(s_trail_img, img, (size_t)w * h * 4);
+  bool is[256];
+  player_codes(f, is);
   int left, right;
   wide_bars(w, &left, &right);
-  int extra = (w - 256) / 2;
-  for (int d = 0; d < nd; d++) {
-    const Stamp *s = draw[d];
-    int age = (int)((f->tick - s->tick) / AFTER_STEP); /* 1 a AFTER_COUNT */
-    float a = 0.7f - 0.17f * (float)age;
-    int ox = s->wx - f->camx + extra, oy = s->wy - f->camy;
-    for (int y = 0; y < s->h; y++) {
-      int ty = oy + y;
-      if (ty < 0 || ty >= h) continue;
-      for (int x = 0; x < s->w; x++) {
-        int tx = ox + x;
-        uint32_t sp = s->pix[y * STAMP_MAX + x];
-        if (!sp || tx < left || tx >= w - right) continue;
-        size_t p = (size_t)ty * w + tx;
-        uint8_t e = ent[p];
-        if (e && f->cat[e - 1] == CAT_PLAYER) continue; /* atrás do X de agora */
-        /* Cor do X puxada para o ciano, misturada com o fundo. */
-        float sr = (float)(sp & 0xFF) * 0.5f + 0.5f * 90.0f, sg = (float)((sp >> 8) & 0xFF) * 0.5f + 0.5f * 200.0f,
-              sb = (float)((sp >> 16) & 0xFF) * 0.5f + 0.5f * 255.0f;
-        uint32_t bp = s_trail_img[p];
-        float br = (float)(bp & 0xFF), bg = (float)((bp >> 8) & 0xFF), bb = (float)((bp >> 16) & 0xFF);
-        uint32_t r = (uint32_t)(br + (sr - br) * a), g = (uint32_t)(bg + (sg - bg) * a),
-                 b = (uint32_t)(bb + (sb - bb) * a);
-        s_trail_img[p] = r | g << 8 | b << 16 | (bp & 0xFF000000u);
-      }
-    }
-  }
-  return s_trail_img;
+  return glow_stamps_draw(s_stamps, f->tick, img, ent, is, w, h, map_x(f), f->camy, left, right);
 }
 
 /* ---- apresentação -------------------------------------------------------- */
-
-/* Rastro de uma luz: manchas a cada 0,75 px pela linha das posições, mais
- * finas e fracas para trás. A força de cada mancha é dividida pela soma das
- * vizinhas, para a linha ter o brilho pedido. */
-static void emit_trail(const Light *L, float hx, float hy) {
-  const float step = 0.75f, len_frames = 7.0f;
-  float ax = hx, ay = hy;
-  for (int k = 1; k < L->npts; k++) {
-    float bx = L->px[k], by = L->py[k];
-    float dx = bx - ax, dy = by - ay;
-    float len = sqrtf(dx * dx + dy * dy);
-    if (len > 70.0f) break;
-    if (len >= 0.5f) {
-      int n = (int)(len / step) + 1;
-      for (int i = 0; i < n; i++) {
-        float t = (float)i / (float)n;
-        float w0 = 1.0f - ((float)(k - 1) + t) / len_frames;
-        if (w0 <= 0) return;
-        float rad = 1.6f + 2.2f * w0;
-        float inten = powf(w0, 1.5f) * 0.55f * L->power * step / (rad * 1.772f);
-        int a = (int)(inten * 255.0f + 0.5f);
-        if (a <= 0) continue;
-        if (a > 255) a = 255;
-        uint32_t rgba = (uint32_t)(L->r * 255.0f) << 24 | (uint32_t)(L->g * 255.0f) << 16 |
-                        (uint32_t)(L->b * 255.0f) << 8 | (uint32_t)a;
-        video_glow_spot(ax + dx * t, ay + dy * t, rad, rgba);
-      }
-    }
-    ax = bx;
-    ay = by;
-  }
-}
 
 /* Luz no cenário: peso de cada código do mapa das camadas e as luzes. BG1 é
  * o terreno da fase; BG2, o fundo distante (paralaxe); BG3, efeitos por cima
@@ -828,42 +666,23 @@ static void emit_trail(const Light *L, float hx, float hy) {
 #define LIGHT_BG2 0.40f
 #define LIGHT_BG3 0.55f
 #define LIGHT_BG4 0.30f
-#define LIGHT_OBJ 0.85f
-#define LIGHT_EMITTER 0.25f
 
-/* Sombra: luz bloqueada (VideoShadow). As luzes (tiros, tiros de inimigo,
- * explosões) ficam no plano dos personagens; o cenário que recebe, um pouco
- * atrás. A sombra é a luz que não chega: só existe onde a luz chegaria, e
- * some com ela. Projeta o X (as partes e a Ride Armor, CAT_PLAYER) e os
- * outros objetos do jogo (inimigos, itens, pedaços); quem emite não. O X não
- * projeta abaixo dos próprios pés (o chão em que pisa), e nenhum objeto
- * bloqueia uma fonte que está dentro dele (a explosão sobre o inimigo, a
- * carga no X). A luz bloqueada também escurece o pixel na proporção da luz
- * que chegaria ali (SHADOW_DARK): sem isso a sombra quase não se via, e ela
- * continua sumindo junto com a luz. Recebe o terreno (BG1) e menos o BG3; o fundo distante, a cor de
- * fundo, tiles com prioridade, sprites e HUD não.
+/* Sombra (glow_shadow): as luzes (tiros, tiros de inimigo, explosões) ficam no
+ * plano dos personagens; o cenário que recebe, um pouco atrás. Projeta o X (as
+ * partes e a Ride Armor, CAT_PLAYER) e os outros objetos do jogo (inimigos,
+ * itens, pedaços); quem emite não. Recebe o terreno (BG1) e menos o BG3; o
+ * fundo distante, a cor de fundo, tiles com prioridade, sprites e HUD não. A
+ * carga em volta do X não faz sombra (vem dele).
  *
- * Fontes: as luzes perto umas das outras (os pedaços de uma explosão, um
- * tiro carregado) viram uma fonte só, no centro delas, pesando a força: uma
- * sombra que acompanha o clarão, em vez de uma por pedaço piscando. Valem as
- * quatro mais fortes; as luzes das outras passam por tudo. A carga em volta
- * do X não faz sombra (vem dele). Raio da fonte (penumbra) pela força e pelo
- * espalhamento do grupo.
- *
- * Com a luz no cenário desligada, a sombra traz uma luz própria mais fraca
- * (SHADOW_ONLY_*), só para ter de onde sair. Ver docs/context/mmx1-brilho.md,
- * "Sombra do X". */
-#define SHADOW_DEPTH 0.35f   /* D / (D + h): a sombra 1,5 vez maior, centrada na luz */
-#define SHADOW_GROUP 40.0f   /* luzes até essa distância do grupo entram nele */
-#define SHADOW_INSIDE 3      /* fonte até essa distância da caixa de um objeto: ele não a bloqueia */
-#define SHADOW_DARK 2.0f     /* luz bloqueada que escurece o desenho (com a luz no cenário) */
-#define SHADOW_ONLY_POWER 0.6f
+ * Com a luz no cenário desligada, a sombra traz uma luz própria mais fraca,
+ * só para ter de onde sair. Ver docs/context/mmx1-brilho.md, "Sombra do X". */
 static const float k_shadow_receiver[5] = {0.0f, 1.00f, 0.0f, 0.60f, 0.0f}; /* fundo, BG1 a BG4 */
 static const float k_shadow_only_weight[5] = {0.0f, 0.55f, 0.0f, 0.35f, 0.0f};
-#define SHADOW_ONLY_OBJ 0.35f
 
 static void shadow_sources(VideoShadow *sh, const Frame *ents, const Frame *f, const uint8_t *layers, int w, int h,
                            VideoLight *lights, const uint8_t *cats, int n, float scale) {
+  uint32_t owner[256] = {0};
+  bool blocked[VIDEO_MAX_LIGHTS];
   memset(sh, 0, sizeof(*sh));
   for (int i = 0; i < 5; i++) sh->receiver[i] = k_shadow_receiver[i];
   for (int e = 0; e < 128; e++) {
@@ -871,94 +690,10 @@ static void shadow_sources(VideoShadow *sh, const Frame *ents, const Frame *f, c
     uint8_t cat = ents->cat[e];
     if (cat == CAT_PLAYER) sh->caster[0x80 | e] = VIDEO_CAST_MAIN;
     else if (!emits(cat)) sh->caster[0x80 | e] = VIDEO_CAST_OTHER;
+    owner[0x80 | e] = ents->owner[e];
   }
-  sh->depth = SHADOW_DEPTH;
-  sh->floor_y = (float)f->pby1;
-  sh->dark = SHADOW_DARK / scale;
-  /* Das mais fortes para as mais fracas: as fortes decidem os grupos. */
-  int order[VIDEO_MAX_LIGHTS];
-  for (int i = 0; i < n; i++) order[i] = i;
-  for (int i = 1; i < n; i++)
-    for (int j = i; j > 0 && lights[order[j]].power > lights[order[j - 1]].power; j--) {
-      int t = order[j];
-      order[j] = order[j - 1];
-      order[j - 1] = t;
-    }
-  float wsum[VIDEO_MAX_SHADOWS] = {0}, sx[VIDEO_MAX_SHADOWS] = {0}, sy[VIDEO_MAX_SHADOWS] = {0};
-  float pmax[VIDEO_MAX_SHADOWS] = {0};
-  int ns = 0;
-  for (int k = 0; k < n; k++) {
-    int i = order[k];
-    lights[i].shadow = 0;
-    if (cats[i] == CAT_CHARGE) continue;
-    int s = 0;
-    for (; s < ns; s++) {
-      float dx = lights[i].x - sx[s] / wsum[s], dy = lights[i].y - sy[s] / wsum[s];
-      if (dx * dx + dy * dy <= SHADOW_GROUP * SHADOW_GROUP) break;
-    }
-    if (s == ns) {
-      if (ns == VIDEO_MAX_SHADOWS) continue;
-      ns++;
-    }
-    float wgt = lights[i].power + 0.01f;
-    wsum[s] += wgt;
-    sx[s] += lights[i].x * wgt;
-    sy[s] += lights[i].y * wgt;
-    if (lights[i].power > pmax[s]) pmax[s] = lights[i].power;
-    lights[i].shadow = s + 1;
-  }
-  sh->n = ns;
-  for (int s = 0; s < ns; s++) {
-    float cx = sx[s] / wsum[s], cy = sy[s] / wsum[s];
-    /* Espalhamento: a luz mais longe do centro do grupo. */
-    float spread = 0;
-    for (int i = 0; i < n; i++) {
-      if (lights[i].shadow != s + 1) continue;
-      float dx = lights[i].x - cx, dy = lights[i].y - cy;
-      spread = fmaxf(spread, sqrtf(dx * dx + dy * dy));
-    }
-    sh->x[s] = cx;
-    sh->y[s] = cy;
-    sh->size[s] = fminf(3.0f + 5.0f * pmax[s] + 0.4f * spread, 14.0f);
-  }
-  if (!ns) return;
-  /* Caixa de cada objeto pelos pixels dele (as partes do X contam como um);
-   * o objeto com uma fonte dentro da caixa não bloqueia essa fonte. */
-  int bx0[128], by0[128], bx1[128], by1[128];
-  for (int e = 0; e < 128; e++) {
-    bx0[e] = by0[e] = 1 << 20;
-    bx1[e] = by1[e] = -1;
-  }
-  for (int y = 0; y < h; y++)
-    for (int x = 0; x < w; x++) {
-      uint8_t c = layers[(size_t)y * w + x];
-      if (!(c & 0x80)) continue;
-      int e = c & 0x7F;
-      if (!sh->caster[c]) continue;
-      if (x < bx0[e]) bx0[e] = x;
-      if (x > bx1[e]) bx1[e] = x;
-      if (y < by0[e]) by0[e] = y;
-      if (y > by1[e]) by1[e] = y;
-    }
-  for (int e = 0; e < 128; e++) {
-    if (!sh->caster[0x80 | e] || bx1[e] < 0) continue;
-    bool main = (sh->caster[0x80 | e] & 3u) == VIDEO_CAST_MAIN;
-    uint16_t own = ents->owner[e];
-    int x0 = bx0[e], y0 = by0[e], x1 = bx1[e], y1 = by1[e];
-    for (int k = 0; k < 128; k++) {
-      if (k == e || !sh->caster[0x80 | k] || bx1[k] < 0) continue;
-      bool same = main ? (sh->caster[0x80 | k] & 3u) == VIDEO_CAST_MAIN : ents->owner[k] == own;
-      if (!same) continue;
-      if (bx0[k] < x0) x0 = bx0[k];
-      if (by0[k] < y0) y0 = by0[k];
-      if (bx1[k] > x1) x1 = bx1[k];
-      if (by1[k] > y1) y1 = by1[k];
-    }
-    for (int s = 0; s < ns; s++)
-      if (sh->x[s] >= x0 - SHADOW_INSIDE && sh->x[s] <= x1 + 1 + SHADOW_INSIDE && sh->y[s] >= y0 - SHADOW_INSIDE &&
-          sh->y[s] <= y1 + 1 + SHADOW_INSIDE)
-        sh->caster[0x80 | e] |= (uint8_t)VIDEO_CAST_SKIP(s);
-  }
+  for (int i = 0; i < n; i++) blocked[i] = cats[i] != CAT_CHARGE;
+  glow_shadow(sh, layers, w, h, owner, lights, blocked, n, (float)f->pfloor, scale);
 }
 
 /* Escuro revelado pela luz (com a luz no cenário): na parte apagada da fase
@@ -1029,14 +764,14 @@ static void present_light(SnesPresent which, const Frame *cur, const Frame *f, i
     weight[4] = LIGHT_BG4;
     for (int i = 1; i <= 4; i++) weight[0x40 | i] = weight[i]; /* tiles com prioridade */
     for (int e = 0; e < 128; e++)
-      if (ents->world[e]) weight[0x80 | e] = ents->cat[e] && emits(ents->cat[e]) ? LIGHT_EMITTER : LIGHT_OBJ;
+      if (ents->world[e]) weight[0x80 | e] = ents->cat[e] && emits(ents->cat[e]) ? GLOW_LIGHT_EMITTER : GLOW_LIGHT_OBJ;
   } else {
     /* Só a sombra: a luz própria, mais fraca, no terreno e nos objetos. */
     for (int i = 0; i <= 4; i++) weight[i] = k_shadow_only_weight[i];
     for (int e = 0; e < 128; e++)
-      if (ents->world[e] && !(ents->cat[e] && emits(ents->cat[e]))) weight[0x80 | e] = SHADOW_ONLY_OBJ;
+      if (ents->world[e] && !(ents->cat[e] && emits(ents->cat[e]))) weight[0x80 | e] = GLOW_SHADOW_ONLY_OBJ;
   }
-  float scale = s_light ? 1.0f : SHADOW_ONLY_POWER;
+  float scale = s_light ? 1.0f : GLOW_SHADOW_ONLY_POWER;
   VideoLight lights[VIDEO_MAX_LIGHTS];
   uint8_t cats[VIDEO_MAX_LIGHTS];
   int n = 0;
@@ -1048,17 +783,9 @@ static void present_light(SnesPresent which, const Frame *cur, const Frame *f, i
       x = (L->px[0] + L->px[1]) * 0.5f;
       y = (L->py[0] + L->py[1]) * 0.5f;
     }
-    VideoLight v = {x, y, 22.0f + 40.0f * L->power, L->r, L->g, L->b, 0.85f * L->power * scale, 0};
-    int slot = n;
-    if (n == VIDEO_MAX_LIGHTS) {
-      /* Cheio: troca a mais fraca, se esta for mais forte. */
-      slot = 0;
-      for (int k = 1; k < n; k++)
-        if (lights[k].power < lights[slot].power) slot = k;
-      if (v.power <= lights[slot].power) continue;
-    } else {
-      n++;
-    }
+    VideoLight v = glow_light(x, y, L->r, L->g, L->b, L->power, scale);
+    int slot = glow_light_slot(lights, &n, v.power);
+    if (slot < 0) continue;
     lights[slot] = v;
     cats[slot] = L->cat;
   }
@@ -1130,6 +857,6 @@ void mmx_glow_present(SnesPresent which, int w, int h) {
       hx = (L->px[0] + L->px[1]) * 0.5f;
       hy = (L->py[0] + L->py[1]) * 0.5f;
     }
-    emit_trail(L, hx, hy);
+    glow_trail(L->px, L->py, L->npts, hx, hy, L->r, L->g, L->b, L->power);
   }
 }

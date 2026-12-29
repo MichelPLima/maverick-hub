@@ -22,6 +22,7 @@
 #include "mmx_wide.h"
 #include "snes_frame.h"
 #include "ui/i18n.h"
+#include "video/glow_fx.h"
 
 /* Texto do games/mmx1/config/rom.toml, embutido pelo CMake (k_mmx1_rom_toml). */
 #include "mmx1_rom_toml.h"
@@ -403,7 +404,7 @@ static const MenuItem k_menu[] = {
      "Analógico direito: troca de arma e usa sub-tanque sem pausar."},
     /* Remaster visual: efeitos novos por cima da imagem original. */
     {MENU_ITEM_HEADER, "Aprimoramentos visuais", NULL, NULL, NULL, 0, 0, NULL},
-    {MENU_ITEM_CHOICE, "Brilho dos tiros", "mmx1.visual.glow", mmx_glow_values, mmx_glow_labels, 0, 0, NULL,
+    {MENU_ITEM_CHOICE, "Brilho dos tiros", "mmx1.visual.glow", glow_level_values, glow_level_labels, 0, 0, NULL,
      "Os tiros do X brilham com a própria cor e deixam rastro."},
     {MENU_ITEM_CHOICE, "Brilho dos inimigos", "mmx1.visual.glow_world", k_off_on, k_no_yes, 0, 0, NULL,
      "Tiros dos inimigos, explosões e itens também brilham."},

@@ -99,7 +99,4 @@ void mmx_glow_present(SnesPresent which, int w, int h);
  * cópia), ou a própria img se não há rastro. */
 const uint32_t *mmx_glow_image(SnesPresent which, const uint32_t *img, int w, int h);
 
-extern const char *const mmx_glow_values[];
-extern const char *const mmx_glow_labels[];
-
 #endif
