@@ -155,7 +155,10 @@ if(MMX_BUILD_GAMES)
     core/ui/hub.c
     core/ui/i18n.c
     core/app/frontend.c
-    core/app/state_slots.c)
+    core/app/progress.c
+    core/app/saved_game.c
+    core/app/state_slots.c
+    core/app/training_ui.c)
   target_include_directories(mmx_frontend PUBLIC core)
   target_link_libraries(mmx_frontend PUBLIC mmx_core SDL2::SDL2)
   target_compile_options(mmx_frontend PRIVATE ${MMX_WARNINGS})

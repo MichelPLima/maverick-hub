@@ -2,12 +2,11 @@
 #include "mmx_save.h"
 
 #include <stdio.h>
-#include <stdlib.h>
 #include <string.h>
 
+#include "app/progress.h"
 #include "snes_frame.h"
 #include "snes_hooks.h"
-#include "util/fs.h"
 
 /* Reinício para carregar: no começo da tarefa principal, logo depois de
  * ligar o som, o resto é a abertura (logo, título). Desvia para o fim da
@@ -22,48 +21,14 @@ static uint8_t s_load[MMX_SAVE_MAX_FIELDS]; /* o que o carregamento escreve */
 static uint8_t s_last[MMX_SAVE_MAX_FIELDS]; /* do quadro anterior */
 static bool s_last_valid; /* s_last é de um quadro com o modo 2 */
 
-/* a tem tudo o que b tem? */
-static bool contains(const uint8_t *a, const uint8_t *b) {
-  for (int i = 0; i < s_game->field_count; i++) {
-    uint8_t want = b[i] & s_game->keeps[i];
-    if ((a[i] & want) != want) return false;
-  }
-  return true;
-}
-
-static void magic(char *text, size_t n) { snprintf(text, n, "maverick-hub %s progresso 1", s_game->id); }
-
-static bool save_file(const uint8_t *v) {
-  char text[512], tmp[1110];
-  magic(text, sizeof(text));
-  size_t n = strlen(text);
-  text[n++] = '\n';
-  for (int i = 0; i < s_game->field_count; i++)
-    n += (size_t)snprintf(text + n, sizeof(text) - n, "%s=%02X\n", s_game->fields[i], v[i]);
-  snprintf(tmp, sizeof(tmp), "%s.tmp", s_path);
-  if (!fs_write_all(tmp, text, n)) return false;
-  return fs_rename(tmp, s_path);
+static ProgressFile file(void) {
+  return (ProgressFile){s_game->id, s_game->field_count, s_game->fields, s_game->keeps};
 }
 
 bool mmx_save_peek(uint8_t *v) {
-  if (!s_game || !s_path[0]) return false;
-  size_t size;
-  uint8_t *data = fs_read_all(s_path, &size, 4096);
-  if (!data) return false;
-  char text[4097], head[64], key[40];
-  memcpy(text, data, size);
-  text[size] = 0;
-  free(data);
-  magic(head, sizeof(head));
-  if (strncmp(text, head, strlen(head)) != 0) return false;
-  for (int i = 0; i < s_game->field_count; i++) {
-    unsigned x;
-    int len = snprintf(key, sizeof(key), "\n%s=", s_game->fields[i]);
-    const char *s = strstr(text, key);
-    if (!s || sscanf(s + len, "%x", &x) != 1) return false;
-    v[i] = (uint8_t)x;
-  }
-  return true;
+  if (!s_game) return false;
+  ProgressFile f = file();
+  return progress_read(&f, s_path, v);
 }
 
 static bool on_wait(SnesHookCpu *c, void *user) {
@@ -134,23 +99,8 @@ bool mmx_save_after_frame(void) {
   memcpy(s_last, v, sizeof(v));
   s_last_valid = true;
   if (!changed || !s_auto || !s_path[0]) return false;
-  /* Um jogo novo (ou outra senha) não apaga o progresso que tinha mais
-   * coisa: o arquivo anterior vira .bak antes de ser trocado. */
-  uint8_t old[MMX_SAVE_MAX_FIELDS];
-  if (mmx_save_peek(old) && !contains(v, old)) {
-    char bak[1110];
-    snprintf(bak, sizeof(bak), "%s.bak", s_path);
-    fs_copy_file(s_path, bak);
-  }
-  if (!save_file(v)) {
-    fprintf(stderr, "%s: não deu para gravar o salvamento em %s\n", s_game->id, s_path);
-    return false;
-  }
-  fprintf(stderr, "%s: progresso gravado (", s_game->id);
-  for (int i = 0; i < s_game->field_count; i++)
-    fprintf(stderr, "%s%s=%02X", i ? " " : "", s_game->fields[i], v[i]);
-  fprintf(stderr, ")\n");
-  return true;
+  ProgressFile f = file();
+  return progress_write(&f, s_path, v);
 }
 
 bool mmx_save_load(void) {

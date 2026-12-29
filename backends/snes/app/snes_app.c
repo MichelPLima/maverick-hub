@@ -93,6 +93,8 @@ extern Snes *snesrecomp_get_snes(void);
 
 #include "audio/audio.h"
 #include "app/frontend.h"
+#include "app/saved_game.h"
+#include "app/training_ui.h"
 #include "frame_compare.h"
 #include "host/host.h"
 #include "input/input.h"
@@ -955,115 +957,45 @@ static void select_game(const SnesGame *g, const Options *eff) {
   mods_setup(eff);
 }
 
-/* Telas abertas por um item do menu, por cima dele. */
-enum { SCREEN_TRAINING = FE_SCREEN_APP, SCREEN_RESULT };
-
 /* --- treino de chefes (snes_training) --- */
 
-static const char *const k_gear_values[] = {"full", "none", NULL};
-static const char *const k_gear_labels[] = {"Armadura e corações", "Só o X", NULL};
-static MenuItem g_training_items[8];
-static Menu g_training_menu;           /* a escolha do chefe, ou o resultado da luta */
-static char g_training_text[160], g_training_note[160];
 static bool g_training_launch;         /* pedido no hub: começa com o jogo */
 static uint8_t *g_training_resume;     /* a partida que o treino interrompeu */
 static int g_training_resume_size;
 static bool g_training_resume_stale;
 
-static int training_choice(const Options *eff, const char *name, const char *const *values) {
-  return options_get_choice(eff, game_key(name), values, 0);
-}
-
-static void open_training(Frontend *fe) {
-  static char keys[3][64];
-  const SnesTraining *t = g_game->training;
-  static const char *const k_names[3] = {"training.boss", "training.weapon", "training.gear"};
-  for (int i = 0; i < 3; i++) snprintf(keys[i], sizeof(keys[i]), "%s.%s", g_game->id, k_names[i]);
-  const MenuItem items[] = {
-      {MENU_ITEM_HEADER, "Luta", NULL, NULL, NULL, 0, 0, NULL, NULL},
-      {MENU_ITEM_CHOICE, "Chefe", keys[0], t->bosses, t->bosses, 0, 0, NULL, NULL},
-      {MENU_ITEM_CHOICE, "Arma", keys[1], t->weapons, t->weapons, 0, 0, NULL,
-       "A primeira arma. As outras também ficam disponíveis."},
-      {MENU_ITEM_CHOICE, "Equipamento", keys[2], k_gear_values, k_gear_labels, 0, 0, NULL, NULL},
-      {MENU_ITEM_HEADER, "", NULL, NULL, NULL, 0, 0, NULL, NULL},
-      {MENU_ITEM_ACTION, "Começar a luta", NULL, NULL, NULL, 0, ACTION_TRAINING_START, NULL,
-       "O treino não mexe no jogo salvo."},
-      {MENU_ITEM_ACTION, "Voltar", NULL, NULL, NULL, 0, ACTION_RESUME, NULL, NULL},
-  };
-  memcpy(g_training_items, items, sizeof(items));
-  memset(&g_training_menu, 0, sizeof(g_training_menu));
-  g_training_menu.title = "Treino de chefes";
-  g_training_menu.items = g_training_items;
-  g_training_menu.count = (int)(sizeof(items) / sizeof(items[0]));
-  menu_reset(&g_training_menu);
-  fe->screen = SCREEN_TRAINING;
-}
-
-/* O tempo de uma luta: "0:42,3". */
-static void fight_time(char *text, size_t n, int frames) {
-  int tenths = (int)((double)frames * 10.0 / SNES_FRAME_RATE);
-  snprintf(text, n, "%d:%02d%c%d", tenths / 600, tenths / 10 % 60, i18n_lang() == LANG_EN ? '.' : ',', tenths % 10);
-}
-
-/* Depois da vitória: o tempo, o recorde do chefe e o que fazer. */
-static void open_result(Frontend *fe) {
-  const SnesTraining *t = g_game->training;
-  int frames = snes_training_frames(), boss = snes_training_boss();
-  char key[64], now[24], best_text[24], value[16];
-  snprintf(key, sizeof(key), "%s.training.best.%d", g_game->id, boss + 1);
-  int best = options_get_int(fe->eff, key, 0);
-  bool record = best <= 0 || frames < best;
-  if (record) {
-    snprintf(value, sizeof(value), "%d", frames);
-    fe_set_option(fe, key, value);
-  }
-  fight_time(now, sizeof(now), frames);
-  snprintf(g_training_text, sizeof(g_training_text), tr("%s vencido em %s"), t->bosses[boss], now);
-  if (record && best > 0) {
-    fight_time(best_text, sizeof(best_text), best);
-    snprintf(g_training_note, sizeof(g_training_note), tr("Novo recorde! O anterior era %s."), best_text);
-  } else if (record) {
-    snprintf(g_training_note, sizeof(g_training_note), "%s", tr("Primeiro recorde deste chefe."));
-  } else {
-    fight_time(best_text, sizeof(best_text), best);
-    snprintf(g_training_note, sizeof(g_training_note), tr("Recorde deste chefe: %s."), best_text);
-  }
-  const MenuItem items[] = {
-      {MENU_ITEM_ACTION, "Lutar de novo", NULL, NULL, NULL, 0, ACTION_TRAINING_RESTART, NULL, NULL},
-      {MENU_ITEM_ACTION, "Outro chefe ou arma", NULL, NULL, NULL, 0, ACTION_TRAINING, NULL, NULL},
-      {MENU_ITEM_ACTION, "Sair do treino", NULL, NULL, NULL, 0, ACTION_TRAINING_EXIT, NULL, NULL},
-  };
-  memcpy(g_training_items, items, sizeof(items));
-  memset(&g_training_menu, 0, sizeof(g_training_menu));
-  g_training_menu.title = g_training_text;
-  g_training_menu.items = g_training_items;
-  g_training_menu.count = 3;
-  g_training_menu.notice = g_training_note;
-  menu_reset(&g_training_menu);
-  fe->screen = SCREEN_RESULT;
+/* O que o jogo atual oferece nas telas (core/app/training_ui); NULL: nada. */
+static const TrainingInfo *training_info(void) {
+  static TrainingInfo t;
+  if (!g_game->training) return NULL;
+  memset(&t, 0, sizeof(t));
+  t.id = g_game->id;
+  t.frame_rate = SNES_FRAME_RATE;
+  t.bosses = g_game->training->bosses;
+  t.weapons[0] = g_game->training->weapons;
+  return &t;
 }
 
 /* Vai para a luta escolhida. Vindo de uma partida, ela fica guardada. */
 static bool training_begin(const Options *eff, bool keep) {
   const SnesTraining *t = g_game->training;
-  int boss = training_choice(eff, "training.boss", t->bosses);
-  int weapon = training_choice(eff, "training.weapon", t->weapons);
-  bool full = training_choice(eff, "training.gear", k_gear_values) == 0;
+  const TrainingChoice c = training_ui_choice(eff, training_info());
   if (keep && !snes_training_active()) {
     free(g_training_resume);
     g_training_resume = snes_memstate_save(&g_training_resume_size);
     g_training_resume_stale = g_game->msu_spc_stale && g_game->msu_spc_stale();
   }
-  bool ready = snes_training_cached(t, boss, full);
+  bool ready = snes_training_cached(t, c.boss, c.full);
   if (!ready) {
-    t->arm(full);
+    t->arm(c.full);
     snesrecomp_reset();
   }
   snes_rewind_clear(); /* rebobinar não atravessa a entrada nem a saída do treino */
-  if (!snes_training_start(t, boss, weapon, full)) return false;
+  if (!snes_training_start(t, c.boss, c.weapon, c.full)) return false;
   after_state_load(ready && snes_training_msu_stale());
   if (g_game->save_set_auto) g_game->save_set_auto(false);
-  fprintf(stderr, "treino: %s, %s, %s%s\n", t->bosses[boss], t->weapons[weapon], k_gear_values[full ? 0 : 1],
+  fprintf(stderr, "treino: %s, %s, %s%s\n", t->bosses[c.boss], t->weapons[c.weapon],
+          training_gear_name(c.full),
           ready ? " (já preparado)" : "");
   return true;
 }
@@ -1085,60 +1017,6 @@ static bool training_restart(void) {
   snes_rewind_clear();
   after_state_load(snes_training_msu_stale());
   return true;
-}
-
-/* A preparação, no lugar do jogo. */
-static void training_progress_draw(int fw, int fh) {
-  float ox, oy, u = theme_unit(fw, fh, &ox, &oy), s = theme_text_scale(u, 1.0f);
-  theme_background((float)fw, (float)fh, u);
-  float w = 260 * u, h = 62 * u, x = ((float)fw - w) * 0.5f, y = ((float)fh - h) * 0.5f;
-  theme_panel(x, y, w, h, u, true, false);
-  const char *boss = g_game->training->bosses[snes_training_boss()];
-  video_draw_text_styled(x + 12 * u, y + 12 * u, s, &theme_chrome, boss);
-  video_draw_text_styled(x + 12 * u, y + 26 * u, s, &theme_white, tr("Indo até a porta do chefe..."));
-  float bw = w - 24 * u;
-  video_fill_rect(x + 12 * u, y + 42 * u, bw, 7 * u, 0x040A1CFFu);
-  video_fill_rect_v(x + 13 * u, y + 43 * u, (bw - 2 * u) * snes_training_progress(), 5 * u, 0xFFF0A0FFu, 0xF08818FFu);
-}
-
-/* O relógio da luta, no alto da imagem. */
-static void training_clock_draw(void) {
-  float gx, gy, gw, gh, sx, sy;
-  video_game_rect(&gx, &gy, &gw, &gh, &sx, &sy);
-  char text[24];
-  fight_time(text, sizeof(text), snes_training_frames());
-  float s = sy < 1 ? 1 : (float)(int)sy, w = video_text_width_styled(s, &theme_white, text);
-  float x = (float)(int)(gx + (gw - w) * 0.5f), y = (float)(int)(gy + 5 * sy);
-  if (y < touch_menu_bottom() + 5 * s) y = (float)(int)(touch_menu_bottom() + 5 * s);
-  video_fill_rect(x - 4 * s, y - 3 * s, w + 7 * s, 13 * s, 0x04081CB0u);
-  video_draw_text_styled(x, y, s, &theme_white, text);
-}
-
-/* Uma ação com uma tela aberta. Devolve a ação do menu que quem chamou precisa
- * fazer: ACTION_RESUME (um estado foi gravado ou carregado: fecha o menu
- * também) ou uma das ACTION_TRAINING_*; 0 se não há nada. */
-static int screen_action(Frontend *fe, InputAction a) {
-  if (fe->screen < FE_SCREEN_APP) return fe_screen_action(fe, a) ? ACTION_RESUME : 0;
-  float px = 0, py = 0;
-  int pw = 0, ph = 0;
-  if (a == INPUT_ACTION_POINTER) {
-    touch_pointer(&px, &py);
-    host_drawable_size(&pw, &ph);
-  }
-  MenuResult r = a == INPUT_ACTION_POINTER ? menu_pointer(&g_training_menu, px, py, fe->eff, pw, ph)
-                                           : menu_handle(&g_training_menu, a, fe->eff);
-  if (r.event == MENU_EVENT_CHANGED) fe_set_option(fe, r.changed_key, r.changed_value);
-  if (r.event == MENU_EVENT_ACTION && r.action == ACTION_TRAINING) open_training(fe);
-  else if (r.event == MENU_EVENT_ACTION && r.action != ACTION_RESUME) return r.action;
-  /* Voltar: da escolha, para o menu; do resultado, sai do treino. */
-  else if (r.event == MENU_EVENT_BACK && fe->screen == SCREEN_RESULT) return ACTION_TRAINING_EXIT;
-  else if (r.event == MENU_EVENT_BACK || r.event == MENU_EVENT_ACTION) fe_close_screen(fe);
-  return 0;
-}
-
-static void screen_draw(Frontend *fe, int fw, int fh) {
-  if (fe->screen < FE_SCREEN_APP) fe_screen_draw(fe, fw, fh);
-  else menu_draw(&g_training_menu, fe->eff, fw, fh);
 }
 
 /* Itens do menu do jogo atual, na ordem: começo, seções do jogo e fim. */
@@ -1334,16 +1212,13 @@ static bool run_hub(Frontend *fe) {
       HubEvent ev = HUB_EVENT_NONE;
       if (actions[i] == INPUT_ACTION_QUIT) return false;
       if (menu_open && fe->screen && actions[i] != INPUT_ACTION_FULLSCREEN && actions[i] != INPUT_ACTION_DROP_FILE) {
-        if (screen_action(fe, actions[i]) == ACTION_TRAINING_START) {
+        if (training_ui_action(fe, actions[i]) == ACTION_TRAINING_START) {
           /* Entra no jogo do cursor, já no treino. */
           char err[256];
           if (!hub_check_saved_rom(&g_hub, g_hub.selected, fe->eff)) {
-            g_training_menu.notice = tr("Escolha a ROM deste jogo primeiro.");
-            g_training_menu.notice_error = true;
+            training_ui_notice(tr("Escolha a ROM deste jogo primeiro."), true);
           } else if (prepare_patched_rom(fe->eff, g_hub.rom_path, err, sizeof(err)) < 0) {
-            snprintf(g_training_note, sizeof(g_training_note), "%s", err);
-            g_training_menu.notice = g_training_note;
-            g_training_menu.notice_error = true;
+            training_ui_notice(err, true);
           } else {
             fe_close_screen(fe);
             g_training_launch = true;
@@ -1374,7 +1249,7 @@ static bool run_hub(Frontend *fe) {
         } else if (r.event == MENU_EVENT_ACTION && r.action == ACTION_REMAP) {
           fe_open_remap(fe);
         } else if (r.event == MENU_EVENT_ACTION && r.action == ACTION_TRAINING) {
-          open_training(fe);
+          training_ui_open(fe, training_info());
         } else if (r.event == MENU_EVENT_ACTION && r.action == ACTION_INSTALL_MOD) {
           menu.notice_error = false;
           menu.notice = tr(host_request_file() ? "Escolha o arquivo do mod."
@@ -1458,7 +1333,7 @@ static bool run_hub(Frontend *fe) {
     video_begin(fw, fh);
     hub_draw(&g_hub, fe->eff, fw, fh);
     if (menu_open) {
-      if (fe->screen) screen_draw(fe, fw, fh);
+      if (fe->screen) training_ui_draw(fe, fw, fh);
       else menu_draw(&menu, fe->eff, fw, fh);
       touch_draw(fw, fh);
     }
@@ -1474,66 +1349,7 @@ static bool run_hub(Frontend *fe) {
   }
 }
 
-/* Começo do jogo com um jogo salvo (salvamento automático ligado): pergunta
- * se carrega o salvamento ou começa do início, por cima do hub. Voltar
- * (B, Esc) começa do início, que não apaga nada. */
-enum { START_NEW, START_LOAD, START_QUIT };
-static int ask_saved_game(Frontend *fe, bool from_hub) {
-  static char summary[160];
-  if (!g_game->save_summary || !g_game->save_summary(summary, sizeof(summary))) return START_NEW;
-  MenuItem items[2] = {
-      {MENU_ITEM_ACTION, "Carregar jogo salvo", NULL, NULL, NULL, 0, ACTION_LOAD_SAVE, NULL, summary},
-      {MENU_ITEM_ACTION, "Começar do início", NULL, NULL, NULL, 0, ACTION_RESUME, NULL,
-       "Vai para o título. O salvamento só é trocado quando o jogo novo salvar."},
-  };
-  Menu m;
-  memset(&m, 0, sizeof(m));
-  m.title = "Jogo salvo encontrado";
-  m.items = items;
-  m.count = 2;
-  menu_reset(&m);
-  for (;;) {
-    touch_set_context(TOUCH_CONTEXT_MENU);
-    InputAction actions[32];
-    int n = host_poll(actions, 32);
-    for (int i = 0; i < n; i++) {
-      if (actions[i] == INPUT_ACTION_QUIT) return START_QUIT;
-      if (actions[i] == INPUT_ACTION_FULLSCREEN) {
-        fe_toggle_fullscreen(fe);
-        continue;
-      }
-      MenuResult r;
-      if (actions[i] == INPUT_ACTION_POINTER) {
-        float px, py;
-        int pw, ph;
-        touch_pointer(&px, &py);
-        host_drawable_size(&pw, &ph);
-        r = menu_pointer(&m, px, py, fe->eff, pw, ph);
-      } else {
-        r = menu_handle(&m, actions[i], fe->eff);
-      }
-      if (r.event == MENU_EVENT_ACTION) return r.action == ACTION_LOAD_SAVE ? START_LOAD : START_NEW;
-      if (r.event == MENU_EVENT_BACK) return START_NEW;
-    }
-    int fw, fh;
-    host_drawable_size(&fw, &fh);
-    video_begin(fw, fh);
-    if (from_hub) hub_draw(&g_hub, fe->eff, fw, fh);
-    menu_draw(&m, fe->eff, fw, fh);
-    touch_draw(fw, fh);
-    video_end();
-    if (getenv("MMX_SAVE_ASK_TEST")) { /* testes: captura e escolhe (valor "arquivo.png:load" carrega) */
-      char path[1100];
-      snprintf(path, sizeof(path), "%s", getenv("MMX_SAVE_ASK_TEST"));
-      char *load = strstr(path, ":load");
-      if (load) *load = 0;
-      fe_window_shot(path, fw, fh);
-      return load ? START_LOAD : START_NEW;
-    }
-    host_present();
-    host_wait_frame(60.0);
-  }
-}
+static void hub_behind(Frontend *fe, int fw, int fh) { hub_draw(&g_hub, fe->eff, fw, fh); }
 
 /* A ROM da linha de comando é de qual jogo? Pelo SHA-256; sem nenhum que
  * bata, o primeiro (a conferência seguinte dá o erro). */
@@ -1943,9 +1759,12 @@ back_to_hub:
     bool ask = game_opt_bool(fe.eff, "autosave", false) && !test_run && !g_training_launch;
     if (!headless && g_states_ok && (ask || getenv("MMX_SAVE_ASK_TEST")) && g_game->save_exists &&
         g_game->save_exists()) {
-      int choice = ask_saved_game(&fe, from_hub);
-      if (choice == START_QUIT) running = false;
-      if (choice == START_LOAD) load_saved_game();
+      char summary[160];
+      SavedAnswer answer = !g_game->save_summary || !g_game->save_summary(summary, sizeof(summary))
+                               ? SAVED_NEW
+                               : saved_game_ask(&fe, summary, from_hub ? hub_behind : NULL);
+      if (answer == SAVED_QUIT) running = false;
+      if (answer == SAVED_LOAD) load_saved_game();
     }
   }
   if (g_training_launch && g_states_ok) { /* do hub, direto para o treino */
@@ -1971,7 +1790,7 @@ back_to_hub:
       }
       if (fe.menu_open && fe.screen && actions[i] != INPUT_ACTION_QUIT && actions[i] != INPUT_ACTION_FULLSCREEN &&
           actions[i] != INPUT_ACTION_SCREENSHOT) {
-        int todo = screen_action(&fe, actions[i]);
+        int todo = training_ui_action(&fe, actions[i]);
         if (todo) menu_action = todo;
         continue;
       }
@@ -2001,7 +1820,7 @@ back_to_hub:
         } else if (r.event == MENU_EVENT_ACTION && (r.action == ACTION_SAVE_STATE || r.action == ACTION_LOAD_STATE)) {
           fe_open_slots(&fe, r.action == ACTION_SAVE_STATE);
         } else if (r.event == MENU_EVENT_ACTION && r.action == ACTION_TRAINING) {
-          open_training(&fe);
+          training_ui_open(&fe, training_info());
         } else if (r.event == MENU_EVENT_ACTION &&
                    (r.action == ACTION_TRAINING_RESTART || r.action == ACTION_TRAINING_EXIT)) {
           menu_action = r.action;
@@ -2073,7 +1892,7 @@ back_to_hub:
       int fw, fh;
       host_drawable_size(&fw, &fh);
       video_begin(fw, fh);
-      if (fe.screen) screen_draw(&fe, fw, fh);
+      if (fe.screen) training_ui_draw(&fe, fw, fh);
       else menu_draw(&fe.menu, fe.eff, fw, fh);
       touch_draw(fw, fh);
       video_end();
@@ -2172,7 +1991,9 @@ back_to_hub:
       } else if (ev == SNES_TRAINING_LOST) {
         training_restart();
       } else if (ev == SNES_TRAINING_WON) {
-        open_result(&fe);
+        TrainingChoice c = training_ui_choice(fe.eff, training_info());
+        c.boss = snes_training_boss();
+        training_ui_open_result(&fe, training_info(), &c, snes_training_frames());
         fe.menu_open = !headless;
       } else if (ev == SNES_TRAINING_FAILED) {
         if (!training_end(fe.eff) && hub_back) {
@@ -2239,7 +2060,8 @@ back_to_hub:
         int fw, fh;
         host_drawable_size(&fw, &fh);
         video_begin(fw, fh);
-        training_progress_draw(fw, fh);
+        training_ui_progress(fw, fh, g_game->training->bosses[snes_training_boss()], tr("Indo até a porta do chefe..."),
+                             snes_training_progress());
         video_end();
         if (getenv("MMX_TRAINING_SHOT") && snes_training_progress() > 0.4f) /* testes */
           fe_window_shot(getenv("MMX_TRAINING_SHOT"), fw, fh);
@@ -2316,7 +2138,7 @@ back_to_hub:
         if (g_game->wheel_draw) g_game->wheel_draw(fw, fh);
         if (menu_test) menu_draw(&fe.menu, fe.eff, fw, fh);
         save_icon_draw();
-        if (snes_training_active() && !rewinding) training_clock_draw();
+        if (snes_training_active() && !rewinding) training_ui_clock(training_info(), snes_training_frames());
         if (rewinding) rewind_icon_draw(snes_rewind_seconds());
         touch_draw(fw, fh);
         perf_hud_draw(fw, fh);
