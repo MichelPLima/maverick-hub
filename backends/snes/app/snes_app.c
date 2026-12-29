@@ -1305,8 +1305,10 @@ static bool run_hub(Frontend *fe) {
         }
         continue;
       }
-      if (actions[i] == INPUT_ACTION_DROP_FILE) ev = hub_drop_file(&g_hub, host_dropped_file());
-      else ev = hub_handle(&g_hub, actions[i], fe->eff);
+      if (actions[i] == INPUT_ACTION_DROP_FILE) {
+        ev = hub_drop_file(&g_hub, host_dropped_file());
+        if (ev == HUB_EVENT_NONE) host_discard_file(host_dropped_file());
+      } else ev = hub_handle(&g_hub, actions[i], fe->eff);
       if (ev == HUB_EVENT_QUIT) return false;
       if (ev == HUB_EVENT_PROFILE) {
         Profile p = g_hub.want_profile >= 0 ? (Profile)g_hub.want_profile

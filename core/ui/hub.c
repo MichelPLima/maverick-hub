@@ -206,6 +206,13 @@ HubEvent hub_handle(Hub *h, InputAction a, const Options *o) {
 }
 
 HubEvent hub_drop_file(Hub *h, const char *path) {
+  /* O jogo escolhido tem a vez; se o arquivo é de outro, vai para ele. */
+  if (!h->games[h->selected].rom_toml || !verify(h, &h->games[h->selected], path, true))
+    for (int i = 0; i < h->count; i++)
+      if (i != h->selected && h->games[i].rom_toml && verify(h, &h->games[i], path, true)) {
+        select_game(h, i);
+        break;
+      }
   const HubGame *g = &h->games[h->selected];
   if (!g->rom_toml) {
     set_status(h, true, "Escolha um jogo disponível antes de arrastar a ROM.");

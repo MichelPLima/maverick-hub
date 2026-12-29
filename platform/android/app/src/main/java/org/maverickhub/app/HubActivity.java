@@ -178,9 +178,8 @@ public class HubActivity extends SDLActivity {
                         // o hub confere o hash (host_adopt_file), para um
                         // arquivo errado não apagar a ROM boa escolhida antes.
                         dropped = new File(getFilesDir(), "escolhido.tmp");
-                        if (in.available() > (16 << 20))
-                            toast(msg("Copiando o disco...", "Copying the disc...", "Copiando el disco..."));
-                        copy(in, dropped, ROM_LIMIT);
+                        long size = fileSize(uri);
+                        copy(in, dropped, ROM_LIMIT, size > (16 << 20) ? new DiscProgress(size) : null);
                     }
                     SDLActivity.onNativeDropFile(dropped.getAbsolutePath());
                 } catch (Exception e) {
@@ -275,6 +274,52 @@ public class HubActivity extends SDLActivity {
         });
     }
 
+    /** Quem acompanha uma cópia. */
+    private interface Progress {
+        void at(long total);
+    }
+
+    /** Aviso com a porcentagem, renovado até a cópia do disco acabar (leva dezenas de segundos). */
+    private class DiscProgress implements Progress {
+        private final long size;
+        private long last;
+        private Toast shown;
+
+        DiscProgress(long size) {
+            this.size = size;
+        }
+
+        @Override
+        public void at(long total) {
+            long now = System.nanoTime();
+            final boolean done = total >= size;
+            if (!done && last != 0 && now - last < 1000000000L) return;
+            last = now;
+            // Depois da cópia o hub ainda lê o disco inteiro para conferir.
+            final String text = done ? msg("Conferindo o disco...", "Checking the disc...", "Comprobando el disco...")
+                    : msg("Copiando o disco: ", "Copying the disc: ", "Copiando el disco: ") + total * 100 / size + "%";
+            runOnUiThread(new Runnable() {
+                @Override
+                public void run() {
+                    // O mesmo aviso de novo: o sistema troca o texto no lugar.
+                    if (shown == null) shown = Toast.makeText(HubActivity.this, text, Toast.LENGTH_SHORT);
+                    else shown.setText(text);
+                    shown.show();
+                }
+            });
+        }
+    }
+
+    /** Tamanho em bytes, ou 0 quando quem guarda o arquivo não diz. */
+    private long fileSize(Uri uri) {
+        try (Cursor c = getContentResolver().query(uri, new String[] { OpenableColumns.SIZE }, null, null, null)) {
+            if (c != null && c.moveToFirst() && !c.isNull(0)) return c.getLong(0);
+        } catch (Exception e) {
+            Log.w(TAG, "sem tamanho para " + uri, e);
+        }
+        return 0;
+    }
+
     private String displayName(Uri uri) {
         try (Cursor c = getContentResolver().query(uri, new String[] { OpenableColumns.DISPLAY_NAME },
                 null, null, null)) {
@@ -315,6 +360,10 @@ public class HubActivity extends SDLActivity {
 
     /** Copia até limit bytes; devolve quantos copiou. */
     private static long copy(InputStream in, File out, long limit) throws IOException {
+        return copy(in, out, limit, null);
+    }
+
+    private static long copy(InputStream in, File out, long limit, Progress progress) throws IOException {
         try (OutputStream os = new FileOutputStream(out)) {
             byte[] buf = new byte[1 << 16];
             long total = 0;
@@ -323,6 +372,7 @@ public class HubActivity extends SDLActivity {
                 total += n;
                 if (total > limit) throw new IOException("arquivo grande demais");
                 os.write(buf, 0, n);
+                if (progress != null) progress.at(total);
             }
             return total;
         }

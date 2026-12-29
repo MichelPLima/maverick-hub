@@ -50,6 +50,10 @@ bool host_request_folder(void);
  * Qualquer outro caminho volta como veio. */
 const char *host_adopt_file(const char *path, const char *name);
 
+/* Arquivo escolhido pelo seletor que não serviu: apaga a cópia temporária (um
+ * disco tem centenas de MB). Em qualquer outro caminho não mexe. */
+void host_discard_file(const char *path);
+
 /* Abre a pasta no gerenciador de arquivos do sistema (desktop). false onde
  * não dá (Android: a pasta do app só abre pelo USB). */
 bool host_open_folder(const char *path);

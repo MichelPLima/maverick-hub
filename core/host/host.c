@@ -312,17 +312,32 @@ void host_log_to_system(void) {
 
 const char *host_dropped_file(void) { return H.dropped; }
 
+#ifdef __ANDROID__
+/* Tamanho da pasta de path quando ele é a cópia do seletor (HubActivity); 0: outro arquivo. */
+static size_t picked_dir(const char *path) {
+  const char *tmp = "/escolhido.tmp";
+  size_t n = strlen(path), t = strlen(tmp);
+  return n > t && strcmp(path + n - t, tmp) == 0 ? n - t + 1 : 0;
+}
+#endif
+
+void host_discard_file(const char *path) {
+#ifdef __ANDROID__
+  if (picked_dir(path)) remove(path);
+#else
+  (void)path;
+#endif
+}
+
 const char *host_adopt_file(const char *path, const char *name) {
 #ifndef __ANDROID__
   (void)name;
   return path;
 #else
   static char adopted[1024];
-  const char *tmp = "escolhido.tmp";
-  size_t n = strlen(path), t = strlen(tmp);
-  if (n <= t || strcmp(path + n - t, tmp) != 0 || (path[n - t - 1] != '/' && path[n - t - 1] != '\\'))
-    return path;
-  snprintf(adopted, sizeof(adopted), "%.*s%s", (int)(n - t), path, name);
+  size_t dir = picked_dir(path);
+  if (!dir) return path;
+  snprintf(adopted, sizeof(adopted), "%.*s%s", (int)dir, path, name);
   remove(adopted);
   if (rename(path, adopted) != 0) return path;
   return adopted;
