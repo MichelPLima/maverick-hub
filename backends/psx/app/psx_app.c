@@ -101,6 +101,7 @@ static int s_hold; /* quadros sem trocar a imagem: a primeira depois de carregar
 static void after_load(const uint8_t *side) {
   psx_scene_reset(s_psx);
   s_held_w = 0;
+  psx_glow_reset();
   if (s_game->after_load) s_game->after_load(s_psx, side);
 }
 
@@ -394,14 +395,19 @@ static int wide_margin(bool headless) {
 
 static void update_view(bool headless) {
   static int margin;
-  static bool mid;
+  static bool mid, marks;
   bool want_mid = s_interp_shots || (s_interp && !headless && interp_display_ok());
+  bool want_marks = psx_glow_enabled() && !headless;
   int want = wide_margin(headless);
-  if (!s_game->set_view || (want == margin && want_mid == mid && (s_psx->host.scene || (!want && !want_mid)))) return;
+  if (!s_game->set_view || (want == margin && want_mid == mid && want_marks == marks &&
+                            (s_psx->host.scene || (!want && !want_mid && !want_marks))))
+    return;
   if (want != margin) s_held_w = 0;
   margin = want;
   mid = want_mid;
-  s_game->set_view(s_psx, margin, mid);
+  marks = want_marks;
+  psx_glow_reset();
+  s_game->set_view(s_psx, margin, mid, marks);
 }
 
 static void apply_option(Frontend *fe, const char *key) {
@@ -427,6 +433,7 @@ static void apply_option(Frontend *fe, const char *key) {
   } else if (s_game->apply_option) {
     s_game->apply_option(fe->eff, key);
   }
+  psx_glow_apply_option(fe->eff, key);
 }
 
 /* --- carregamento rápido ------------------------------------------------------------------------ */
@@ -462,6 +469,7 @@ static void grab_image(void) {
   int w, h;
   psx_gpu_display_size(s_psx, &w, &h);
   psx_scene_image(s_psx, PSX_VIEW_FULL, s_image, &s_w, &s_h);
+  if (s_fresh) psx_glow_after_frame(s_psx, s_image, s_w, s_h);
   /* Todo modo de vídeo ocupa a mesma largura na TV: 4:3 com 240 linhas. */
   float lines = h > 288 ? (float)h * 0.5f : (float)h;
   float par = 320.0f / (float)w * ((float)h / lines);
@@ -664,15 +672,19 @@ static void upload_image(bool twice, bool second_half) {
   static uint32_t middle[IMAGE_MAX];
   int w = s_w, h = s_h;
   const uint32_t *img = s_image;
+  PsxGlowWhich which = PSX_GLOW_CURRENT;
   if (twice && !second_half && s_held_w) {
     img = s_held;
+    if (s_fresh) which = PSX_GLOW_PREVIOUS;
     w = s_held_w;
     h = s_held_h;
   } else if (twice && second_half && s_held_w && s_fresh) {
     psx_scene_image(s_psx, PSX_VIEW_MID, middle, &w, &h);
     img = middle;
+    which = PSX_GLOW_MIDDLE;
   }
   video_upload_game(img, w, h, w);
+  psx_glow_present(s_psx, which, w, h);
 }
 
 static void present(Loop *l, long frame, bool rewinding) {
@@ -980,6 +992,7 @@ AppResult psx_app_run(const PsxGame *game, const AppRun *run) {
   rewind_clear();
   rewind_set(options_get_bool(fe->eff, "game.rewind", false));
   if (game->init) game->init(s_psx, fe->eff);
+  psx_glow_init(game->glow, fe->eff);
   if (game->rumble_set_enabled) game->rumble_set_enabled(options_get_bool(fe->eff, "input.rumble", false));
   start_saves(&l);
   if (run->load_state) {
@@ -999,7 +1012,8 @@ AppResult psx_app_run(const PsxGame *game, const AppRun *run) {
   psx_training_forget();
   blob_free(&s_fight);
   blob_free(&s_resume);
-  psx_scene_config(s_psx, 0, false, NULL);
+  psx_glow_off();
+  psx_scene_config(s_psx, 0, false, false, NULL);
   card_flush(true);
   rewind_set(false);
   remap_set_psx(false);

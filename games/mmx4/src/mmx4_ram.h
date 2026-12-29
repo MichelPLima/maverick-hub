@@ -17,6 +17,11 @@
 #define X4_MAIN_OBJECTS 0x8013BED0u /* inimigos e chefes */
 #define X4_MAIN_COUNT 48u
 #define X4_MAIN_SIZE 0x9Cu
+#define X4_CHARGE_OBJECTS 0x8013E470u /* dois, de 0x50 bytes: o brilho da carga em volta do X */
+#define X4_SHOT_OBJECTS 0x8013F328u /* tiros dos inimigos */
+#define X4_ITEM_OBJECTS 0x80165A30u
+#define X4_MISC_OBJECTS 0x80173CA0u
+#define X4_QUAD_OBJECTS 0x801435B0u /* figuras sem textura: raios, luzes, faixas */
 #define X4_VISUAL_OBJECTS 0x8013E510u /* explosões, poeira, brilhos: não batem em nada */
 #define X4_VISUAL_COUNT 32u
 #define X4_VISUAL_SIZE 0x70u

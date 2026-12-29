@@ -10,8 +10,9 @@
 
 /* Põe os ganchos na tabela de blocos do console. */
 void mmx4_view_install(PsxBlockFn *table);
-/* Margem de cada lado (0: tela original) e quadro do meio. */
-void mmx4_view_set(Psx *p, int margin, bool mid);
+/* Margem de cada lado (0: tela original), quadro do meio e mapa de códigos
+ * (mmx4_glow.h). */
+void mmx4_view_set(Psx *p, int margin, bool mid, bool marks);
 void mmx4_view_set_hud_edge(bool edge);
 void mmx4_view_set_bars(bool bars);
 /* As anotações do quadro em andamento acompanham o estado do console: sem elas

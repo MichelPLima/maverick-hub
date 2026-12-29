@@ -113,6 +113,7 @@ static inline bool shade(const Psx *p, const Prim *q, int32_t x, int32_t y, cons
 static inline void put(const PsxTarget *to, const Prim *q, int32_t x, int32_t y, uint16_t col, bool semi) {
   uint16_t *dst = &to->px[to->org + y * to->pitch + x];
   if (*dst & q->check_mask) return;
+  if (to->marks && (!semi || (to->mark & PSX_MARK_SOLID))) to->marks[to->org + y * to->pitch + x] = to->mark;
   if (semi) col = blend(*dst, col, q->blend);
   *dst = col | q->set_mask;
 }

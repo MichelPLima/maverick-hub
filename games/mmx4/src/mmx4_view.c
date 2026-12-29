@@ -1,6 +1,7 @@
 /* Ver mmx4_view.h. */
 #include "mmx4_view.h"
 
+#include "mmx4_glow.h"
 #include "mmx4_ram.h"
 #include "psx_scene.h"
 
@@ -16,6 +17,7 @@ typedef struct Owner {
   uint8_t kind;
   int16_t x, y;   /* posição do objeto na tela, ou rolagem da camada */
   int16_t mx, my; /* para voltar meio quadro */
+  uint8_t mark;   /* código do objeto no mapa */
 } Owner;
 
 #define OWNERS_MAX 512
@@ -41,7 +43,8 @@ typedef struct Frame {
 
 static Frame s_frame[2];
 static int s_margin;
-static bool s_mid, s_hud_edge = true, s_bars = true;
+static bool s_mid, s_marks, s_hud_edge = true, s_bars = true;
+static int s_front; /* os quadrados que estão sendo desenhados ficam na frente dos objetos */
 
 #define JUMP 32 /* acima disto não é movimento: trocou de lugar */
 
@@ -253,6 +256,11 @@ static void scene_begin(Psx *p, int buf, PsxSceneFrame *out) {
   }
   f->taken = true;
   if (s_mid) find_motion(p, f, &s_frame[buf ^ 1]);
+  if (s_marks) {
+    mmx4_glow_begin(p, buf);
+    Pool *q = &f->pool[POOL_OBJ];
+    for (int i = 0; i < q->n; i++) q->at[i].mark = mmx4_glow_object(p, buf, q->at[i].key);
+  }
   bool stage = f->layer[0].drawn || f->layer[1].drawn || f->layer[2].drawn;
   out->wide = s_margin > 0 && stage && x4_u8(p, X4_ENGINE) == 6;
   f->bar_l = f->bar_r = 0;
@@ -276,12 +284,13 @@ static const Owner *owner_of(const Frame *f, uint32_t addr) {
 }
 
 static void scene_prim(Psx *p, int buf, uint32_t addr, PsxPrimMove *m) {
-  (void)p;
   if (!addr) return;
   const Owner *o = owner_of(&s_frame[buf], addr);
   if (!o) return;
   m->mid_x = o->mx;
   m->mid_y = o->my;
+  if (s_marks && o->kind == OWNER_OBJ) m->mark = o->mark;
+  if (s_marks && o->kind == OWNER_LAYER && o->key < 3) m->mark = mmx4_glow_tile(buf, o->key, s_front, x4_u16(p, addr + 14));
   if (!s_hud_edge) return;
   if (o->kind == OWNER_HUD_LEFT) m->x = -s_margin;
   if (o->kind == OWNER_HUD_RIGHT) m->x = s_margin;
@@ -289,7 +298,7 @@ static void scene_prim(Psx *p, int buf, uint32_t addr, PsxPrimMove *m) {
 
 /* O jogo desenha 21 x 16 quadrados a partir do canto da tela. Desenha os que
  * faltam para cobrir as margens e o deslocamento do quadro do meio. */
-static void draw_margins(Psx *p, Layer *l, uint32_t layer, int list, int view, bool wide) {
+static void draw_margins(Psx *p, int buf, Layer *l, uint32_t layer, int list, int view, bool wide) {
   int e = wide ? s_margin : 0;
   int mx = view == PSX_VIEW_MID ? l->mx : 0, my = view == PSX_VIEW_MID ? l->my : 0;
   if (!e && !mx && !my) return;
@@ -309,7 +318,8 @@ static void draw_margins(Psx *p, Layer *l, uint32_t layer, int list, int view, b
       uint32_t clut = ((at & 0xF000u) >> 6) + 0x7900u + ((at & 0xF00u) >> 8);
       uint32_t uv = ((at & 0xF0000u) >> 12) | ((at & 0xF00000u) >> 8);
       uint32_t mode = x4_u32(p, X4_TILE_MODES + (uint32_t)(list ? layer + 3 : layer) * 64u + ((at >> 24) & 7u) * 8u + 4);
-      psx_scene_sprite(p, view, c * 16 - fx + mx, r * 16 - fy + my, 16, uv | clut << 16, mode, (t & 0x4000u) != 0);
+      psx_scene_sprite(p, view, c * 16 - fx + mx, r * 16 - fy + my, 16, uv | clut << 16, mode, (t & 0x4000u) != 0,
+                       s_marks ? mmx4_glow_tile(buf, layer, list, (uint16_t)clut) : 0);
     }
 }
 
@@ -318,8 +328,8 @@ static void margins(Psx *p, int buf, uint32_t layer, int list) {
   if (!l->drawn || l->margin[list]) return;
   l->margin[list] = true;
   bool wide = psx_scene_wide(p);
-  if (wide) draw_margins(p, l, layer, list, PSX_VIEW_FULL, true);
-  if (s_mid) draw_margins(p, l, layer, list, PSX_VIEW_MID, wide);
+  if (wide) draw_margins(p, buf, l, layer, list, PSX_VIEW_FULL, true);
+  if (s_mid) draw_margins(p, buf, l, layer, list, PSX_VIEW_MID, wide);
 }
 
 #define HUD_SLOT 3 /* na lista de ordenação: depois de todo o cenário e dos objetos */
@@ -331,6 +341,7 @@ static void scene_node(Psx *p, int buf, uint32_t addr) {
   uint32_t modes = (X4_TILE_MODES & 0x1FFFFFu) + (uint32_t)buf * 0x180u;
   if (addr - modes < 0x180u) {
     uint32_t list = (addr - modes) / 64u;
+    s_front = list >= 3;
     margins(p, buf, list % 3, list >= 3);
     return;
   }
@@ -353,10 +364,11 @@ static const PsxSceneHooks k_hooks = {scene_begin, scene_node, scene_prim};
 
 /* --- opções -------------------------------------------------------------------------- */
 
-void mmx4_view_set(Psx *p, int margin, bool mid) {
+void mmx4_view_set(Psx *p, int margin, bool mid, bool marks) {
   s_margin = margin > PSX_MARGIN_MAX ? PSX_MARGIN_MAX : margin < 0 ? 0 : margin;
   s_mid = mid;
-  psx_scene_config(p, s_margin, mid, &k_hooks);
+  s_marks = marks;
+  psx_scene_config(p, s_margin, mid, marks, &k_hooks);
 }
 void mmx4_view_set_hud_edge(bool edge) { s_hud_edge = edge; }
 void mmx4_view_set_bars(bool bars) { s_bars = bars; }

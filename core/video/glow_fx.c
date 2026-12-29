@@ -1,17 +1,73 @@
 /* Ver glow_fx.h. */
 #include "video/glow_fx.h"
 
+#include <stddef.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
 const char *const glow_level_values[] = {"off", "soft", "normal", "strong", NULL};
 const char *const glow_level_labels[] = {"Desligado", "Suave", "Normal", "Forte", NULL};
-const float glow_level_strength[] = {0.0f, 0.6f, 1.0f, 1.6f};
+static const float k_strength[] = {0.0f, 0.6f, 1.0f, 1.6f};
 
-int glow_level(const char *name) {
-  for (int i = 0; name && glow_level_values[i]; i++)
-    if (strcmp(name, glow_level_values[i]) == 0) return i;
-  return 0;
+/* --- opções ------------------------------------------------------------------ */
+
+static const struct {
+  const char *name;
+  size_t at;
+} k_switches[] = {
+    {"glow_world", offsetof(GlowOptions, world)},     {"charge_aura", offsetof(GlowOptions, aura)},
+    {"dash_trail", offsetof(GlowOptions, trail)},     {"scene_light", offsetof(GlowOptions, light)},
+    {"glow_scenery", offsetof(GlowOptions, scenery)}, {"depth", offsetof(GlowOptions, depth)},
+    {"x_shadow", offsetof(GlowOptions, shadow)},
+};
+#define SWITCHES (sizeof(k_switches) / sizeof(k_switches[0]))
+
+bool glow_options_apply(GlowOptions *g, const Options *o, const char *key) {
+  const char *k = strstr(key, ".visual.");
+  if (!k) return false;
+  k += strlen(".visual.");
+  if (strcmp(k, "glow") == 0) {
+    const char *name = options_get(o, key, "off");
+    g->level = 0;
+    for (int i = 0; glow_level_values[i]; i++)
+      if (strcmp(name, glow_level_values[i]) == 0) g->level = i;
+    return true;
+  }
+  for (size_t i = 0; i < SWITCHES; i++)
+    if (strcmp(k, k_switches[i].name) == 0) {
+      *(bool *)((char *)g + k_switches[i].at) = options_get_bool(o, key, false);
+      return true;
+    }
+  return false;
+}
+
+void glow_options_load(GlowOptions *g, const Options *o, const char *id) {
+  char key[64];
+  snprintf(key, sizeof(key), "%s.visual.glow", id);
+  glow_options_apply(g, o, key);
+  for (size_t i = 0; i < SWITCHES; i++) {
+    snprintf(key, sizeof(key), "%s.visual.%s", id, k_switches[i].name);
+    glow_options_apply(g, o, key);
+  }
+}
+
+bool glow_options_any(const GlowOptions *g) {
+  return g->level > 0 || g->world || g->aura || g->trail || g->light || g->scenery || g->depth || g->shadow;
+}
+
+float glow_options_strength(const GlowOptions *g) {
+  return g->level > 0 ? k_strength[g->level] : g->world || g->aura || g->scenery ? k_strength[2] : 0.0f;
+}
+
+bool glow_lit(const GlowOptions *g, int kind) {
+  if (kind == GLOW_SHOT || kind == GLOW_CHARGE) return g->level > 0;
+  return g->world && (kind == GLOW_ESHOT || kind == GLOW_ITEM || kind == GLOW_FX);
+}
+
+bool glow_emits(const GlowOptions *g, int kind) {
+  return (g->light || g->shadow) &&
+         (kind == GLOW_SHOT || kind == GLOW_CHARGE || kind == GLOW_ESHOT || kind == GLOW_FX);
 }
 
 /* --- luzes ------------------------------------------------------------------ */

@@ -15,13 +15,48 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+#include "options/options.h"
 #include "video/video.h"
 
-/* Valores da opção "<id>.visual.glow" e a força de cada um. */
-extern const char *const glow_level_values[]; /* off, soft, normal, strong, NULL */
+/* --- opções ------------------------------------------------------------------ */
+
+/* As de "<id>.visual.*", iguais em todos os jogos. */
+typedef struct GlowOptions {
+  int level;    /* glow (off, soft, normal, strong): tiros e carga do personagem */
+  bool world;   /* glow_world: tiros dos inimigos, explosões e itens */
+  bool aura;    /* charge_aura */
+  bool trail;   /* dash_trail */
+  bool light;   /* scene_light: a luz deles no cenário */
+  bool scenery; /* glow_scenery: o cenário que brilha */
+  bool depth;   /* depth: fundo distante desfocado */
+  bool shadow;  /* x_shadow: a sombra do personagem */
+} GlowOptions;
+
+extern const char *const glow_level_values[]; /* terminam em NULL */
 extern const char *const glow_level_labels[];
-extern const float glow_level_strength[];
-int glow_level(const char *name);
+void glow_options_load(GlowOptions *g, const Options *o, const char *id);
+/* Uma opção mudou; false: a chave não é daqui. */
+bool glow_options_apply(GlowOptions *g, const Options *o, const char *key);
+bool glow_options_any(const GlowOptions *g);
+/* Para video_set_glow_strength. Sem o brilho dos tiros, a aura, o brilho dos
+ * inimigos e o do cenário usam a força normal. */
+float glow_options_strength(const GlowOptions *g);
+
+/* O que é cada objeto. */
+enum {
+  GLOW_NONE,
+  GLOW_SHOT,   /* tiro do personagem */
+  GLOW_CHARGE, /* faíscas da carga */
+  GLOW_ESHOT,  /* tiro de inimigo */
+  GLOW_ITEM,
+  GLOW_FX,     /* explosão, estouro */
+  GLOW_PLAYER, /* o personagem (e a armadura em que está montado) */
+  GLOW_KINDS
+};
+/* Brilha com a própria cor? */
+bool glow_lit(const GlowOptions *g, int kind);
+/* É uma luz: ilumina o cenário e projeta a sombra do personagem? */
+bool glow_emits(const GlowOptions *g, int kind);
 
 /* --- luzes ------------------------------------------------------------------ */
 

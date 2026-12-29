@@ -9,6 +9,7 @@
 #include <string.h>
 
 #include "app/psx_game.h"
+#include "mmx4_glow.h"
 #include "mmx4_install.h"
 #include "mmx4_ram.h"
 #include "mmx4_rom_toml.h"
@@ -18,6 +19,7 @@
 #include "mmx4_training.h"
 #include "mmx4_wheel_view.h"
 #include "mmx_diff.h"
+#include "video/glow_fx.h"
 
 #ifdef MMX4_HAS_GEN
 void mmx4_gen_register(PsxBlockFn *t);
@@ -41,6 +43,21 @@ static const MenuItem k_menu[] = {
      "Grava o progresso ao pegar um item e ao vencer um chefe."},
     {MENU_ITEM_CHOICE, "Roda de armas", "mmx4.weapon_wheel", k_off_on, k_no_yes, 0, 0, NULL,
      "Analógico direito: troca de arma e usa sub-tanque sem pausar."},
+    {MENU_ITEM_HEADER, "Aprimoramentos visuais", NULL, NULL, NULL, 0, 0, NULL},
+    {MENU_ITEM_CHOICE, "Brilho dos tiros", "mmx4.visual.glow", glow_level_values, glow_level_labels, 0, 0, NULL,
+     "Os tiros do X e o sabre do Zero brilham com a própria cor e deixam rastro."},
+    {MENU_ITEM_CHOICE, "Brilho dos inimigos", "mmx4.visual.glow_world", k_off_on, k_no_yes, 0, 0, NULL,
+     "Tiros dos inimigos, explosões e itens também brilham."},
+    {MENU_ITEM_CHOICE, "Aura da carga", "mmx4.visual.charge_aura", k_off_on, k_no_yes, 0, 0, NULL,
+     "Enquanto o tiro carrega, o X brilha em volta na cor da carga."},
+    {MENU_ITEM_CHOICE, "Luz no cenário", "mmx4.visual.scene_light", k_off_on, k_no_yes, 0, 0, NULL,
+     "Tiros, carga e explosões iluminam o cenário em volta."},
+    {MENU_ITEM_CHOICE, "Cenário que brilha", "mmx4.visual.glow_scenery", k_off_on, k_no_yes, 0, 0, NULL,
+     "Lava, fios e luzes do cenário brilham em algumas fases."},
+    {MENU_ITEM_CHOICE, "Profundidade", "mmx4.visual.depth", k_off_on, k_no_yes, 0, 0, NULL,
+     "O fundo distante fica suave e enevoado, como se estivesse longe."},
+    {MENU_ITEM_CHOICE, "Sombra do personagem", "mmx4.visual.x_shadow", k_off_on, k_no_yes, 0, 0, NULL,
+     "Tiros e explosões por perto projetam a sombra do X ou do Zero no cenário."},
 };
 
 /* --- opções ------------------------------------------------------------------- */
@@ -88,8 +105,8 @@ static void apply_option(const Options *o, const char *key) {
   if (strcmp(k, "difficulty") == 0) mmx4_diff_set(options_get(o, key, "normal"));
 }
 
-static void set_view(Psx *p, int margin, bool mid) {
-  mmx4_view_set(p, margin, mid);
+static void set_view(Psx *p, int margin, bool mid, bool marks) {
+  mmx4_view_set(p, margin, mid, marks);
   mmx4_wide_set(margin);
 }
 
@@ -121,6 +138,7 @@ static PsxGame s_game = {
     .drive = mmx4_start_drive,
     .cancel = mmx4_start_cancel,
     .training = &g_mmx4_training,
+    .glow = &g_mmx4_glow,
 };
 
 static AppResult run(const AppRun *r) {

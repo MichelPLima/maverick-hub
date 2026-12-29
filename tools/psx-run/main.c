@@ -30,6 +30,10 @@
  *     --mid-check N[-M[/P]]:prefixo  com --mid, conta no quadro do meio os
  *                          pixels que não existem ali perto no quadro anterior
  *                          nem no atual; grava os três quando passam de 60
+ *     --marks 1            faz o mapa do brilho (psx_glow.h); --shot grava ao lado
+ *                          um _mapa.png com o que é cada pixel
+ *     --objects prefixo    recorta cada tipo de objeto que aparece (lista, tipo,
+ *                          subtipo e o que ele é para o brilho)
  *     --hud center         com --wide, o HUD no lugar original
  *     --difficulty nome    a opção mmx4.difficulty
  *     --watch endereço[,endereço...]  escreve os bytes a cada mudança
@@ -40,6 +44,7 @@
 #include <string.h>
 
 #include "input/pad_script.h"
+#include "mmx4_glow.h"
 #include "mmx4_install.h"
 #include "psx.h"
 #include "psx_disc.h"
@@ -59,7 +64,8 @@ static At s_shot[MAX_AT], s_vram[MAX_AT], s_save[MAX_AT], s_ram[MAX_AT], s_poke[
     s_mid_check[MAX_AT];
 static int s_wide;
 static bool s_wide_objects = true;
-static bool s_mid;
+static bool s_mid, s_marks;
+static const char *s_objects; /* prefixo */
 static int n_shot, n_vram, n_save, n_ram, n_poke, n_monkey, n_mid_check;
 
 static bool parse_at(At *list, int *n, const char *s) {
@@ -157,6 +163,111 @@ static long wide_diff(const Psx *p) {
   return n;
 }
 
+/* --- mapa do brilho ------------------------------------------------------------- */
+
+static uint8_t s_codes[640 * 512];
+static PsxGlowInfo s_info;
+
+static bool read_marks(const Psx *p) {
+  if (!psx_scene_marks(p, PSX_VIEW_FULL, s_codes)) return false;
+  g_mmx4_glow.info(p, &s_info);
+  return true;
+}
+
+static void marks_png(const Psx *p, const char *path, int w, int h) {
+  static const uint32_t k_colors[PSX_GLOW_KINDS] = {
+      0xFF000000u, 0xFFFFFF00u, 0xFFFF80FFu, 0xFF0000FFu, 0xFF00FF00u, 0xFF00A0FFu, 0xFFFFFFFFu,
+      0xFFB0B0B0u, 0xFF406080u, 0xFF803030u, 0xFF40A0A0u};
+  static uint32_t img[640 * 512];
+  if (!read_marks(p)) return;
+  for (int i = 0; i < w * h; i++) {
+    uint8_t c = s_codes[i];
+    img[i] = k_colors[s_info.kind[c]];
+    if (s_info.scenery[c].low || s_info.scenery[c].glow) img[i] = 0xFF00FFFFu;
+    else if (c >= 1 && c <= 6) img[i] += (uint32_t)((c - 1) % 3) * 0x202020u + (c > 3 ? 0x003000u : 0u);
+  }
+  png_write_rgba(path, img, w, h);
+}
+
+/* Um tipo de objeto: o maior recorte visto. */
+#define CROP 96
+typedef struct Seen {
+  char name[32];
+  int count, w, h;
+  uint32_t img[CROP * CROP];
+} Seen;
+static Seen *s_seen;
+static int n_seen;
+
+static void object_name(const Psx *p, uint32_t key, int kind, char *out, size_t n) {
+  static const struct {
+    uint32_t from, to;
+    const char *name;
+  } k_lists[] = {{0x13BED0, 0x13DC10, "inimigo"}, {0x13E470, 0x13E510, "carga"},  {0x13E510, 0x13F310, "visual"},
+                 {0x13F328, 0x1406A8, "tiro"},    {0x1406F8, 0x1410B8, "arma"},   {0x1435B0, 0x1441B0, "figura"},
+                 {0x1418C8, 0x1419AC, "jogador"}, {0x141AB0, 0x141BD0, "rastro"}, {0x165A30, 0x166BB0, "item"},
+                 {0x173A30, 0x173B00, "montaria"}, {0x173CA0, 0x1754A0, "misc"}};
+  uint32_t at = key >> 8 & 0x1FFFFFu;
+  char other[16];
+  const char *list = other;
+  snprintf(other, sizeof(other), "em%06X_", (unsigned)at);
+  for (size_t i = 0; i < sizeof(k_lists) / sizeof(k_lists[0]); i++)
+    if (at >= k_lists[i].from && at < k_lists[i].to) list = k_lists[i].name;
+  snprintf(out, n, "%s%02d_%02X_%d", list, (int)(key & 255), p->ram[at + 2], kind);
+}
+
+static void see_objects(const Psx *p) {
+  static struct {
+    int n, x0, y0, x1, y1;
+  } box[256];
+  int w, h;
+  if (!read_marks(p) || !s_info.playing) return;
+  psx_scene_image(p, PSX_VIEW_FULL, s_img, &w, &h);
+  memset(box, 0, sizeof(box));
+  for (int y = 0; y < h; y++)
+    for (int x = 0; x < w; x++) {
+      uint8_t c = s_codes[y * w + x];
+      if (!s_info.object[c]) continue;
+      if (!box[c].n++) box[c].x0 = box[c].x1 = x, box[c].y0 = box[c].y1 = y;
+      if (x < box[c].x0) box[c].x0 = x;
+      if (x > box[c].x1) box[c].x1 = x;
+      if (y > box[c].y1) box[c].y1 = y;
+    }
+  for (int c = 0; c < 256; c++) {
+    if (!box[c].n) continue;
+    char name[32];
+    object_name(p, s_info.object[c], s_info.kind[c], name, sizeof(name));
+    int k = 0;
+    while (k < n_seen && strcmp(s_seen[k].name, name)) k++;
+    if (k == n_seen) {
+      if (n_seen == 400) continue;
+      if (!s_seen) s_seen = (Seen *)calloc(400, sizeof(Seen));
+      if (!s_seen) return;
+      snprintf(s_seen[n_seen++].name, sizeof(s_seen->name), "%s", name);
+    }
+    Seen *s = &s_seen[k];
+    if (box[c].n < s->count + s->count / 4 + 1) continue;
+    s->count = box[c].n;
+    /* o objeto claro, com o resto em volta escurecido */
+    s->w = box[c].x1 - box[c].x0 + 9 < CROP ? box[c].x1 - box[c].x0 + 9 : CROP;
+    s->h = box[c].y1 - box[c].y0 + 9 < CROP ? box[c].y1 - box[c].y0 + 9 : CROP;
+    for (int y = 0; y < s->h; y++)
+      for (int x = 0; x < s->w; x++) {
+        int ix = box[c].x0 - 4 + x, iy = box[c].y0 - 4 + y;
+        bool in = ix >= 0 && iy >= 0 && ix < w && iy < h;
+        uint32_t v = in ? s_img[iy * w + ix] : 0;
+        s->img[y * s->w + x] = in && s_codes[iy * w + ix] == c ? v : 0xFF000000u | (v >> 2 & 0x3F3F3Fu);
+      }
+  }
+}
+static void write_objects(void) {
+  char path[1024];
+  for (int i = 0; i < n_seen; i++) {
+    snprintf(path, sizeof(path), "%s_%s.png", s_objects, s_seen[i].name);
+    png_write_rgba(path, s_seen[i].img, s_seen[i].w, s_seen[i].h);
+  }
+}
+
 static void shot(const Psx *p, const char *prefix, long frame) {
   char path[1024];
   int w, h;
@@ -168,6 +279,8 @@ static void shot(const Psx *p, const char *prefix, long frame) {
   psx_scene_image(p, PSX_VIEW_FULL, s_img, &w, &h);
   snprintf(path, sizeof(path), "%s_%05ld.png", prefix, frame);
   png_write_rgba(path, s_img, w, h);
+  snprintf(path, sizeof(path), "%s_%05ld_mapa.png", prefix, frame);
+  if (s_marks) marks_png(p, path, w, h);
 }
 /* --- conferência do quadro do meio ------------------------------------------ */
 
@@ -374,6 +487,8 @@ int main(int argc, char **argv) {
     else if (!strcmp(a, "--wide")) s_wide = atoi(v);
     else if (!strcmp(a, "--wide-objects")) s_wide_objects = atoi(v) != 0;
     else if (!strcmp(a, "--mid")) s_mid = atoi(v) != 0;
+    else if (!strcmp(a, "--marks")) s_marks = atoi(v) != 0;
+    else if (!strcmp(a, "--objects")) s_objects = v, s_marks = true;
     else if (!strcmp(a, "--watch")) ok = parse_watch(v);
     else if (!strcmp(a, "--difficulty")) mmx4_diff_set(v);
     else if (!strcmp(a, "--hud")) mmx4_view_set_hud_edge(strcmp(v, "center") != 0);
@@ -448,7 +563,7 @@ int main(int argc, char **argv) {
     return 2;
 #endif
   }
-  if (s_wide || s_mid) mmx4_view_set(p, s_wide, s_mid);
+  if (s_wide || s_mid || s_marks) mmx4_view_set(p, s_wide, s_mid, s_marks);
   long tiles = 0, tiles_wrong = 0, off_pixels = 0, off_frames = 0, off_first = 0;
   Psx *ref = NULL;
   uint8_t *before = NULL;
@@ -497,6 +612,7 @@ int main(int argc, char **argv) {
       if (n && !off_frames++) off_first = f;
     }
     if (n_mid_check) mid_check(p, f);
+    if (s_objects) see_objects(p);
     if (n_watch) watch(p, f);
     if (s_wav) {
       fwrite(p->host.audio, 4, (size_t)p->host.audio_frames, s_wav);
@@ -517,6 +633,7 @@ int main(int argc, char **argv) {
   if (s_wide)
     printf("widescreen: %ld de %ld quadrados do mapa diferentes; meio diferente da tela em %ld quadros (desde %ld), %ld pixels\n",
            tiles_wrong, tiles, off_frames, off_first, off_pixels);
+  if (s_objects) write_objects();
   if (n_mid_check)
     printf("quadro do meio: %ld conferidos, %ld pixels estranhos, %ld com mais de 60\n", s_mid_frames, s_mid_strange,
            s_mid_bad);

@@ -30,23 +30,13 @@
 #include <stdint.h>
 
 #include "app/snes_game.h" /* SnesPresent */
-
-/* O que é cada objeto. */
-enum {
-  MMX_GLOW_NONE,
-  MMX_GLOW_XSHOT,  /* tiro do X */
-  MMX_GLOW_CHARGE, /* faíscas da carga */
-  MMX_GLOW_ESHOT,  /* tiro de inimigo */
-  MMX_GLOW_ITEM,
-  MMX_GLOW_FX,     /* explosão, estouro */
-  MMX_GLOW_PLAYER  /* o X (e a armadura em que está montado) */
-};
+#include "video/glow_fx.h"
 
 /* O que muda de um jogo para o outro. */
 typedef struct MmxGlowGame {
   /* Numa fase, sem a tela de pausa. */
   bool (*playing)(const uint8_t *ram);
-  /* Categoria (MMX_GLOW_*) do objeto que está sendo desenhado. */
+  /* Categoria (GLOW_*) do objeto que está sendo desenhado. */
   int (*category)(uint16_t obj, const uint8_t *ram);
   /* O X no dash, ou no pulo com a velocidade dele. */
   bool (*dashing)(const uint8_t *ram);

@@ -48,19 +48,19 @@ static bool solid_shot(uint8_t t) {
 }
 
 static int category(uint16_t obj, const uint8_t *ram) {
-  if (obj == PLAYER_OBJ) return MMX_GLOW_PLAYER;
-  if (obj == CHARGE_OBJ) return MMX_GLOW_CHARGE;
-  if (obj >= SHOT_FIRST && obj < SHOT_END) return MMX_GLOW_XSHOT;
+  if (obj == PLAYER_OBJ) return GLOW_PLAYER;
+  if (obj == CHARGE_OBJ) return GLOW_CHARGE;
+  if (obj >= SHOT_FIRST && obj < SHOT_END) return GLOW_SHOT;
   uint8_t t = ram[obj + MMX_OBJ_TYPE];
-  if (obj >= ESHOT_FIRST && obj < ESHOT_END) return solid_shot(t) ? MMX_GLOW_NONE : MMX_GLOW_ESHOT;
+  if (obj >= ESHOT_FIRST && obj < ESHOT_END) return solid_shot(t) ? GLOW_NONE : GLOW_ESHOT;
   /* Energia de arma, vida, sub-tanque e coração. */
   if (obj >= ITEM_FIRST && obj < ITEM_END)
-    return t == 0x01 || t == 0x02 || t == 0x05 || t == 0x0B ? MMX_GLOW_ITEM : MMX_GLOW_NONE;
+    return t == 0x01 || t == 0x02 || t == 0x05 || t == 0x0B ? GLOW_ITEM : GLOW_NONE;
   /* Faísca, explosão, estouro, fogo no chão (Flame Stag) e orbe de luz
    * (Crystal Snail). */
   if (obj >= FX_FIRST && obj < FX_END)
-    return t == 0x01 || t == 0x02 || t == 0x0B || t == 0x26 || t == 0x3A ? MMX_GLOW_FX : MMX_GLOW_NONE;
-  return MMX_GLOW_NONE;
+    return t == 0x01 || t == 0x02 || t == 0x0B || t == 0x26 || t == 0x3A ? GLOW_FX : GLOW_NONE;
+  return GLOW_NONE;
 }
 
 static bool dashing(const uint8_t *ram) {

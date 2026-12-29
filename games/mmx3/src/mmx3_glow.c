@@ -66,17 +66,17 @@ static bool light_effect(uint8_t t, uint8_t sub) {
 }
 
 static int category(uint16_t obj, const uint8_t *ram) {
-  if (obj == PLAYER_OBJ) return MMX_GLOW_PLAYER;
-  if (obj == CHARGE_OBJ) return MMX_GLOW_CHARGE;
-  if (obj >= SHOT_FIRST && obj < SHOT_END) return MMX_GLOW_XSHOT;
+  if (obj == PLAYER_OBJ) return GLOW_PLAYER;
+  if (obj == CHARGE_OBJ) return GLOW_CHARGE;
+  if (obj >= SHOT_FIRST && obj < SHOT_END) return GLOW_SHOT;
   uint8_t t = ram[obj + MMX_OBJ_TYPE];
   if (obj >= ESHOT_FIRST && obj < ESHOT_END)
-    return energy_shot(t, ram[obj + OBJ_SUBTYPE]) ? MMX_GLOW_ESHOT : MMX_GLOW_NONE;
+    return energy_shot(t, ram[obj + OBJ_SUBTYPE]) ? GLOW_ESHOT : GLOW_NONE;
   /* Energia de arma, vida, sub-tanque e coração. */
   if (obj >= ITEM_FIRST && obj < ITEM_END)
-    return t == 0x01 || t == 0x02 || t == 0x05 || t == 0x0B ? MMX_GLOW_ITEM : MMX_GLOW_NONE;
-  if (obj >= FX_FIRST && obj < FX_END) return light_effect(t, ram[obj + OBJ_SUBTYPE]) ? MMX_GLOW_FX : MMX_GLOW_NONE;
-  return MMX_GLOW_NONE;
+    return t == 0x01 || t == 0x02 || t == 0x05 || t == 0x0B ? GLOW_ITEM : GLOW_NONE;
+  if (obj >= FX_FIRST && obj < FX_END) return light_effect(t, ram[obj + OBJ_SUBTYPE]) ? GLOW_FX : GLOW_NONE;
+  return GLOW_NONE;
 }
 
 static bool dashing(const uint8_t *ram) {

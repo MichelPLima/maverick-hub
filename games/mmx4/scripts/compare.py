@@ -10,6 +10,8 @@ quadros. A energia fica cheia, para a partida não acabar no meio.
         [--shots pasta] [--coverage pasta] [--seed 1]
         [--view] [--extra "--wide 53 --mid 1"]
 
+{name} no --extra vira o nome do caso ("--objects pasta/{name}").
+
 --view só roda o código gerado (rápido), para ver as telas ou conferir as
 melhorias; --extra passa mais opções ao psx-run.
 
@@ -46,7 +48,7 @@ def run(args, case):
            # perto do quadro WARP + 750
            '--poke', f'{WARP + 2}-{START}:801721DD={point:02X}',
            '--poke', f'{WARP}-{end}:80141924=20', '--monkey', f'{START}:{args.seed}']
-    cmd += args.extra.split()
+    cmd += args.extra.replace('{name}', name).split()
     if args.shots:
         cmd += ['--shot', f'{START + 60}-{end}/{args.every}:{args.shots / name}']
     if args.mid_check:

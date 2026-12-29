@@ -7,6 +7,7 @@
 
 typedef struct Buffer {
   uint16_t px[PSX_VIEWS][IMAGE_W * PSX_SCREEN_H];
+  uint8_t marks[PSX_VIEWS][IMAGE_W * PSX_SCREEN_H];
   PsxSceneFrame frame;
   bool valid; /* acompanhou a VRAM desde o último psx_scene_begin */
   uint32_t serial;
@@ -15,7 +16,7 @@ typedef struct Buffer {
 
 struct PsxScene {
   int margin;
-  bool mid;
+  bool mid, marks;
   PsxSceneHooks hooks;
   int cur;       /* tela sendo desenhada, -1: outro lugar da VRAM */
   uint32_t node; /* elo da lista, 0: comando fora de lista */
@@ -29,20 +30,25 @@ static int32_t buf_y(int b) { return b * PSX_SCREEN_H; }
 static uint16_t *view_px(struct PsxScene *s, int b, int view, int32_t x, int32_t y) {
   return &s->buf[b].px[view][y * IMAGE_W + PSX_MARGIN_MAX + x];
 }
+static void clear_marks(struct PsxScene *s, int b, int view, int32_t x, int32_t y, int32_t n) {
+  if (s->marks) memset(&s->buf[b].marks[view][y * IMAGE_W + PSX_MARGIN_MAX + x], 0, (size_t)n);
+}
 
 /* Traz da VRAM um pedaço da tela b, em coordenadas da tela. */
 static void sync(Psx *p, int b, int32_t x0, int32_t y0, int32_t x1, int32_t y1) {
   struct PsxScene *s = p->host.scene;
   for (int v = 0; v < PSX_VIEWS; v++)
-    for (int32_t y = y0; y < y1; y++)
+    for (int32_t y = y0; y < y1; y++) {
       memcpy(view_px(s, b, v, x0, y), &p->vram[(buf_y(b) + y) * PSX_VRAM_W + x0], (size_t)(x1 - x0) * 2);
+      clear_marks(s, b, v, x0, y, x1 - x0);
+    }
 }
 
-void psx_scene_config(Psx *p, int margin, bool mid, const PsxSceneHooks *hooks) {
+void psx_scene_config(Psx *p, int margin, bool mid, bool marks, const PsxSceneHooks *hooks) {
   struct PsxScene *s = p->host.scene;
   if (margin < 0) margin = 0;
   if (margin > PSX_MARGIN_MAX) margin = PSX_MARGIN_MAX;
-  if (!margin && !mid) {
+  if (!margin && !mid && !marks) {
     free(s);
     p->host.scene = NULL;
     return;
@@ -50,9 +56,10 @@ void psx_scene_config(Psx *p, int margin, bool mid, const PsxSceneHooks *hooks) 
   if (!s) s = (struct PsxScene *)calloc(1, sizeof(*s));
   p->host.scene = s;
   if (!s) return;
-  if (s->margin != margin || s->mid != mid) psx_scene_reset(p);
+  if (s->margin != margin || s->mid != mid || s->marks != marks) psx_scene_reset(p);
   s->margin = margin;
   s->mid = mid;
+  s->marks = marks;
   if (hooks) s->hooks = *hooks;
 }
 
@@ -76,6 +83,7 @@ void psx_scene_begin(Psx *p) {
   if (s->hooks.begin) s->hooks.begin(p, b, &now);
   if (!f->valid || now.wide != f->frame.wide) {
     memset(f->px, 0, sizeof(f->px));
+    memset(f->marks, 0, sizeof(f->marks));
     sync(p, b, 0, 0, PSX_SCREEN_W, PSX_SCREEN_H);
   }
   f->frame = now;
@@ -96,10 +104,11 @@ static bool target(Psx *p, int view, PsxTarget *t) {
   int b = s->cur;
   if (b < 0) return false;
   bool wide = s->buf[b].frame.wide;
-  if (view == PSX_VIEW_FULL ? !wide : !s->mid) return false;
+  if (view == PSX_VIEW_FULL ? !wide && !s->marks : !s->mid) return false;
   int32_t e = wide ? s->margin : 0, top = buf_y(b);
   memset(t, 0, sizeof(*t));
   t->px = s->buf[b].px[view];
+  t->marks = s->marks ? s->buf[b].marks[view] : NULL;
   t->pitch = IMAGE_W;
   t->org = PSX_MARGIN_MAX - top * IMAGE_W;
   t->x0 = g->clip_x0 <= 0 ? -e : g->clip_x0;
@@ -123,11 +132,13 @@ int psx_scene_targets(Psx *p, PsxTarget out[PSX_VIEWS]) {
   if (target(p, PSX_VIEW_FULL, &out[n])) {
     out[n].dx = m.x;
     out[n].dy = m.y;
+    out[n].mark = m.mark;
     n++;
   }
   if (target(p, PSX_VIEW_MID, &out[n])) {
     out[n].dx = m.x + m.mid_x;
     out[n].dy = m.y + m.mid_y;
+    out[n].mark = m.mark;
     n++;
   }
   return n;
@@ -148,12 +159,17 @@ void psx_scene_bars(Psx *p, int l, int r) {
     for (int y = 0; y < PSX_SCREEN_H; y++) {
       if (l > 0) memset(view_px(s, b, v, -e, y), 0, (size_t)l * 2);
       if (r > 0) memset(view_px(s, b, v, PSX_SCREEN_W + e - r, y), 0, (size_t)r * 2);
+      if (l > 0) clear_marks(s, b, v, -e, y, l);
+      if (r > 0) clear_marks(s, b, v, PSX_SCREEN_W + e - r, y, r);
     }
 }
 
-void psx_scene_sprite(Psx *p, int view, int x, int y, int size, uint32_t uv_clut, uint32_t mode, bool semi) {
+void psx_scene_sprite(Psx *p, int view, int x, int y, int size, uint32_t uv_clut, uint32_t mode, bool semi,
+                      uint8_t mark) {
   PsxTarget t;
-  if (target(p, view, &t)) psx_raster_sprite(p, &t, x, y + buf_y(p->host.scene->cur), size, uv_clut, mode, semi);
+  if (!target(p, view, &t)) return;
+  t.mark = mark;
+  psx_raster_sprite(p, &t, x, y + buf_y(p->host.scene->cur), size, uv_clut, mode, semi);
 }
 
 void psx_scene_fill(Psx *p, int32_t x, int32_t y, int32_t w, int32_t h, uint16_t c) {
@@ -170,6 +186,7 @@ void psx_scene_fill(Psx *p, int32_t x, int32_t y, int32_t w, int32_t h, uint16_t
       for (int32_t j = y0; j < y1; j++) {
         uint16_t *d = view_px(s, b, v, x0, j - top);
         for (int32_t i = 0; i < x1 - x0; i++) d[i] = c;
+        clear_marks(s, b, v, x0, j - top, x1 - x0);
       }
   }
 }
@@ -183,15 +200,14 @@ void psx_scene_copied(Psx *p, int32_t x, int32_t y, int32_t w, int32_t h) {
   }
 }
 
-/* A tela que a GPU está mostrando, -1: nenhuma das duas. */
-static int shown(const Psx *p) {
+int psx_scene_shown(const Psx *p) {
   const PsxGpu *g = &p->gpu;
   if (g->disp_x != 0 || (g->disp_y != 0 && g->disp_y != PSX_SCREEN_H)) return -1;
   return g->disp_y ? 1 : 0;
 }
 
 uint32_t psx_scene_serial(const Psx *p) {
-  int b = shown(p);
+  int b = psx_scene_shown(p);
   return b >= 0 && p->host.scene ? p->host.scene->buf[b].serial : 0;
 }
 
@@ -200,17 +216,33 @@ static uint32_t rgba(uint32_t c) {
   return 0xFF000000u | (r << 3 | r >> 2) | (g << 3 | g >> 2) << 8 | (b << 3 | b >> 2) << 16;
 }
 
+/* A tela b saiu das listas de desenho do jogo e está à mostra? */
+static bool drawn(const Psx *p, int b) {
+  return b >= 0 && p->host.scene->buf[b].valid && !p->gpu.disp_off && !(p->gpu.disp_mode & 0x10);
+}
+
+bool psx_scene_marks(const Psx *p, int view, uint8_t *out) {
+  const struct PsxScene *s = p->host.scene;
+  int b = psx_scene_shown(p), w, h;
+  psx_gpu_display_size(p, &w, &h);
+  if (!s || !s->marks || w != PSX_SCREEN_W || h > PSX_SCREEN_H || !drawn(p, b)) return false;
+  if (view == PSX_VIEW_MID && !s->mid) return false;
+  int full = PSX_SCREEN_W + 2 * s->margin;
+  for (int y = 0; y < h; y++)
+    memcpy(out + y * full, &s->buf[b].marks[view][y * IMAGE_W + PSX_MARGIN_MAX - s->margin], (size_t)full);
+  return true;
+}
+
 void psx_scene_image(const Psx *p, int view, uint32_t *out, int *w, int *h) {
   const struct PsxScene *s = p->host.scene;
-  int e = s ? s->margin : 0, b = shown(p);
+  int e = s ? s->margin : 0, b = psx_scene_shown(p);
   psx_gpu_display_size(p, w, h);
   if (!s || *w != PSX_SCREEN_W || *h > PSX_SCREEN_H) {
     psx_gpu_display(p, out, *w);
     return;
   }
   const Buffer *f = b >= 0 ? &s->buf[b] : NULL;
-  bool direct = !f || !f->valid || p->gpu.disp_off || (p->gpu.disp_mode & 0x10) ||
-                (view == PSX_VIEW_FULL ? !f->frame.wide : !s->mid);
+  bool direct = !drawn(p, b) || (view == PSX_VIEW_FULL ? !f->frame.wide : !s->mid);
   int full = PSX_SCREEN_W + 2 * e;
   if (direct) {
     psx_gpu_display(p, out + e, full);

@@ -15,6 +15,7 @@
 #include "app/saved_game.h"
 #include "options/options.h"
 #include "psx.h"
+#include "psx_glow.h"
 #include "psx_training.h"
 
 #ifdef __cplusplus
@@ -37,9 +38,9 @@ typedef struct PsxGame {
   void (*init)(Psx *p, const Options *o); /* começo de cada partida */
   void (*leave)(void);
   void (*apply_option)(const Options *o, const char *key); /* uma "<id>.*" mudou no menu */
-  /* Pixels a mais de cada lado (0: tela original) e quadro do meio para os
-   * 120 fps. Tem que chamar psx_scene_config. */
-  void (*set_view)(Psx *p, int margin, bool mid);
+  /* Pixels a mais de cada lado (0: tela original), quadro do meio para os
+   * 120 fps e mapa de códigos para o brilho. Tem que chamar psx_scene_config. */
+  void (*set_view)(Psx *p, int margin, bool mid, bool marks);
   /* O que o módulo do jogo sabe do quadro em andamento vai junto com o estado,
    * ao lado dele. Ao carregar, side é NULL se o estado não tem essa parte. */
   size_t side_size;
@@ -70,6 +71,7 @@ typedef struct PsxGame {
   void (*cancel)(void); /* desiste do caminho */
 
   const PsxTraining *training; /* treino de chefes; NULL: não tem */
+  const PsxGlowGame *glow;     /* aprimoramentos visuais; NULL: não tem */
 } PsxGame;
 
 /* Roda o jogo até sair ou voltar ao hub. */

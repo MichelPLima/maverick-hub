@@ -41,24 +41,24 @@ static uint16_t ram16(const uint8_t *ram, int a) { return (uint16_t)(ram[a] | ra
  * docs/context/mmx1-brilho.md, "Objetos"): nos tiros dos inimigos ficam de
  * fora os objetos físicos; nas outras duas filas só entram os da lista. */
 static int category(uint16_t obj, const uint8_t *ram) {
-  if (obj == PLAYER_OBJ || obj == 0x0C38 || obj == 0x0C58 || obj == 0x0C78) return MMX_GLOW_PLAYER;
+  if (obj == PLAYER_OBJ || obj == 0x0C38 || obj == 0x0C58 || obj == 0x0C78) return GLOW_PLAYER;
   /* A Ride Armor com o X dentro conta como parte do X (aura e rastro). */
   if (obj >= RIDE_FIRST && obj < RIDE_END && ram[PLAYER_OBJ + PLAYER_STATE] == STATE_RIDE &&
       ram16(ram, obj + MMX_OBJ_X) == ram16(ram, PLAYER_OBJ + MMX_OBJ_X) &&
       ram16(ram, obj + MMX_OBJ_Y) == ram16(ram, PLAYER_OBJ + MMX_OBJ_Y)) {
     s_ride_obj = obj;
-    return MMX_GLOW_PLAYER;
+    return GLOW_PLAYER;
   }
-  if (obj == CHARGE_OBJ) return MMX_GLOW_CHARGE;
-  if (obj >= SHOT_FIRST && obj < SHOT_END) return MMX_GLOW_XSHOT;
+  if (obj == CHARGE_OBJ) return GLOW_CHARGE;
+  if (obj >= SHOT_FIRST && obj < SHOT_END) return GLOW_SHOT;
   uint8_t t = ram[obj + MMX_OBJ_TYPE];
   if (obj >= ESHOT_FIRST && obj < ESHOT_END && (obj - ESHOT_FIRST) % 0x40 == 0)
-    return t == 0x08 || t == 0x22 || t == 0x25 ? MMX_GLOW_NONE : MMX_GLOW_ESHOT; /* barril, pedra, paraquedas */
+    return t == 0x08 || t == 0x22 || t == 0x25 ? GLOW_NONE : GLOW_ESHOT; /* barril, pedra, paraquedas */
   if (obj >= ITEM_FIRST && obj < ITEM_END && (obj - ITEM_FIRST) % 0x30 == 0)
-    return t == 0x01 || t == 0x05 || t == 0x0B ? MMX_GLOW_ITEM : MMX_GLOW_NONE; /* cápsula, sub-tanque, coração */
+    return t == 0x01 || t == 0x05 || t == 0x0B ? GLOW_ITEM : GLOW_NONE; /* cápsula, sub-tanque, coração */
   if (obj >= FX_FIRST && obj < FX_END && (obj - FX_FIRST) % 0x20 == 0)
-    return t == 0x01 || t == 0x02 || t == 0x0B ? MMX_GLOW_FX : MMX_GLOW_NONE; /* faísca, explosão, estouro */
-  return MMX_GLOW_NONE;
+    return t == 0x01 || t == 0x02 || t == 0x0B ? GLOW_FX : GLOW_NONE; /* faísca, explosão, estouro */
+  return GLOW_NONE;
 }
 
 /* O X no dash (ou no pulo com a velocidade do dash). */
