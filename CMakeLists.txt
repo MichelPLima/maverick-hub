@@ -68,6 +68,7 @@ add_library(mmx_psx STATIC
   backends/psx/psx_gte.c
   backends/psx/psx_mdec.c
   backends/psx/psx_scene.c
+  backends/psx/psx_sio.c
   backends/psx/psx_spu.c)
 target_include_directories(mmx_psx PUBLIC backends/psx)
 target_link_libraries(mmx_psx PUBLIC mmx_core)

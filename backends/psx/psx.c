@@ -60,6 +60,7 @@ void psx_poll(Psx *p) {
       case PSX_EV_CD_SECTOR: psx_cd_sector_event(p); break;
       case PSX_EV_SPU: psx_spu_sync(p); break;
       case PSX_EV_CARD: psx_bios_card_event(p); break;
+      case PSX_EV_SIO: psx_sio_event(p); break;
       default: psx_dma_done(p, due - PSX_EV_DMA0); break;
     }
   }
@@ -112,9 +113,27 @@ void psx_reset(Psx *p) {
   psx_spu_reset(p);
   psx_cd_reset(p);
   psx_mdec_reset(p);
+  psx_sio_reset(p);
   psx_bios_reset(p);
   psx_event_set(p, PSX_EV_VBLANK, PSX_FRAME_CYCLES);
   recompute(p);
+}
+
+/* A versão 2 não tinha a porta dos controles: um evento e uma struct a menos. */
+bool psx_state_import(Psx *p, uint32_t version, const uint8_t *data, size_t size) {
+  if (version == PSX_STATE_VERSION) {
+    if (size != PSX_SAVE_BYTES) return false;
+    memcpy(p, data, size);
+    return true;
+  }
+  const size_t head = offsetof(Psx, ev_time) + PSX_EV_SIO * sizeof(uint64_t);
+  const size_t rest = offsetof(Psx, frame_start), tail = offsetof(Psx, sio0) - rest;
+  if (version != 2 || size < head + tail || size - head - tail >= 8) return false;
+  memcpy(p, data, head);
+  p->ev_time[PSX_EV_SIO] = UINT64_MAX;
+  memcpy((uint8_t *)p + rest, data + head, tail);
+  psx_sio_reset(p);
+  return true;
 }
 
 bool psx_load_exe(Psx *p, const uint8_t *exe, size_t size) {

@@ -38,6 +38,8 @@
  *     --hud center         com --wide, o HUD no lugar original
  *     --difficulty nome    a opção mmx4.difficulty
  *     --watch endereço[,endereço...]  escreve os bytes a cada mudança
+ *     --trace endereço[,endereço...]  escreve cada chamada (a0 a a3, ra); com
+ *                          --native, só as que passam pelo laço
  *     --log bios,cd,irq
  */
 #include <stdio.h>
@@ -404,7 +406,7 @@ static const struct {
 #define F(f) {#f, offsetof(Psx, f), sizeof(((Psx *)0)->f)}
     F(r),       F(hi),      F(lo),       F(pc),       F(sr),        F(cause), F(epc),   F(cycles), F(next_event),
     F(gte_d),   F(gte_c),   F(ram),      F(scratch),  F(vram),      F(card),  F(istat), F(imask),  F(ev_time),
-    F(spu_ram), F(timer),   F(dma),      F(dicr),     F(sio),       F(gpu),   F(spu),   F(cd),     F(mdec),
+    F(spu_ram), F(timer),   F(dma),      F(dicr),     F(sio),       F(sio0),     F(gpu),   F(spu),   F(cd),     F(mdec),
     F(k),       F(frame),   F(frame_start),
 #undef F
 };
@@ -447,6 +449,41 @@ static void find_divergence(Psx *nat, Psx *ref, const uint8_t *before) {
     }
   }
   printf("o passo a passo não achou a diferença\n");
+}
+
+/* --- chamadas a um endereço ----------------------------------------------------- */
+
+static uint32_t s_trace[32];
+static PsxBlockFn s_traced[32];
+static int n_trace;
+
+static bool parse_trace(const char *s) {
+  while (*s && n_trace < 32) {
+    char *end;
+    s_trace[n_trace++] = (uint32_t)strtoul(s, &end, 16);
+    if (end == s || (*end && *end != ',')) return false;
+    s = *end ? end + 1 : end;
+  }
+  return !*s;
+}
+static void on_trace(Psx *p) {
+  for (int i = 0; i < n_trace; i++) {
+    if ((s_trace[i] ^ p->pc) & 0x1FFFFFFFu) continue;
+    printf("%ld: %08X (%08X, %08X, %08X, %08X) de %08X\n", (long)p->frame, p->pc, p->r[4], p->r[5], p->r[6], p->r[7],
+           p->r[31]);
+    if (s_traced[i]) {
+      s_traced[i](p);
+      return;
+    }
+  }
+  psx_interp_block(p);
+}
+static void install_trace(PsxBlockFn *table) {
+  for (int i = 0; i < n_trace; i++) {
+    PsxBlockFn *at = &table[(s_trace[i] & (PSX_RAM_SIZE - 1)) >> 2];
+    if (*at != on_trace) s_traced[i] = *at;
+    *at = on_trace;
+  }
 }
 
 static const char *s_card_path;
@@ -494,6 +531,7 @@ int main(int argc, char **argv) {
     else if (!strcmp(a, "--marks")) s_marks = atoi(v) != 0;
     else if (!strcmp(a, "--objects")) s_objects = v, s_marks = true;
     else if (!strcmp(a, "--watch")) ok = parse_watch(v);
+    else if (!strcmp(a, "--trace")) ok = parse_trace(v);
     else if (!strcmp(a, "--difficulty")) mmx4_diff_set(v);
     else if (!strcmp(a, "--hud")) mmx4_view_set_hud_edge(strcmp(v, "center") != 0);
     else if (!strcmp(a, "--wav")) ok = (s_wav = fs_fopen(v, "wb")) != NULL;
@@ -550,19 +588,18 @@ int main(int argc, char **argv) {
   if (load) {
     size_t n;
     uint8_t *s = fs_read_all(load, &n, PSX_SAVE_BYTES);
-    if (!s || n != PSX_SAVE_BYTES) {
+    if (!s || (!psx_state_import(p, PSX_STATE_VERSION, s, n) && !psx_state_import(p, 2, s, n))) {
       fprintf(stderr, "estado inválido: %s\n", load);
       return 1;
     }
-    memcpy(p, s, n);
     free(s);
   }
   if (coverage) p->host.coverage = (uint8_t *)calloc(1, PSX_RAM_SIZE / 4);
   if (s_wav) wav_header();
+  PsxBlockFn *table = (PsxBlockFn *)calloc(PSX_RAM_SIZE / 4, sizeof(PsxBlockFn));
+  if (!table) return 1;
   if (native) {
 #ifdef MMX4_HAS_GEN
-    PsxBlockFn *table = (PsxBlockFn *)calloc(PSX_RAM_SIZE / 4, sizeof(PsxBlockFn));
-    if (!table) return 1;
     mmx4_gen_register(table);
     p->host.native = table;
     mmx4_install(table);
@@ -573,6 +610,10 @@ int main(int argc, char **argv) {
     fprintf(stderr, "sem código gerado neste build\n");
     return 2;
 #endif
+  }
+  if (n_trace) {
+    p->host.native = table;
+    install_trace(table);
   }
   if (s_wide || s_mid || s_marks) mmx4_view_set(p, s_wide, s_mid, s_marks);
   long tiles = 0, tiles_wrong = 0, off_pixels = 0, off_frames = 0, off_first = 0;

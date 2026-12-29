@@ -108,12 +108,11 @@ static bool state_load(const uint8_t *data, size_t size) {
   StateHead h;
   if (!data || size < sizeof(h)) return false;
   memcpy(&h, data, sizeof(h));
-  if (memcmp(h.magic, STATE_MAGIC, 4) != 0 || h.version != PSX_STATE_VERSION || h.size != PSX_SAVE_BYTES ||
-      size != sizeof(h) + PSX_SAVE_BYTES + h.side)
+  if (memcmp(h.magic, STATE_MAGIC, 4) != 0 || h.size > size || h.side > size || size != sizeof(h) + h.size + h.side ||
+      !psx_state_import(s_psx, h.version, data + sizeof(h), h.size))
     return false;
-  memcpy(s_psx, data + sizeof(h), PSX_SAVE_BYTES);
   bool side = h.side && h.side == s_game->side_size;
-  after_load(side ? data + sizeof(h) + PSX_SAVE_BYTES : NULL);
+  after_load(side ? data + sizeof(h) + h.size : NULL);
   s_hold = !s_psx->host.scene ? 0 : side ? 1 : 2;
   return true;
 }

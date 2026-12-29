@@ -329,7 +329,11 @@ uint32_t psx_io_read(Psx *p, uint32_t addr, int size) {
   if (w == 0x1F801810u) return psx_gpu_read(p);
   if (w == 0x1F801814u) return psx_gpu_stat(p);
   if (w == 0x1F801820u || w == 0x1F801824u) return psx_mdec_read(p, (w >> 2) & 1);
-  if (a >= 0x1F801040u && a < 0x1F801060u) return a == 0x1F801044u ? 5u : a == 0x1F801040u ? 0xFFu : part(p->sio[(w >> 2) & 7], a);
+  if (a >= 0x1F801040u && a < 0x1F801050u) {
+    uint32_t v = psx_sio_read(p, a & 15);
+    return size == 4 && (a & 15) == 8 ? v | psx_sio_read(p, 10) << 16 : v;
+  }
+  if (a >= 0x1F801050u && a < 0x1F801060u) return a == 0x1F801054u ? 5u : part(p->sio[(w >> 2) & 7], a);
   if (a >= 0x1F801000u && a < 0x1F801024u) return part(p->memctl[(w >> 2) & 15], a);
   if (w == 0x1F801060u) return p->ram_size;
   if (addr == 0xFFFE0130u) return p->cache_ctl;
@@ -387,7 +391,12 @@ void psx_io_write(Psx *p, uint32_t addr, uint32_t v, int size) {
     psx_mdec_write(p, (w >> 2) & 1, v);
     return;
   }
-  if (a >= 0x1F801040u && a < 0x1F801060u) {
+  if (a >= 0x1F801040u && a < 0x1F801050u) {
+    psx_sio_write(p, a & 15, v);
+    if (size == 4 && ((a & 15) == 8 || (a & 15) == 12)) psx_sio_write(p, (a & 15) + 2, v >> 16);
+    return;
+  }
+  if (a >= 0x1F801050u && a < 0x1F801060u) {
     p->sio[(w >> 2) & 7] = v;
     return;
   }

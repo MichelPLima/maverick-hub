@@ -53,7 +53,7 @@ enum {
 typedef enum PsxEventId {
   PSX_EV_VBLANK, PSX_EV_TMR0, PSX_EV_TMR1, PSX_EV_TMR2, PSX_EV_CD, PSX_EV_CD_SECTOR, PSX_EV_SPU,
   PSX_EV_DMA0, PSX_EV_DMA1, PSX_EV_DMA2, PSX_EV_DMA3, PSX_EV_DMA4, PSX_EV_DMA5, PSX_EV_DMA6,
-  PSX_EV_CARD, PSX_EV_COUNT
+  PSX_EV_CARD, PSX_EV_SIO, PSX_EV_COUNT
 } PsxEventId;
 
 /* Botões, na ordem do controle digital (bit em 1 = apertado). */
@@ -202,6 +202,20 @@ typedef struct PsxKernel {
   uint32_t heap_base, heap_size;
 } PsxKernel;
 
+/* Porta dos controles e o DualShock ligado nela (psx_sio.c). */
+typedef struct PsxSio {
+  uint16_t mode, ctrl, baud;
+  uint8_t tx, rx, shift; /* shift: o byte que está no fio */
+  bool tx_full, rx_full, irq;
+  uint8_t step;
+  uint8_t pos, cmd; /* conversa em andamento */
+  bool talking;
+  bool analog, config, next_config;
+  uint8_t reply[6], motor_map[6];
+  uint8_t motor[2]; /* o que o jogo pediu: pequeno (0 ou 1) e grande (0 a 255) */
+  uint64_t ack_until;
+} PsxSio;
+
 struct Psx;
 struct PsxScene; /* psx_scene.h */
 typedef void (*PsxBlockFn)(struct Psx *p);
@@ -252,6 +266,7 @@ typedef struct Psx {
   PsxCd cd;
   PsxMdec mdec;
   PsxKernel k;
+  PsxSio sio0;
 
   /* Os cartões ficam fora do save state: carregar um não desfaz o que o jogo
    * gravou no cartão. */
@@ -266,7 +281,9 @@ typedef struct Psx {
  * estrutura: mude a versão. */
 #define PSX_STATE_BYTES offsetof(Psx, host)
 #define PSX_SAVE_BYTES offsetof(Psx, card)
-#define PSX_STATE_VERSION 2
+#define PSX_STATE_VERSION 3
+/* Traz um estado gravado por esta versão ou por uma anterior. false: não dá. */
+bool psx_state_import(Psx *p, uint32_t version, const uint8_t *data, size_t size);
 
 /* --- console (psx.c) ------------------------------------------------------ */
 
@@ -491,6 +508,11 @@ uint32_t psx_mdec_read(Psx *p, uint32_t reg);
 void psx_mdec_write(Psx *p, uint32_t reg, uint32_t v);
 void psx_mdec_dma_in(Psx *p, uint32_t word);
 bool psx_mdec_dma_out(Psx *p, uint32_t *word); /* false: sem dados */
+
+void psx_sio_reset(Psx *p);
+uint32_t psx_sio_read(Psx *p, uint32_t reg);
+void psx_sio_write(Psx *p, uint32_t reg, uint32_t v);
+void psx_sio_event(Psx *p);
 
 /* Temporizadores e DMA (psx_bus.c) */
 void psx_timers_reset(Psx *p);
