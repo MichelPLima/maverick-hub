@@ -19,6 +19,8 @@
 extern "C" {
 #endif
 
+#define PSX_WHEEL_TANK 100
+
 typedef struct PsxGame {
   const char *id;    /* "mmx4" */
   const char *title; /* "Mega Man X4" */
@@ -42,6 +44,13 @@ typedef struct PsxGame {
   void (*side_save)(uint8_t *side);
   void (*after_load)(Psx *p, const uint8_t *side);
   void (*after_frame)(Psx *p); /* depois de cada quadro jogado */
+  /* Roda de armas (core/ui/wheel.h). update antes de cada quadro, com o
+   * analógico direito; select é o atalho das teclas (0 = a arma básica, 1 em
+   * diante, PSX_WHEEL_TANK = tanque de vida); draw por cima do jogo. */
+  bool (*wheel_enabled)(void);
+  void (*wheel_update)(const Psx *p, float x, float y);
+  void (*wheel_select)(const Psx *p, int slot);
+  void (*wheel_draw)(const Psx *p);
   /* Onde o jogo está ("Sky Lagoon"), para os save states. false: menus. */
   bool (*place)(const Psx *p, char *text, size_t n);
 } PsxGame;

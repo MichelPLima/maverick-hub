@@ -9,6 +9,7 @@
 #define X4_ENGINE 0x801721C0u
 #define X4_STAGE (X4_ENGINE + 0x0Cu)
 #define X4_AREA (X4_ENGINE + 0x0Du)
+#define X4_CHARACTER (X4_ENGINE + 0x43u) /* 0: X, 1: Zero */
 #define X4_BOSS_ON (X4_ENGINE + 0x24u) /* a barra de energia do chefe está na tela */
 
 #define X4_PLAYER 0x801418C8u
@@ -29,6 +30,8 @@
 #define X4_LAYOUT_SIZE 0x8013BD48u /* u16, largura x altura */
 #define X4_TILE_HEADS 0x8013E2F0u /* [2][6][8]: primeiro quadrado de cada lista do cenário */
 #define X4_TILE_MODES 0x80171EB0u /* [2][6][8]: comando de página de cada lista */
+
+#define X4_FRAME_COUNTER 0x80141BD8u /* quadros de jogo */
 
 /* scratchpad */
 #define X4_SP_BUFFER 0x1F800000u

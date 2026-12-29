@@ -2,6 +2,8 @@
 #include "ui/wheel.h"
 
 #include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "ui/theme.h"
@@ -162,4 +164,26 @@ void wheel_draw(const Wheel *w, const WheelSlot *slots, int n, float px, float p
   float ty = cy - reach - 11 * s;
   video_fill_rect(floorf(cx - tw * 0.5f) - 4 * s, ty - 3 * s, tw + 8 * s, 7 * ts + 6 * s, with_alpha(0x081028FFu, 0.75f * a));
   video_draw_text_styled(floorf(cx - tw * 0.5f), ty, ts, &theme_white, name);
+}
+
+int wheel_test(long frame, float *x, float *y) {
+  int chosen = -1;
+  for (const char *s = getenv("MMX_WHEEL_STICK"); s && *s;) {
+    long a, b;
+    float sx, sy;
+    if (sscanf(s, "%ld-%ld:%f:%f", &a, &b, &sx, &sy) == 4 && frame >= a && frame <= b) {
+      *x = sx;
+      *y = sy;
+    }
+    s = strchr(s, ',');
+    if (s) s++;
+  }
+  for (const char *s = getenv("MMX_WHEEL_AT"); s && *s;) {
+    long f;
+    int slot;
+    if (sscanf(s, "%ld:%d", &f, &slot) == 2 && f == frame) chosen = slot;
+    s = strchr(s, ',');
+    if (s) s++;
+  }
+  return chosen;
 }

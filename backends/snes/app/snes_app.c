@@ -120,6 +120,7 @@ extern Snes *snesrecomp_get_snes(void);
 #include "ui/perf_hud.h"
 #include "ui/save_icon.h"
 #include "ui/slots.h"
+#include "ui/wheel.h"
 #include "ui/theme.h"
 #include "video/video.h"
 
@@ -714,28 +715,6 @@ static bool rewind_test(long loop) {
     if (s) s++;
   }
   return false;
-}
-
-/* Testes: MMX_WHEEL_STICK="quadro-quadro:x:y,..." empurra o analógico direito
- * e MMX_WHEEL_AT="quadro:vaga,..." usa o atalho das teclas (100 = sub-tanque). */
-static void wheel_test(long frame, float *x, float *y) {
-  for (const char *s = getenv("MMX_WHEEL_STICK"); s && *s;) {
-    long a, b;
-    float sx, sy;
-    if (sscanf(s, "%ld-%ld:%f:%f", &a, &b, &sx, &sy) == 4 && frame >= a && frame <= b) {
-      *x = sx;
-      *y = sy;
-    }
-    s = strchr(s, ',');
-    if (s) s++;
-  }
-  for (const char *s = getenv("MMX_WHEEL_AT"); s && *s;) {
-    long f;
-    int slot;
-    if (sscanf(s, "%ld:%d", &f, &slot) == 2 && f == frame) g_game->wheel_select(slot);
-    s = strchr(s, ',');
-    if (s) s++;
-  }
 }
 
 static void take_screenshot(Frontend *fe) {
@@ -2150,7 +2129,8 @@ back_to_hub:
     if (g_game->wheel_update && !rewinding && !preparing) {
       float wx = 0, wy = 0;
       if (!headless) hub_input_right_stick(&wx, &wy);
-      wheel_test(frame, &wx, &wy);
+      int slot = wheel_test(frame, &wx, &wy);
+      if (slot >= 0) g_game->wheel_select(slot);
       g_game->wheel_update(wx, wy);
     }
     if (legacy_pad) recomp_input_update(); /* SNESRECOMP_PAD_SCRIPT do snesrecomp */

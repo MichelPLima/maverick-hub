@@ -73,7 +73,7 @@ target_compile_options(mmx_psx PRIVATE ${MMX_WARNINGS})
 
 # Melhorias do X4 que não dependem da interface: o hub e o psx-run usam.
 set(MMX4_HOOK_SOURCES games/mmx4/src/mmx4_diff.c games/mmx4/src/mmx4_view.c
-  games/mmx4/src/mmx4_wide.c)
+  games/mmx4/src/mmx4_wheel.c games/mmx4/src/mmx4_wide.c)
 if(MMX_BUILD_TOOLS)
   add_executable(psx-run tools/psx-run/main.c ${MMX4_HOOK_SOURCES})
   target_include_directories(psx-run PRIVATE games/mmx4/src)
@@ -190,7 +190,7 @@ if(MMX_BUILD_GAMES)
     games/mmx3/src/mmx3_game.c games/mmx3/src/mmx3_glow.c games/mmx3/src/mmx3_items.c
     games/mmx3/src/mmx3_scenery.c games/mmx3/src/mmx3_wide.c
     backends/psx/app/psx_app.c
-    games/mmx4/src/mmx4_game.c ${MMX4_HOOK_SOURCES})
+    games/mmx4/src/mmx4_game.c games/mmx4/src/mmx4_wheel_view.c ${MMX4_HOOK_SOURCES})
   if(ANDROID)
     # O SDLActivity carrega libmain.so e chama SDL_main.
     add_library(maverick-hub SHARED ${MMX_APP_SOURCES})

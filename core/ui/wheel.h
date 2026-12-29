@@ -45,6 +45,11 @@ void wheel_frame(uint32_t out[WHEEL_ICON * WHEEL_ICON]);
 /* A mesma com um tanque dentro. */
 void wheel_tank_icon(uint32_t out[WHEEL_ICON * WHEEL_ICON], const uint32_t *glyph, int gw, int gh);
 
+/* Testes: MMX_WHEEL_STICK="quadro-quadro:x:y,..." empurra o analógico direito;
+ * MMX_WHEEL_AT="quadro:vaga,..." usa o atalho das teclas (100 = sub-tanque).
+ * Devolve a vaga do atalho neste quadro, ou -1. */
+int wheel_test(long frame, float *x, float *y);
+
 #ifdef __cplusplus
 }
 #endif

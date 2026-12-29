@@ -6,12 +6,14 @@
 
 #include "mmx4_diff.h"
 #include "mmx4_view.h"
+#include "mmx4_wheel.h"
 #include "mmx4_wide.h"
 
 static inline void mmx4_install(PsxBlockFn *table) {
   mmx4_view_install(table);
   mmx4_wide_install(table);
   mmx4_diff_install(table);
+  mmx4_wheel_install(table);
 }
 
 #endif

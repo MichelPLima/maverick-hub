@@ -22,6 +22,7 @@
 #include "ui/perf_hud.h"
 #include "ui/remap.h"
 #include "ui/save_icon.h"
+#include "ui/wheel.h"
 #include "util/fs.h"
 #include "util/png.h"
 #include "util/sha256.h"
@@ -457,6 +458,8 @@ static void handle_action(Loop *l, InputAction a) {
     else if (fe_screen_action(fe, a)) fe->menu_open = false;
     return;
   }
+  if (a >= INPUT_ACTION_WEAPON_0 && a <= INPUT_ACTION_WEAPON_9 && s_game->wheel_select)
+    s_game->wheel_select(s_psx, (int)a - INPUT_ACTION_WEAPON_0);
   switch (a) {
   case INPUT_ACTION_MENU:
   case INPUT_ACTION_PAUSE:
@@ -476,6 +479,9 @@ static void handle_action(Loop *l, InputAction a) {
   }
   case INPUT_ACTION_SAVE_STATE: slot_save(fe_state_slot(fe)); break;
   case INPUT_ACTION_LOAD_STATE: slot_load(fe_state_slot(fe)); break;
+  case INPUT_ACTION_SUBTANK:
+    if (s_game->wheel_select) s_game->wheel_select(s_psx, PSX_WHEEL_TANK);
+    break;
   case INPUT_ACTION_NEXT_FILTER:
     fe_cycle_choice(fe, "video.filter", video_filter_names, VIDEO_FILTER_COUNT, VIDEO_FILTER_NEAREST);
     break;
@@ -534,6 +540,7 @@ static void present(Loop *l, long frame, bool rewinding) {
     int fw, fh;
     host_drawable_size(&fw, &fh);
     video_begin(fw, fh);
+    if (s_game->wheel_draw) s_game->wheel_draw(s_psx);
     if (menu_test) menu_draw(&l->fe->menu, l->fe->eff, fw, fh);
     save_icon_draw();
     if (rewinding) rewind_icon_draw(rewind_seconds());
@@ -577,7 +584,7 @@ static void loop(Loop *l) {
   }
   while (l->running) {
     touch_set_context(fe->menu_open ? TOUCH_CONTEXT_MENU : TOUCH_CONTEXT_GAME);
-    touch_set_wheel(false);
+    touch_set_wheel(s_game->wheel_enabled && s_game->wheel_enabled());
     touch_set_rewind(s_ring != NULL);
     InputAction actions[32];
     int n = host_poll(actions, 32);
@@ -602,6 +609,13 @@ static void loop(Loop *l) {
     if (pad_script_count()) buttons = (uint16_t)pad_script_held((int)frame + 1);
     s_psx->buttons[0] = buttons;
     turns++;
+    if (s_game->wheel_update && !rewinding) {
+      float wx = 0, wy = 0;
+      if (!run->headless) hub_input_right_stick(&wx, &wy);
+      int slot = wheel_test(frame, &wx, &wy);
+      if (slot >= 0) s_game->wheel_select(s_psx, slot);
+      s_game->wheel_update(s_psx, wx, wy);
+    }
 
     Uint64 t0 = SDL_GetPerformanceCounter();
     psx_run_frame(s_psx);

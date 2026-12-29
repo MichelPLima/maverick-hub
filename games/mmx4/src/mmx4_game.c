@@ -10,6 +10,7 @@
 #include "app/psx_game.h"
 #include "mmx4_install.h"
 #include "mmx4_rom_toml.h"
+#include "mmx4_wheel_view.h"
 #include "mmx_diff.h"
 
 #ifdef MMX4_HAS_GEN
@@ -30,6 +31,8 @@ static const MenuItem k_menu[] = {
     {MENU_ITEM_CHOICE, "120 fps", "video.interpolation", k_off_on, k_no_yes, 0, 0, NULL},
     {MENU_ITEM_CHOICE, "Carregamento rápido", "mmx4.fast_load", k_off_on, k_no_yes, 0, 0, NULL,
      "As telas de \"Now Loading\" passam bem mais depressa."},
+    {MENU_ITEM_CHOICE, "Roda de armas", "mmx4.weapon_wheel", k_off_on, k_no_yes, 0, 0, NULL,
+     "Analógico direito: troca de arma e usa sub-tanque sem pausar."},
 };
 
 /* --- opções ------------------------------------------------------------------- */
@@ -43,15 +46,26 @@ static void init(Psx *p, const Options *o) {
   mmx4_view_set_bars(options_get_bool(o, "mmx4.widescreen.bars", true));
   set_hud(o);
   mmx4_diff_set(options_get(o, "mmx4.difficulty", "normal"));
+  mmx4_wheel_reset();
+  mmx4_wheel_set_enabled(options_get_bool(o, "mmx4.weapon_wheel", false));
 }
 
 /* De volta ao hub: a próxima partida começa do zero. */
-static void leave(void) { mmx4_wide_set(0); }
+static void leave(void) {
+  mmx4_wide_set(0);
+  mmx4_wheel_set_enabled(false);
+}
+
+static void after_load(Psx *p, const uint8_t *side) {
+  mmx4_view_after_load(p, side);
+  mmx4_wheel_reset();
+}
 
 static void apply_option(const Options *o, const char *key) {
   const char *k = key + 5; /* depois de "mmx4." */
   if (strcmp(k, "widescreen.bars") == 0) mmx4_view_set_bars(options_get_bool(o, key, true));
   if (strcmp(k, "widescreen.hud") == 0) set_hud(o);
+  if (strcmp(k, "weapon_wheel") == 0) mmx4_wheel_set_enabled(options_get_bool(o, key, false));
   if (strcmp(k, "difficulty") == 0) mmx4_diff_set(options_get(o, key, "normal"));
 }
 
@@ -69,7 +83,11 @@ static PsxGame s_game = {
     .apply_option = apply_option,
     .set_view = set_view,
     .side_save = mmx4_view_side_save,
-    .after_load = mmx4_view_after_load,
+    .after_load = after_load,
+    .wheel_enabled = mmx4_wheel_enabled,
+    .wheel_update = mmx4_wheel_update,
+    .wheel_select = mmx4_wheel_select,
+    .wheel_draw = mmx4_wheel_draw,
 };
 
 static AppResult run(const AppRun *r) {
