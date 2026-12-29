@@ -8,6 +8,10 @@ quadros. A energia fica cheia, para a partida não acabar no meio.
     python games/mmx4/scripts/compare.py [--jobs 8] [--frames 1500]
         [--only 4.1] [--who x|zero] [--checkpoints first|last|all]
         [--shots pasta] [--coverage pasta] [--seed 1]
+        [--view] [--extra "--wide 53 --mid 1"]
+
+--view só roda o código gerado (rápido), para ver as telas ou conferir as
+melhorias; --extra passa mais opções ao psx-run.
 
 Sai com 1 se algum caso divergir.
 """
@@ -36,11 +40,13 @@ def run(args, case):
     who, stage, area, point = case
     name = f'{who}-{stage:X}-{area}-{point:02d}'
     end = START + args.frames
-    cmd = [str(args.exe), str(args.disc), '--load', str(args.tmp / f'{who}.sav'), '--compare', '1', '--frames', str(end),
+    cmd = [str(args.exe), str(args.disc), '--load', str(args.tmp / f'{who}.sav'), '--native' if args.view else '--compare', '1', '--frames', str(end),
            '--poke', f'{WARP}:801721CC={stage:02X},801721CD={area:02X},801721C0=00000004',
-           # o jogo zera o checkpoint ao pedir a fase e só o lê no fim da carga
-           '--poke', f'{WARP + 2}-{START - 100}:801721DD={point:02X}',
+           # o jogo zera o checkpoint ao pedir a fase e só o lê no fim da carga,
+           # perto do quadro WARP + 750
+           '--poke', f'{WARP + 2}-{START}:801721DD={point:02X}',
            '--poke', f'{WARP}-{end}:80141924=20', '--monkey', f'{START}:{args.seed}']
+    cmd += args.extra.split()
     if args.shots:
         cmd += ['--shot', f'{START + 60}-{end}/{args.every}:{args.shots / name}']
     if args.coverage:
@@ -72,6 +78,8 @@ def main():
     ap.add_argument('--every', type=int, default=300)
     ap.add_argument('--coverage', type=pathlib.Path)
     ap.add_argument('--seed', type=int, default=1)
+    ap.add_argument('--view', action='store_true')
+    ap.add_argument('--extra', default='')
     args = ap.parse_args()
     for d in (args.shots, args.coverage):
         if d:

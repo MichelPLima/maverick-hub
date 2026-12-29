@@ -24,6 +24,10 @@
  *     --compare 1          roda também no interpretador e para na primeira
  *                          diferença de estado (sai com 3)
  *     --compare-from N     o mesmo, comparando só do quadro N em diante
+ *     --wide N             margem de widescreen de N pixels (só o X4)
+ *     --wide-objects 0     com --wide, objetos nascem e somem como no original
+ *     --mid 1              desenha também o quadro do meio; --shot grava os dois
+ *     --hud center         com --wide, o HUD no lugar original
  *     --log bios,cd,irq
  */
 #include <stdio.h>
@@ -31,8 +35,11 @@
 #include <string.h>
 
 #include "input/pad_script.h"
+#include "mmx4_view.h"
+#include "mmx4_wide.h"
 #include "psx.h"
 #include "psx_disc.h"
+#include "psx_scene.h"
 #include "util/fs.h"
 #include "util/png.h"
 
@@ -45,6 +52,9 @@ typedef struct At {
 } At;
 #define MAX_AT 32
 static At s_shot[MAX_AT], s_vram[MAX_AT], s_save[MAX_AT], s_ram[MAX_AT], s_poke[MAX_AT], s_monkey[MAX_AT];
+static int s_wide;
+static bool s_wide_objects = true;
+static bool s_mid;
 static int n_shot, n_vram, n_save, n_ram, n_poke, n_monkey;
 
 static bool parse_at(At *list, int *n, const char *s) {
@@ -102,12 +112,30 @@ static uint32_t monkey_buttons(long frame) {
   return held | (shoot ? 1u << PSX_SQUARE : 0);
 }
 
-static uint32_t s_img[640 * 512];
+static uint32_t s_img[640 * 512], s_native[640 * 512];
+
+/* Com --wide: o meio da imagem larga é a tela do console, menos o HUD
+ * deslocado e o que as melhorias põem na tela. Devolve os pixels diferentes. */
+static long wide_diff(const Psx *p) {
+  int w, h, nw, nh;
+  long n = 0;
+  psx_scene_image(p, PSX_VIEW_FULL, s_img, &w, &h);
+  psx_gpu_display_size(p, &nw, &nh);
+  psx_gpu_display(p, s_native, nw);
+  for (int y = 0; y < h; y++)
+    for (int x = 0; x < nw; x++) n += s_img[y * w + (w - nw) / 2 + x] != s_native[y * nw + x];
+  return n;
+}
+
 static void shot(const Psx *p, const char *prefix, long frame) {
   char path[1024];
   int w, h;
-  psx_gpu_display_size(p, &w, &h);
-  psx_gpu_display(p, s_img, w);
+  if (s_mid) {
+    psx_scene_image(p, PSX_VIEW_MID, s_img, &w, &h);
+    snprintf(path, sizeof(path), "%s_%05ld_mid.png", prefix, frame);
+    png_write_rgba(path, s_img, w, h);
+  }
+  psx_scene_image(p, PSX_VIEW_FULL, s_img, &w, &h);
   snprintf(path, sizeof(path), "%s_%05ld.png", prefix, frame);
   png_write_rgba(path, s_img, w, h);
 }
@@ -252,6 +280,10 @@ int main(int argc, char **argv) {
     else if (!strcmp(a, "--native")) native = atoi(v) != 0;
     else if (!strcmp(a, "--compare")) native = compare = atoi(v) != 0;
     else if (!strcmp(a, "--compare-from")) native = compare = true, compare_from = atol(v);
+    else if (!strcmp(a, "--wide")) s_wide = atoi(v);
+    else if (!strcmp(a, "--wide-objects")) s_wide_objects = atoi(v) != 0;
+    else if (!strcmp(a, "--mid")) s_mid = atoi(v) != 0;
+    else if (!strcmp(a, "--hud")) mmx4_view_set_hud_edge(strcmp(v, "center") != 0);
     else if (!strcmp(a, "--wav")) ok = (s_wav = fs_fopen(v, "wb")) != NULL;
     else if (!strcmp(a, "--log")) {
       p->host.log_bios = strstr(v, "bios") != NULL;
@@ -316,11 +348,18 @@ int main(int argc, char **argv) {
     if (!table) return 1;
     mmx4_gen_register(table);
     p->host.native = table;
+    if (s_wide || s_mid) mmx4_view_install(table);
+    if (s_wide && s_wide_objects) {
+      mmx4_wide_install(table);
+      mmx4_wide_set(s_wide);
+    }
 #else
     fprintf(stderr, "sem código gerado neste build\n");
     return 2;
 #endif
   }
+  if (s_wide || s_mid) mmx4_view_set(p, s_wide, s_mid);
+  long tiles = 0, tiles_wrong = 0, off_pixels = 0, off_frames = 0, off_first = 0;
   Psx *ref = NULL;
   uint8_t *before = NULL;
   if (compare) {
@@ -336,6 +375,7 @@ int main(int argc, char **argv) {
     if (check && !compared) {
       memcpy(ref, p, sizeof(Psx));
       ref->host.native = NULL;
+      ref->host.scene = NULL;
       ref->host.tty = NULL;
       ref->host.card_changed = NULL;
     }
@@ -360,6 +400,12 @@ int main(int argc, char **argv) {
       result = 3;
       break;
     }
+    if (s_wide) {
+      mmx4_view_check(p, &tiles, &tiles_wrong);
+      long n = wide_diff(p);
+      off_pixels += n;
+      if (n && !off_frames++) off_first = f;
+    }
     if (s_wav) {
       fwrite(p->host.audio, 4, (size_t)p->host.audio_frames, s_wav);
       s_wav_frames += (uint32_t)p->host.audio_frames;
@@ -376,6 +422,9 @@ int main(int argc, char **argv) {
   }
   printf("fim: quadro %llu, pc %08X, %llu blocos interpretados, %llu nativos\n", (unsigned long long)p->frame, p->pc,
          (unsigned long long)p->host.interp_blocks, (unsigned long long)p->host.native_blocks);
+  if (s_wide)
+    printf("widescreen: %ld de %ld quadrados do mapa diferentes; meio diferente da tela em %ld quadros (desde %ld), %ld pixels\n",
+           tiles_wrong, tiles, off_frames, off_first, off_pixels);
   if (ref && !result) printf("comparação: 0 divergências em %ld quadros\n", compared);
   if (coverage) {
     FILE *f = fs_fopen(coverage, "w");

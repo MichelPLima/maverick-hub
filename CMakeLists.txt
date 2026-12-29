@@ -65,13 +65,16 @@ add_library(mmx_psx STATIC
   backends/psx/psx_gpu.c
   backends/psx/psx_gte.c
   backends/psx/psx_mdec.c
+  backends/psx/psx_scene.c
   backends/psx/psx_spu.c)
 target_include_directories(mmx_psx PUBLIC backends/psx)
 target_link_libraries(mmx_psx PUBLIC mmx_core)
 target_compile_options(mmx_psx PRIVATE ${MMX_WARNINGS})
 
 if(MMX_BUILD_TOOLS)
-  add_executable(psx-run tools/psx-run/main.c)
+  add_executable(psx-run tools/psx-run/main.c games/mmx4/src/mmx4_view.c
+    games/mmx4/src/mmx4_wide.c)
+  target_include_directories(psx-run PRIVATE games/mmx4/src)
   target_link_libraries(psx-run PRIVATE mmx_psx)
   target_compile_options(psx-run PRIVATE ${MMX_WARNINGS})
 endif()
@@ -185,7 +188,7 @@ if(MMX_BUILD_GAMES)
     games/mmx3/src/mmx3_game.c games/mmx3/src/mmx3_glow.c games/mmx3/src/mmx3_items.c
     games/mmx3/src/mmx3_scenery.c games/mmx3/src/mmx3_wide.c
     backends/psx/app/psx_app.c
-    games/mmx4/src/mmx4_game.c)
+    games/mmx4/src/mmx4_game.c games/mmx4/src/mmx4_view.c games/mmx4/src/mmx4_wide.c)
   if(ANDROID)
     # O SDLActivity carrega libmain.so e chama SDL_main.
     add_library(maverick-hub SHARED ${MMX_APP_SOURCES})

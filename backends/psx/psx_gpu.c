@@ -5,6 +5,7 @@
  * pública (psx-spx).
  */
 #include "psx.h"
+#include "psx_scene.h"
 
 enum { GP0_IDLE, GP0_PARAMS, GP0_UPLOAD, GP0_DOWNLOAD, GP0_POLYLINE };
 
@@ -109,8 +110,8 @@ static inline bool shade(const Psx *p, const Prim *q, int32_t x, int32_t y, cons
   return true;
 }
 
-static inline void put(Psx *p, const Prim *q, int32_t x, int32_t y, uint16_t col, bool semi) {
-  uint16_t *dst = &PIX(p, x, y);
+static inline void put(const PsxTarget *to, const Prim *q, int32_t x, int32_t y, uint16_t col, bool semi) {
+  uint16_t *dst = &to->px[to->org + y * to->pitch + x];
   if (*dst & q->check_mask) return;
   if (semi) col = blend(*dst, col, q->blend);
   *dst = col | q->set_mask;
@@ -123,8 +124,7 @@ static inline int32_t ceil_div(int64_t num, int64_t den) {
   return (int32_t)r;
 }
 
-static void triangle(Psx *p, const Prim *q, const Vert *a, const Vert *b, const Vert *c) {
-  const PsxGpu *g = &p->gpu;
+static void triangle(const Psx *p, const PsxTarget *to, const Prim *q, const Vert *a, const Vert *b, const Vert *c) {
   const Vert *t;
   int32_t x0 = min3(a->x, b->x, c->x), x1 = max3(a->x, b->x, c->x);
   int32_t y0 = min3(a->y, b->y, c->y), y1 = max3(a->y, b->y, c->y);
@@ -154,8 +154,8 @@ static void triangle(Psx *p, const Prim *q, const Vert *a, const Vert *b, const 
   if (v2->y < v1->y) SWAP(v1, v2);
   if (v1->y < v0->y) SWAP(v0, v1);
 #undef SWAP
-  int32_t top = y0 > g->clip_y0 ? y0 : g->clip_y0;
-  int32_t bottom = y1 < g->clip_y1 + 1 ? y1 : g->clip_y1 + 1;
+  int32_t top = y0 > to->y0 ? y0 : to->y0;
+  int32_t bottom = y1 < to->y1 + 1 ? y1 : to->y1 + 1;
   for (int32_t y = top; y < bottom; y++) {
     /* Aresta longa (v0 a v2) e a curta desta linha. */
     int32_t xl = ceil_div((int64_t)(v2->x - v0->x) * (y - v0->y), v2->y - v0->y) + v0->x, xr;
@@ -166,8 +166,8 @@ static void triangle(Psx *p, const Prim *q, const Vert *a, const Vert *b, const 
       xl = xr;
       xr = s;
     }
-    if (xl < g->clip_x0) xl = g->clip_x0;
-    if (xr > g->clip_x1 + 1) xr = g->clip_x1 + 1;
+    if (xl < to->x0) xl = to->x0;
+    if (xr > to->x1 + 1) xr = to->x1 + 1;
     if (xl >= xr) continue;
     int32_t at[5];
     for (int i = 0; i < 5; i++)
@@ -180,7 +180,7 @@ static void triangle(Psx *p, const Prim *q, const Vert *a, const Vert *b, const 
         int32_t k = at[i] >> 16;
         col[i] = k < 0 ? 0 : k > 255 ? 255 : k;
       }
-      if (shade(p, q, x, y, col, (uint32_t)(at[3] >> 16), (uint32_t)(at[4] >> 16), &out, &semi)) put(p, q, x, y, out, semi);
+      if (shade(p, q, x, y, col, (uint32_t)(at[3] >> 16), (uint32_t)(at[4] >> 16), &out, &semi)) put(to, q, x, y, out, semi);
       for (int i = 0; i < 5; i++) at[i] = (int32_t)((uint32_t)at[i] + (uint32_t)dx[i]);
     }
   }
@@ -196,7 +196,29 @@ static void pos_of(const Psx *p, Vert *v, uint32_t w) {
   v->y = s11((uint32_t)(s11(w >> 16) + p->gpu.off_y));
 }
 
-static void draw_poly(Psx *p) {
+/* Uma primitiva lisa que cobre a tela de lado a lado (fundo, clarão, escurecer)
+ * cobre também as margens da imagem larga. */
+static void grow_sides(const PsxTarget *to, uint32_t cmd, uint32_t mode, int32_t *l, int32_t *r) {
+  bool lighter = (cmd & 2) && ((mode >> 5) & 1); /* soma: não pode clarear a tarja */
+  *l = to->grow - (lighter ? to->bar_l : 0);
+  *r = to->grow - (lighter ? to->bar_r : 0);
+}
+static void grow_poly(const PsxTarget *to, Vert *v, int n, uint32_t cmd, uint32_t mode) {
+  int32_t lo = v[0].x, hi = v[0].x;
+  for (int i = 1; i < n; i++) {
+    if (v[i].x < lo) lo = v[i].x;
+    if (v[i].x > hi) hi = v[i].x;
+  }
+  if (lo > to->left || hi < to->right) return;
+  int32_t l, r;
+  grow_sides(to, cmd, mode, &l, &r);
+  for (int i = 0; i < n; i++) {
+    if (v[i].x <= to->left) v[i].x -= l;
+    else if (v[i].x >= to->right) v[i].x += r;
+  }
+}
+
+static void draw_poly(Psx *p, const PsxTarget *to) {
   PsxGpu *g = &p->gpu;
   const uint32_t *f = g->fifo;
   uint32_t cmd = f[0] >> 24;
@@ -220,11 +242,33 @@ static void draw_poly(Psx *p) {
   }
   prim_init(p, &q, cmd, g->mode, clut);
   q.dither = (g->mode & 0x200u) && (gouraud || (tex && !q.raw));
-  triangle(p, &q, &v[0], &v[1], &v[2]);
-  if (quad) triangle(p, &q, &v[1], &v[2], &v[3]);
+  if (to->grow && !tex) grow_poly(to, v, n, cmd, g->mode);
+  for (int k = 0; k < n; k++) {
+    v[k].x += to->dx;
+    v[k].y += to->dy;
+  }
+  triangle(p, to, &q, &v[0], &v[1], &v[2]);
+  if (quad) triangle(p, to, &q, &v[1], &v[2], &v[3]);
 }
 
-static void draw_rect(Psx *p) {
+/* Um retângulo de textura ou liso, com o canto em v. */
+static void rect(const Psx *p, const PsxTarget *to, const Prim *q, const Vert *v, int32_t w, int32_t h, int32_t du,
+                 int32_t dv) {
+  for (int32_t y = 0; y < h; y++) {
+    int32_t py = v->y + y;
+    if (py < to->y0 || py > to->y1) continue;
+    int32_t first = to->x0 > v->x ? to->x0 - v->x : 0;
+    int32_t last = to->x1 - v->x + 1 < w ? to->x1 - v->x + 1 : w;
+    for (int32_t x = first; x < last; x++) {
+      uint16_t out;
+      bool semi;
+      if (shade(p, q, v->x + x, py, v->c, (uint32_t)(v->u + x * du), (uint32_t)(v->v + y * dv), &out, &semi))
+        put(to, q, v->x + x, py, out, semi);
+    }
+  }
+}
+
+static void draw_rect(Psx *p, const PsxTarget *to) {
   PsxGpu *g = &p->gpu;
   const uint32_t *f = g->fifo;
   uint32_t cmd = f[0] >> 24, i = 2, clut = 0;
@@ -246,23 +290,27 @@ static void draw_rect(Psx *p) {
     case 2: w = h = 8; break;
     default: w = h = 16; break;
   }
-  prim_init(p, &q, cmd, g->mode, clut);
-  int32_t du = g->rect_flip_x ? -1 : 1, dv = g->rect_flip_y ? -1 : 1;
-  for (int32_t y = 0; y < h; y++) {
-    int32_t py = v.y + y;
-    if (py < g->clip_y0 || py > g->clip_y1) continue;
-    int32_t first = g->clip_x0 > v.x ? g->clip_x0 - v.x : 0;
-    int32_t last = g->clip_x1 - v.x + 1 < w ? g->clip_x1 - v.x + 1 : w;
-    for (int32_t x = first; x < last; x++) {
-      uint16_t out;
-      bool semi;
-      if (shade(p, &q, v.x + x, py, v.c, (uint32_t)(v.u + x * du), (uint32_t)(v.v + y * dv), &out, &semi))
-        put(p, &q, v.x + x, py, out, semi);
-    }
+  if (to->grow && !(cmd & 4) && v.x <= to->left && v.x + w >= to->right) {
+    int32_t l, r;
+    grow_sides(to, cmd, g->mode, &l, &r);
+    v.x -= l;
+    w += l + r;
   }
+  v.x += to->dx;
+  v.y += to->dy;
+  prim_init(p, &q, cmd, g->mode, clut);
+  rect(p, to, &q, &v, w, h, g->rect_flip_x ? -1 : 1, g->rect_flip_y ? -1 : 1);
 }
 
-static void draw_line(Psx *p, uint32_t cmd, uint32_t c0, uint32_t p0, uint32_t c1, uint32_t p1) {
+void psx_raster_sprite(const Psx *p, const PsxTarget *to, int32_t x, int32_t y, int32_t size, uint32_t uv_clut,
+                       uint32_t mode, bool semi) {
+  Vert v = {x + to->dx, y + to->dy, {128, 128, 128}, (int32_t)(uv_clut & 255), (int32_t)((uv_clut >> 8) & 255)};
+  Prim q;
+  prim_init(p, &q, semi ? 0x67u : 0x65u, mode, uv_clut >> 16);
+  rect(p, to, &q, &v, size, size, 1, 1);
+}
+
+static void draw_line(Psx *p, const PsxTarget *to, uint32_t cmd, uint32_t c0, uint32_t p0, uint32_t c1, uint32_t p1) {
   PsxGpu *g = &p->gpu;
   Vert a, b;
   Prim q;
@@ -270,6 +318,10 @@ static void draw_line(Psx *p, uint32_t cmd, uint32_t c0, uint32_t p0, uint32_t c
   color_of(&b, (cmd & 0x10) ? c1 : c0);
   pos_of(p, &a, p0);
   pos_of(p, &b, p1);
+  a.x += to->dx;
+  a.y += to->dy;
+  b.x += to->dx;
+  b.y += to->dy;
   int32_t dx = b.x - a.x, dy = b.y - a.y;
   int32_t ax = dx < 0 ? -dx : dx, ay = dy < 0 ? -dy : dy, n = ax > ay ? ax : ay;
   if (ax >= 1024 || ay >= 512) return;
@@ -280,12 +332,33 @@ static void draw_line(Psx *p, uint32_t cmd, uint32_t c0, uint32_t p0, uint32_t c
     int32_t den = n ? n : 1, col[3];
     int32_t x = a.x + (int32_t)((dx * (int64_t)i + (dx < 0 ? -half : half)) / den);
     int32_t y = a.y + (int32_t)((dy * (int64_t)i + (dy < 0 ? -half : half)) / den);
-    if (x < g->clip_x0 || x > g->clip_x1 || y < g->clip_y0 || y > g->clip_y1) continue;
+    if (x < to->x0 || x > to->x1 || y < to->y0 || y > to->y1) continue;
     for (int k = 0; k < 3; k++) col[k] = a.c[k] + (int32_t)((b.c[k] - a.c[k]) * (int64_t)i / den);
     uint16_t out;
     bool semi;
-    if (shade(p, &q, x, y, col, 0, 0, &out, &semi)) put(p, &q, x, y, out, semi);
+    if (shade(p, &q, x, y, col, 0, 0, &out, &semi)) put(to, &q, x, y, out, semi);
   }
+}
+
+/* A VRAM, com o recorte e sem deslocamento: o que o console faz. */
+static PsxTarget vram_target(Psx *p) {
+  const PsxGpu *g = &p->gpu;
+  PsxTarget t = {.px = p->vram, .pitch = PSX_VRAM_W, .x0 = g->clip_x0, .y0 = g->clip_y0, .x1 = g->clip_x1, .y1 = g->clip_y1};
+  return t;
+}
+
+/* Faz a primitiva da fila na VRAM e nas imagens à parte (psx_scene.c). */
+static void draw_to(Psx *p, const PsxTarget *to, uint32_t cmd, const uint32_t line[4]) {
+  if (cmd < 0x40) draw_poly(p, to);
+  else if (cmd < 0x60) draw_line(p, to, cmd, line[0], line[1], line[2], line[3]);
+  else draw_rect(p, to);
+}
+static void draw(Psx *p, uint32_t cmd, const uint32_t line[4]) {
+  PsxTarget t = vram_target(p), extra[PSX_VIEWS];
+  draw_to(p, &t, cmd, line);
+  if (!p->host.scene) return;
+  int n = psx_scene_targets(p, extra);
+  for (int i = 0; i < n; i++) draw_to(p, &extra[i], cmd, line);
 }
 
 static void fill_vram(Psx *p) {
@@ -294,6 +367,7 @@ static void fill_vram(Psx *p) {
   uint16_t c = (uint16_t)(((f[0] >> 3) & 31) | (((f[0] >> 11) & 31) << 5) | (((f[0] >> 19) & 31) << 10));
   for (uint32_t j = 0; j < h; j++)
     for (uint32_t i = 0; i < w; i++) PIX(p, x + i, y + j) = c;
+  if (p->host.scene) psx_scene_fill(p, (int32_t)x, (int32_t)y, (int32_t)w, (int32_t)h, c);
 }
 
 static void copy_vram(Psx *p) {
@@ -309,6 +383,7 @@ static void copy_vram(Psx *p) {
       if (!(*d & check)) *d = line[i] | set;
     }
   }
+  if (p->host.scene) psx_scene_copied(p, (int32_t)dx, (int32_t)dy, (int32_t)w, (int32_t)h);
 }
 
 static void begin_transfer(Psx *p, uint8_t state) {
@@ -333,7 +408,11 @@ static void upload_word(Psx *p, uint32_t v) {
   for (int i = 0; i < 2; i++) {
     uint16_t *d = &PIX(p, g->xfer_x + g->xfer_cx, g->xfer_y + g->xfer_cy);
     if (!(*d & check)) *d = (uint16_t)(v >> (16 * i)) | set;
-    if (!transfer_next(g)) return;
+    if (!transfer_next(g)) {
+      if (p->host.scene)
+        psx_scene_copied(p, (int32_t)g->xfer_x, (int32_t)g->xfer_y, (int32_t)g->xfer_w, (int32_t)g->xfer_h);
+      return;
+    }
   }
 }
 
@@ -375,6 +454,7 @@ static void gp0_env(Psx *p, uint32_t cmd, uint32_t v) {
     case 0xE5:
       g->off_x = s11(v);
       g->off_y = s11(v >> 11);
+      if (p->host.scene) psx_scene_begin(p);
       break;
     case 0xE6: g->stat_extra = (g->stat_extra & ~0x1800u) | ((v & 3) << 11); break;
     case 0x1F:
@@ -391,18 +471,19 @@ static void gp0_run(Psx *p) {
   g->state = GP0_IDLE;
   if (cmd == 0x02) fill_vram(p);
   else if (cmd < 0x20) gp0_env(p, cmd, g->fifo[0]);
-  else if (cmd < 0x40) draw_poly(p);
+  else if (cmd < 0x40) draw(p, cmd, NULL);
   else if (cmd < 0x60) {
     bool gouraud = cmd & 0x10;
     uint32_t c1 = gouraud ? g->fifo[2] : g->fifo[0], p1 = g->fifo[gouraud ? 3 : 2];
-    draw_line(p, cmd, g->fifo[0], g->fifo[1], c1, p1);
+    const uint32_t line[4] = {g->fifo[0], g->fifo[1], c1, p1};
+    draw(p, cmd, line);
     if (cmd & 8) {
       g->line_color = c1;
       g->line_xy = p1;
       g->line_has_prev = false; /* espera a cor do próximo ponto */
       g->state = GP0_POLYLINE;
     }
-  } else if (cmd < 0x80) draw_rect(p);
+  } else if (cmd < 0x80) draw(p, cmd, NULL);
   else if (cmd < 0xA0) copy_vram(p);
   else if (cmd < 0xC0) begin_transfer(p, GP0_UPLOAD);
   else if (cmd < 0xE0) begin_transfer(p, GP0_DOWNLOAD);
@@ -422,7 +503,8 @@ static void polyline_word(Psx *p, uint32_t v) {
     return;
   }
   uint32_t c1 = gouraud ? g->fifo[0] : g->line_color;
-  draw_line(p, g->cmd, g->line_color, g->line_xy, c1, v);
+  const uint32_t line[4] = {g->line_color, g->line_xy, c1, v};
+  draw(p, g->cmd, line);
   g->line_color = c1;
   g->line_xy = v;
   g->line_has_prev = false;

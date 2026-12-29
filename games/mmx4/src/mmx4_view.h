@@ -1,0 +1,21 @@
+/*
+ * O que as imagens à parte (backends/psx/psx_scene.h) precisam saber do X4:
+ * de quem é cada primitiva, quanto ela andou desde o quadro anterior e o
+ * cenário que falta nas margens. Só observa: o jogo não muda.
+ */
+#ifndef MMX4_VIEW_H
+#define MMX4_VIEW_H
+
+#include "psx.h"
+
+/* Põe os ganchos na tabela de blocos do console. */
+void mmx4_view_install(PsxBlockFn *table);
+/* Margem de cada lado (0: tela original) e quadro do meio. */
+void mmx4_view_set(Psx *p, int margin, bool mid);
+void mmx4_view_set_hud_edge(bool edge);
+void mmx4_view_set_bars(bool bars);
+void mmx4_view_after_load(Psx *p);
+/* Testes: quadrados do cenário conferidos contra os do jogo, e diferentes. */
+void mmx4_view_check(const Psx *p, long *tiles, long *wrong);
+
+#endif

@@ -203,6 +203,7 @@ typedef struct PsxKernel {
 } PsxKernel;
 
 struct Psx;
+struct PsxScene; /* psx_scene.h */
 typedef void (*PsxBlockFn)(struct Psx *p);
 
 /* O que não é estado do console. */
@@ -220,6 +221,7 @@ typedef struct PsxHost {
   uint64_t native_blocks, interp_blocks; /* estatística */
   uint8_t *coverage; /* um byte por palavra da RAM: bloco começado ali pelo interpretador */
   bool log_bios, log_cd, log_irq;
+  struct PsxScene *scene; /* imagens à parte (widescreen e quadro do meio), ou NULL */
   bool frame_done;
 } PsxHost;
 

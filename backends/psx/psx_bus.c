@@ -2,6 +2,7 @@
  * Registradores dos aparelhos (1F801000 a 1F802FFF), temporizadores e DMA.
  */
 #include "psx.h"
+#include "psx_scene.h"
 
 /* --- temporizadores --------------------------------------------------------- */
 
@@ -191,11 +192,13 @@ static void dma_run(Psx *p, int ch) {
         cost = 0;
         for (uint32_t guard = 0; guard < 0x100000u; guard++) {
           uint32_t head = ram32(p, a), n = head >> 24;
+          if (p->host.scene) psx_scene_node(p, a);
           for (uint32_t i = 1; i <= n; i++) psx_gpu_gp0(p, ram32(p, a + i * 4));
           cost += n + 1;
           if (head & 0x800000u) break;
           a = head & 0x1FFFFCu;
         }
+        if (p->host.scene) psx_scene_node(p, 0);
         d->madr = 0xFFFFFFu;
       } else if (d->chcr & 1) {
         for (uint32_t i = 0; i < words; i++, a += step) psx_gpu_gp0(p, ram32(p, a));

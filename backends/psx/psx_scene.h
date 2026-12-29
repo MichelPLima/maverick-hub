@@ -1,0 +1,91 @@
+/*
+ * Imagens à parte da tela do jogo: a larga (widescreen) e a do meio entre
+ * dois quadros (120 fps).
+ *
+ * Cada comando de desenho que cai numa das duas telas que o jogo alterna na
+ * VRAM também é feito, na mesma hora e com as mesmas texturas, nestas
+ * imagens. A VRAM e o estado do console ficam iguais aos do original: nada
+ * daqui entra no save state.
+ *
+ * O jogo diz, por ganchos, se as margens valem neste quadro, quanto cada
+ * primitiva anda e desenha o cenário que falta nas margens.
+ */
+#ifndef MMX_BACKENDS_PSX_SCENE_H
+#define MMX_BACKENDS_PSX_SCENE_H
+
+#include "psx.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+#define PSX_SCREEN_W 320
+#define PSX_SCREEN_H 240
+#define PSX_MARGIN_MAX 96
+
+enum { PSX_VIEW_FULL, PSX_VIEW_MID, PSX_VIEWS };
+
+/* Onde o rasterizador desenha, em coordenadas da VRAM: o pixel (x, y) fica em
+ * px[org + y * pitch + x]. */
+typedef struct PsxTarget {
+  uint16_t *px;
+  int32_t org, pitch;
+  int32_t x0, y0, x1, y1; /* recorte, inclusive */
+  int32_t dx, dy;         /* deslocamento da primitiva */
+  int32_t grow;           /* margem que o que cobre a tela toda também cobre */
+  int32_t bar_l, bar_r;   /* desta margem, o que é tarja: não clareia */
+  int32_t left, right;    /* bordas da tela original, para grow */
+} PsxTarget;
+
+/* O quadro que começou a ser desenhado numa das telas. */
+typedef struct PsxSceneFrame {
+  bool wide; /* as margens valem; senão ficam pretas */
+} PsxSceneFrame;
+
+/* Quanto uma primitiva anda. */
+typedef struct PsxPrimMove {
+  int32_t x, y;         /* nas duas imagens */
+  int32_t mid_x, mid_y; /* a mais, só na do meio */
+} PsxPrimMove;
+
+typedef struct PsxSceneHooks {
+  void (*begin)(Psx *p, int buf, PsxSceneFrame *f);
+  /* Antes dos comandos de cada elo da lista de desenho (endereço na RAM). */
+  void (*node)(Psx *p, int buf, uint32_t addr);
+  void (*prim)(Psx *p, int buf, uint32_t addr, PsxPrimMove *m);
+} PsxSceneHooks;
+
+/* Liga (margem maior que 0 ou mid) ou desliga as imagens. */
+void psx_scene_config(Psx *p, int margin, bool mid, const PsxSceneHooks *hooks);
+/* O estado do console foi trocado: as imagens não valem mais. */
+void psx_scene_reset(Psx *p);
+/* Muda a cada quadro novo que o jogo mostra. */
+uint32_t psx_scene_serial(const Psx *p);
+/* A tela mostrada agora (RGBA, sem espaço entre as linhas). view:
+ * PSX_VIEW_FULL ou PSX_VIEW_MID. Com margem, a imagem tem sempre a mesma
+ * largura quando o jogo está em 320 pixels. */
+void psx_scene_image(const Psx *p, int view, uint32_t *out, int *w, int *h);
+
+/* As margens valem no quadro que está sendo desenhado? */
+bool psx_scene_wide(const Psx *p);
+/* Do gancho node: tarja preta de l e r colunas nas beiras das imagens. O que
+ * o jogo desenhar depois (o HUD) fica por cima. */
+void psx_scene_bars(Psx *p, int l, int r);
+/* Do gancho node: um quadrado de textura do cenário em (x, y) da tela. */
+void psx_scene_sprite(Psx *p, int view, int x, int y, int size, uint32_t uv_clut, uint32_t mode, bool semi);
+
+/* --- entre psx_gpu.c, psx_bus.c e psx_scene.c -------------------------------- */
+
+int psx_scene_targets(Psx *p, PsxTarget out[PSX_VIEWS]);
+void psx_scene_begin(Psx *p);
+void psx_scene_node(Psx *p, uint32_t addr);
+void psx_scene_fill(Psx *p, int32_t x, int32_t y, int32_t w, int32_t h, uint16_t c);
+void psx_scene_copied(Psx *p, int32_t x, int32_t y, int32_t w, int32_t h);
+void psx_raster_sprite(const Psx *p, const PsxTarget *to, int32_t x, int32_t y, int32_t size, uint32_t uv_clut,
+                       uint32_t mode, bool semi);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif
