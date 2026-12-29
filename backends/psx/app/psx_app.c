@@ -10,7 +10,9 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "app/saved_game.h"
 #include "app/state_slots.h"
+#include "app/training_ui.h"
 #include "audio/audio.h"
 #include "host/host.h"
 #include "input/input.h"
@@ -19,6 +21,7 @@
 #include "psx_disc.h"
 #include "psx_game.h"
 #include "psx_scene.h"
+#include "ui/i18n.h"
 #include "ui/perf_hud.h"
 #include "ui/remap.h"
 #include "ui/save_icon.h"
@@ -275,6 +278,93 @@ static bool boot(const AppRun *run) {
   return true;
 }
 
+/* Desliga e liga de novo, com o mesmo disco e os mesmos ganchos. */
+static bool reboot(void) {
+  psx_reset(s_psx);
+  if (!psx_boot_disc(s_psx, NULL, 0)) return false;
+  after_load(NULL);
+  s_hold = 0;
+  rewind_clear();
+  return true;
+}
+
+/* --- treino de chefes ---------------------------------------------------------------------------- */
+
+typedef struct Blob {
+  uint8_t *data;
+  size_t size;
+} Blob;
+static Blob s_fight;  /* o começo da luta preparada */
+static Blob s_resume; /* a partida que o treino interrompeu */
+
+static void blob_free(Blob *b) {
+  free(b->data);
+  b->data = NULL;
+}
+static void blob_take(Blob *b) {
+  blob_free(b);
+  b->data = state_blob(&b->size);
+}
+/* Rebobinar não atravessa a entrada nem a saída do treino. */
+static bool blob_load(const Blob *b) {
+  if (!state_load(b->data, b->size)) return false;
+  rewind_clear();
+  return true;
+}
+
+static void set_autosave(const Options *o) {
+  char key[96];
+  snprintf(key, sizeof(key), "%s.autosave", s_game->id);
+  if (s_game->save_set_auto) s_game->save_set_auto(!psx_training_active() && options_get_bool(o, key, false));
+}
+
+static bool training_fight(const TrainingChoice *c) {
+  if (!blob_load(&s_fight)) return false;
+  psx_training_fight(s_game->training, c);
+  return true;
+}
+
+/* Vai para a luta escolhida. keep: a partida em andamento fica guardada. */
+static bool training_begin(const Options *o, bool keep) {
+  const PsxTraining *t = s_game->training;
+  TrainingChoice c = training_ui_choice(o, &t->info);
+  if (keep && !psx_training_active()) blob_take(&s_resume);
+  const bool ready = psx_training_ready(&c);
+  if (ready) {
+    if (!training_fight(&c)) return false;
+  } else {
+    t->arm(&c);
+    if (!reboot()) return false;
+    psx_training_prepare(t, &c);
+  }
+  set_autosave(o);
+  LOG("treino: %s, %s, %s, %s%s\n", t->info.bosses[c.boss], t->info.characters ? t->info.characters[c.character] : "",
+      t->info.weapons[c.character] ? t->info.weapons[c.character][c.weapon] : "", training_gear_name(c.full),
+      ready ? " (já preparado)" : "");
+  return true;
+}
+
+/* Sai do treino. true: a partida interrompida voltou; false: não havia uma. */
+static bool training_end(const Options *o) {
+  if (s_game->cancel) s_game->cancel();
+  psx_training_stop();
+  set_autosave(o);
+  bool back = s_resume.data && blob_load(&s_resume);
+  blob_free(&s_resume);
+  return back;
+}
+
+/* --- jogo salvo ------------------------------------------------------------------------------------ */
+
+static bool load_saved(int id) { return s_game->save_load && s_game->save_load(id) && reboot(); }
+
+static void draw_behind(Frontend *fe, int fw, int fh) {
+  (void)fe, (void)fw, (void)fh; /* o último quadro do jogo já está na tela */
+}
+
+/* O jogo vai sozinho até onde pediram, sem imagem. */
+static bool on_the_way(void) { return psx_training_busy() || (s_game->busy && s_game->busy()); }
+
 /* --- laço --------------------------------------------------------------------------------------- */
 
 /* --- widescreen e 120 fps --------------------------------------------------------------------- */
@@ -318,6 +408,8 @@ static void apply_option(Frontend *fe, const char *key) {
   fe_apply_common(fe, key);
   if (strcmp(key, "game.rewind") == 0) rewind_set(options_get_bool(fe->eff, key, false));
   if (strcmp(key, "video.interpolation") == 0) s_interp = options_get_bool(fe->eff, key, false);
+  if (strcmp(key, "input.rumble") == 0 && s_game->rumble_set_enabled)
+    s_game->rumble_set_enabled(options_get_bool(fe->eff, key, false));
   size_t n = strlen(s_game->id);
   if (strncmp(key, s_game->id, n) != 0 || key[n] != '.') return;
   if (strcmp(key + n + 1, "widescreen") == 0) {
@@ -330,6 +422,8 @@ static void apply_option(Frontend *fe, const char *key) {
     }
   } else if (strcmp(key + n + 1, "fast_load") == 0) {
     s_fast_load = options_get_bool(fe->eff, key, false);
+  } else if (strcmp(key + n + 1, "autosave") == 0) {
+    set_autosave(fe->eff);
   } else if (s_game->apply_option) {
     s_game->apply_option(fe->eff, key);
   }
@@ -403,7 +497,8 @@ static void test_ram(long frame) {
   }
 }
 
-/* Testes: MMX_STATE_AT="s:N[:lugar],l:M[:lugar]" salva e carrega estados. */
+/* Testes: MMX_STATE_AT="s:N[:lugar],l:M[:lugar],g:K[:qual]" salva e carrega
+ * estados e, com g, o jogo salvo. */
 static void test_states(Frontend *fe, long frame) {
   for (const char *at = getenv("MMX_STATE_AT"); at && *at;) {
     char *end;
@@ -412,6 +507,9 @@ static void test_states(Frontend *fe, long frame) {
     if (f == frame && (at[0] == 's' || at[0] == 'l'))
       LOG("teste: quadro %ld: %s estado: %s\n", frame, at[0] == 's' ? "salvar" : "carregar",
           (at[0] == 's' ? slot_save(slot) : slot_load(slot)) ? "ok" : "falhou");
+    if (f == frame && at[0] == 'g')
+      LOG("teste: quadro %ld: carregar jogo salvo: %s\n", frame,
+          load_saved(*end == ':' ? atoi(end + 1) : 0) ? "ok" : "falhou");
     at = strchr(at, ',');
     if (at) at++;
   }
@@ -423,6 +521,44 @@ typedef struct Loop {
   bool running;
   AppResult result;
 } Loop;
+
+static void close_menu(Loop *l) {
+  fe_close_screen(l->fe);
+  l->fe->menu_open = false;
+}
+
+/* Uma das ACTION_TRAINING_*, do menu ou das telas do treino. */
+static void training_action(Loop *l, int action) {
+  Frontend *fe = l->fe;
+  if (action == ACTION_TRAINING_START) training_begin(fe->eff, true);
+  if (action == ACTION_TRAINING_RESTART) training_fight(psx_training_choice());
+  if (action == ACTION_TRAINING_EXIT && !training_end(fe->eff)) {
+    /* Sem partida para voltar: o hub, ou o jogo do começo. */
+    if (l->run->from_hub) {
+      l->result = APP_TO_HUB;
+      l->running = false;
+    } else {
+      reboot();
+    }
+  }
+  close_menu(l);
+  if (l->run->refresh_menu) l->run->refresh_menu(fe, psx_training_active());
+}
+
+/* "Carregar jogo salvo": com um só, direto; com mais, pergunta qual. */
+static void load_saved_action(Loop *l) {
+  Frontend *fe = l->fe;
+  SavedGame saves[SAVED_GAME_MAX];
+  int n = s_game->save_list ? s_game->save_list(saves, SAVED_GAME_MAX) : 0;
+  int id = n == 1 ? saves[0].id : n ? saved_game_ask(fe, saves, n, false, draw_behind) : SAVED_NONE;
+  if (id == SAVED_QUIT) l->running = false;
+  if (id >= 0 && load_saved(id)) {
+    fe->menu_open = false;
+  } else if (!n) {
+    fe->menu.notice_error = true;
+    fe->menu.notice = tr("Nenhum jogo salvo.");
+  }
+}
 
 static void menu_action(Loop *l, InputAction a) {
   Frontend *fe = l->fe;
@@ -446,6 +582,10 @@ static void menu_action(Loop *l, InputAction a) {
   case ACTION_REMAP: fe_open_remap(fe); break;
   case ACTION_SAVE_STATE:
   case ACTION_LOAD_STATE: fe_open_slots(fe, r.action == ACTION_SAVE_STATE); break;
+  case ACTION_LOAD_SAVE: load_saved_action(l); break;
+  case ACTION_TRAINING: training_ui_open(fe, &s_game->training->info); break;
+  case ACTION_TRAINING_RESTART:
+  case ACTION_TRAINING_EXIT: training_action(l, r.action); break;
   default: break;
   }
 }
@@ -453,9 +593,17 @@ static void menu_action(Loop *l, InputAction a) {
 static void handle_action(Loop *l, InputAction a) {
   Frontend *fe = l->fe;
   bool global = a == INPUT_ACTION_QUIT || a == INPUT_ACTION_FULLSCREEN || a == INPUT_ACTION_SCREENSHOT;
+  if (on_the_way() && a != INPUT_ACTION_QUIT) { /* a caminho: do treino, dá para desistir */
+    if (psx_training_busy() && (a == INPUT_ACTION_MENU || a == INPUT_ACTION_BACK))
+      training_action(l, ACTION_TRAINING_EXIT);
+    return;
+  }
   if (fe->menu_open && !global) {
+    int todo = 0;
     if (!fe->screen) menu_action(l, a);
-    else if (fe_screen_action(fe, a)) fe->menu_open = false;
+    else todo = training_ui_action(fe, a);
+    if (todo == ACTION_RESUME) fe->menu_open = false;
+    else if (todo) training_action(l, todo);
     return;
   }
   if (a >= INPUT_ACTION_WEAPON_0 && a <= INPUT_ACTION_WEAPON_9 && s_game->wheel_select)
@@ -477,8 +625,12 @@ static void handle_action(Loop *l, InputAction a) {
     png_write_rgba(path, s_image, s_w, s_h);
     break;
   }
-  case INPUT_ACTION_SAVE_STATE: slot_save(fe_state_slot(fe)); break;
-  case INPUT_ACTION_LOAD_STATE: slot_load(fe_state_slot(fe)); break;
+  case INPUT_ACTION_SAVE_STATE:
+    if (!psx_training_active()) slot_save(fe_state_slot(fe));
+    break;
+  case INPUT_ACTION_LOAD_STATE:
+    if (!psx_training_active()) slot_load(fe_state_slot(fe));
+    break;
   case INPUT_ACTION_SUBTANK:
     if (s_game->wheel_select) s_game->wheel_select(s_psx, PSX_WHEEL_TANK);
     break;
@@ -498,7 +650,7 @@ static void draw_menu(Loop *l) {
   int fw, fh;
   host_drawable_size(&fw, &fh);
   video_begin(fw, fh);
-  if (fe->screen) fe_screen_draw(fe, fw, fh);
+  if (fe->screen) training_ui_draw(fe, fw, fh);
   else menu_draw(&fe->menu, fe->eff, fw, fh);
   touch_draw(fw, fh);
   video_end();
@@ -543,6 +695,7 @@ static void present(Loop *l, long frame, bool rewinding) {
     if (s_game->wheel_draw) s_game->wheel_draw(s_psx);
     if (menu_test) menu_draw(&l->fe->menu, l->fe->eff, fw, fh);
     save_icon_draw();
+    if (psx_training_active() && !rewinding) training_ui_clock(&s_game->training->info, psx_training_frames());
     if (rewinding) rewind_icon_draw(rewind_seconds());
     touch_draw(fw, fh);
     perf_hud_draw(fw, fh);
@@ -567,6 +720,75 @@ static void perf_report(long frame, double emu_ms, double rewind_ms) {
       rewind_seconds());
   emu = rew = 0;
   n = 0;
+}
+
+/* A caminho da luta ou do jogo salvo: em avanço rápido, com a barra umas dez
+ * vezes por segundo. */
+static void draw_way(const AppRun *run) {
+  static Uint64 drawn;
+  static float shown;
+  if (run->headless || SDL_GetTicks64() - drawn < 100) return;
+  int fw, fh;
+  host_drawable_size(&fw, &fh);
+  video_begin(fw, fh);
+  if (psx_training_busy()) {
+    const PsxTraining *t = s_game->training;
+    training_ui_progress(fw, fh, t->info.bosses[psx_training_choice()->boss], tr("Indo até a porta do chefe..."),
+                         psx_training_progress());
+  } else { /* não se sabe quanto falta: a barra dá voltas */
+    shown = shown > 0.95f ? 0.1f : shown + 0.1f;
+    training_ui_progress(fw, fh, s_game->title, tr("Carregando o jogo salvo..."), shown);
+  }
+  video_end();
+  if (getenv("MMX_TRAINING_SHOT")) fe_window_shot(getenv("MMX_TRAINING_SHOT"), fw, fh); /* testes */
+  host_present();
+  drawn = SDL_GetTicks64();
+}
+
+/* Depois de cada quadro do treino. */
+static void training_step(Loop *l, long frame) {
+  Frontend *fe = l->fe;
+  PsxTrainingEvent ev = psx_training_after_frame(s_psx);
+  if (ev == PSX_TRAINING_NONE) return;
+  if (ev == PSX_TRAINING_MARK) {
+    blob_take(&s_fight);
+    return;
+  }
+  const TrainingChoice c = *psx_training_choice();
+  LOG("treino: quadro %ld: %s (tentativa %d, %d quadros de luta)\n", frame,
+      ev == PSX_TRAINING_READY  ? "pronto"
+      : ev == PSX_TRAINING_WON  ? "vitória"
+      : ev == PSX_TRAINING_LOST ? "derrota"
+                                : "falhou",
+      psx_training_attempt(), psx_training_frames());
+  switch (ev) {
+  case PSX_TRAINING_READY:
+    training_fight(&c);
+    audio_resync();
+    break;
+  case PSX_TRAINING_LOST: training_fight(&c); break;
+  case PSX_TRAINING_WON:
+    training_ui_open_result(fe, &s_game->training->info, &c, psx_training_frames());
+    fe->menu_open = !l->run->headless;
+    break;
+  default: training_action(l, ACTION_TRAINING_EXIT); break;
+  }
+}
+
+/* Testes: MMX_TRAINING="quadro:chefe:arma:full|none[:personagem]". */
+static void test_training(Loop *l, long frame) {
+  static const char *const k_names[4] = {"boss", "weapon", "gear", "character"};
+  const char *spec = getenv("MMX_TRAINING");
+  if (!spec || atol(spec) != frame || !s_game->training) return;
+  char text[128], key[96];
+  snprintf(text, sizeof(text), "%s", spec);
+  strtok(text, ":");
+  for (int i = 0; i < 4; i++) {
+    const char *v = strtok(NULL, ":");
+    snprintf(key, sizeof(key), "%s.training.%s", s_game->id, k_names[i]);
+    if (v) options_set(l->fe->eff, key, v);
+  }
+  training_action(l, ACTION_TRAINING_START);
 }
 
 static void loop(Loop *l) {
@@ -600,10 +822,31 @@ static void loop(Loop *l) {
       audio_resync();
     }
     fe_test_option_at(fe, run->option_at, frame, apply_option);
+    test_training(l, frame);
     update_view(run->headless);
+
+    if (on_the_way()) {
+      s_psx->buttons[0] = psx_training_busy() ? psx_training_buttons(s_psx, 0) : s_game->drive(s_psx);
+      psx_run_frame(s_psx);
+      frame++;
+      for (int i = 0; i < run->shot_n; i++)
+        if (run->shots[i].frame == frame) {
+          grab_image();
+          png_write_rgba(run->shots[i].path, s_image, s_w, s_h);
+        }
+      if (psx_training_active()) training_step(l, frame);
+      if (!on_the_way()) { /* chegou */
+        s_held_w = 0;
+        audio_resync();
+      }
+      draw_way(run);
+      if (frame == run->exit_frame) break;
+      continue;
+    }
 
     bool held = !run->headless && hub_input_rewind();
     bool rewinding = s_ring && (rewind_test(turns) || held) && rewind_pop();
+    if (rewinding) psx_training_rewound(REWIND_STEP);
     uint16_t buttons = run->headless || rewinding ? 0 : pad_buttons();
     if (s_ring && held) buttons &= 0xFFFFu ^ (1u << PSX_L2); /* o mesmo gatilho, no padrão */
     if (pad_script_count()) buttons = (uint16_t)pad_script_held((int)frame + 1);
@@ -625,6 +868,8 @@ static void loop(Loop *l) {
     if (!rewinding) {
       frame++;
       if (s_game->after_frame) s_game->after_frame(s_psx);
+      if (s_game->save_after_frame && s_game->save_after_frame(s_psx)) save_icon_show();
+      if (psx_training_active()) training_step(l, frame);
       test_ram(frame);
       rewind_push();
       card_flush(false);
@@ -666,6 +911,41 @@ static void loop(Loop *l) {
   }
 }
 
+/* O salvamento automático e, no começo da partida, a pergunta do jogo salvo
+ * ou o treino pedido no hub. */
+static void start_saves(Loop *l) {
+  const AppRun *run = l->run;
+  Frontend *fe = l->fe;
+  if (s_game->save_init) {
+    /* Testes: MMX_SAVE_PATH troca o arquivo; headless, só com ela, para não
+     * mexer no do usuário. */
+    const char *env = getenv("MMX_SAVE_PATH");
+    char path[1200];
+    if (env || run->headless) snprintf(path, sizeof(path), "%s", env ? env : "");
+    else snprintf(path, sizeof(path), "%s%s-progresso.txt", host_pref_path(), s_game->id);
+    s_game->save_init(path);
+    set_autosave(fe->eff);
+  }
+  if (run->training && s_game->training) {
+    training_begin(fe->eff, false);
+    if (run->refresh_menu) run->refresh_menu(fe, true);
+    return;
+  }
+  /* Sem nada de teste que dependa do começo (MMX_SAVE_ASK_TEST força). */
+  char key[96];
+  snprintf(key, sizeof(key), "%s.autosave", s_game->id);
+  bool test_run = run->load_state || run->pad_path || run->shot_n || run->window_shot_n || run->interp_shot_n ||
+                  run->exit_frame >= 0 || getenv("MMX_STATE_AT") || getenv("MMX_MENU_TEST");
+  bool ask = (options_get_bool(fe->eff, key, false) && !test_run) || getenv("MMX_SAVE_ASK_TEST");
+  if (run->headless || !ask || !s_game->save_list) return;
+  SavedGame saves[SAVED_GAME_MAX];
+  int n = s_game->save_list(saves, SAVED_GAME_MAX);
+  if (!n) return;
+  int id = saved_game_ask(fe, saves, n, true, run->draw_hub);
+  if (id == SAVED_QUIT) l->running = false;
+  else if (id >= 0) load_saved(id);
+}
+
 AppResult psx_app_run(const PsxGame *game, const AppRun *run) {
   Frontend *fe = run->fe;
   Loop l = {run, fe, true, APP_QUIT};
@@ -700,6 +980,8 @@ AppResult psx_app_run(const PsxGame *game, const AppRun *run) {
   rewind_clear();
   rewind_set(options_get_bool(fe->eff, "game.rewind", false));
   if (game->init) game->init(s_psx, fe->eff);
+  if (game->rumble_set_enabled) game->rumble_set_enabled(options_get_bool(fe->eff, "input.rumble", false));
+  start_saves(&l);
   if (run->load_state) {
     size_t size = 0;
     uint8_t *b = fs_read_all(run->load_state, &size, 16u << 20);
@@ -711,8 +993,12 @@ AppResult psx_app_run(const PsxGame *game, const AppRun *run) {
       l.result = APP_ERROR;
     }
   }
-  loop(&l);
+  if (l.running) loop(&l);
   if (game->leave) game->leave();
+  if (game->cancel) game->cancel();
+  psx_training_forget();
+  blob_free(&s_fight);
+  blob_free(&s_resume);
   psx_scene_config(s_psx, 0, false, NULL);
   card_flush(true);
   rewind_set(false);

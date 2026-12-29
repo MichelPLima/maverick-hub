@@ -5,11 +5,17 @@
  */
 #include "mmx4_game.h"
 
+#include <stdio.h>
 #include <string.h>
 
 #include "app/psx_game.h"
 #include "mmx4_install.h"
+#include "mmx4_ram.h"
 #include "mmx4_rom_toml.h"
+#include "mmx4_rumble.h"
+#include "mmx4_save.h"
+#include "mmx4_start.h"
+#include "mmx4_training.h"
 #include "mmx4_wheel_view.h"
 #include "mmx_diff.h"
 
@@ -31,6 +37,8 @@ static const MenuItem k_menu[] = {
     {MENU_ITEM_CHOICE, "120 fps", "video.interpolation", k_off_on, k_no_yes, 0, 0, NULL},
     {MENU_ITEM_CHOICE, "Carregamento rápido", "mmx4.fast_load", k_off_on, k_no_yes, 0, 0, NULL,
      "As telas de \"Now Loading\" passam bem mais depressa."},
+    {MENU_ITEM_CHOICE, "Salvamento automático", "mmx4.autosave", k_off_on, k_no_yes, 0, 0, NULL,
+     "Grava o progresso ao pegar um item e ao vencer um chefe."},
     {MENU_ITEM_CHOICE, "Roda de armas", "mmx4.weapon_wheel", k_off_on, k_no_yes, 0, 0, NULL,
      "Analógico direito: troca de arma e usa sub-tanque sem pausar."},
 };
@@ -59,6 +67,17 @@ static void leave(void) {
 static void after_load(Psx *p, const uint8_t *side) {
   mmx4_view_after_load(p, side);
   mmx4_wheel_reset();
+  mmx4_rumble_reset();
+  mmx4_save_reset();
+}
+
+static bool place(const Psx *p, char *text, size_t n) {
+  static const char *const k_last[4] = {"Memorial Hall", "Space Port", "Final Weapon 1", "Final Weapon 2"};
+  int stage = x4_u8(p, X4_STAGE), engine = x4_u8(p, X4_ENGINE);
+  if (engine < 4 || engine > 6 || stage > 12) return false;
+  const char *where = !stage ? "Sky Lagoon" : stage <= 8 ? mmx4_bosses[stage - 1] : k_last[stage - 9];
+  snprintf(text, n, "%s", where);
+  return true;
 }
 
 static void apply_option(const Options *o, const char *key) {
@@ -74,6 +93,8 @@ static void set_view(Psx *p, int margin, bool mid) {
   mmx4_wide_set(margin);
 }
 
+static void after_frame(Psx *p) { mmx4_rumble_after_frame(p); }
+
 static PsxGame s_game = {
     .id = "mmx4",
     .title = "Mega Man X4",
@@ -88,6 +109,18 @@ static PsxGame s_game = {
     .wheel_update = mmx4_wheel_update,
     .wheel_select = mmx4_wheel_select,
     .wheel_draw = mmx4_wheel_draw,
+    .place = place,
+    .rumble_set_enabled = mmx4_rumble_set_enabled,
+    .after_frame = after_frame,
+    .save_init = mmx4_save_init,
+    .save_set_auto = mmx4_save_set_auto,
+    .save_after_frame = mmx4_save_after_frame,
+    .save_list = mmx4_save_list,
+    .save_load = mmx4_save_load,
+    .busy = mmx4_start_busy,
+    .drive = mmx4_start_drive,
+    .cancel = mmx4_start_cancel,
+    .training = &g_mmx4_training,
 };
 
 static AppResult run(const AppRun *r) {
@@ -106,4 +139,6 @@ const SnesGame g_mmx4_game = {
     .menu = k_menu,
     .menu_count = (int)(sizeof(k_menu) / sizeof(k_menu[0])),
     .run = run,
+    .training_info = &g_mmx4_training.info,
+    .has_save = true,
 };

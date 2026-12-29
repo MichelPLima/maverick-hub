@@ -1,6 +1,7 @@
 /*
- * A pergunta do começo de uma partida quando há um jogo salvo (salvamento
- * automático ligado): carregar o salvamento ou começar do início.
+ * As perguntas do salvamento automático: no começo de uma partida, carregar o
+ * jogo salvo ou começar do início; no menu, qual carregar, quando há mais de
+ * um.
  */
 #ifndef MMX_CORE_APP_SAVED_GAME_H
 #define MMX_CORE_APP_SAVED_GAME_H
@@ -11,12 +12,22 @@
 extern "C" {
 #endif
 
-typedef enum SavedAnswer { SAVED_NEW, SAVED_LOAD, SAVED_QUIT } SavedAnswer;
+#define SAVED_GAME_MAX 4
 
-/* Mostra a pergunta e espera. summary: o que o arquivo guarda. behind desenha
- * o que fica atrás (o hub); pode ser NULL. Voltar (B, Esc) começa do início,
- * que não apaga nada. */
-SavedAnswer saved_game_ask(Frontend *fe, const char *summary, void (*behind)(Frontend *fe, int fb_w, int fb_h));
+typedef struct SavedGame {
+  int id;             /* o que saved_game_ask devolve, de 0 em diante */
+  char label[64];     /* "Carregar jogo salvo" */
+  char summary[160];  /* o que o arquivo guarda, no idioma atual */
+} SavedGame;
+
+enum { SAVED_NONE = -1, SAVED_QUIT = -2 };
+
+/* Mostra a pergunta e espera. starting: no começo da partida (com "Começar do
+ * início" no lugar de "Voltar"). behind desenha o que fica atrás; pode ser
+ * NULL. Devolve o id, SAVED_NONE (começar do início ou voltar, que não apaga
+ * nada) ou SAVED_QUIT (fecharam o programa). */
+int saved_game_ask(Frontend *fe, const SavedGame *saves, int count, bool starting,
+                   void (*behind)(Frontend *fe, int fb_w, int fb_h));
 
 #ifdef __cplusplus
 }

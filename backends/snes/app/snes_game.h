@@ -17,6 +17,7 @@
 #include <stdint.h>
 
 #include "app/app_run.h"
+#include "app/training_ui.h"
 #include "options/options.h"
 #include "snes_training.h"
 #include "ui/menu.h"
@@ -70,7 +71,7 @@ typedef enum SnesPresent {
 typedef struct SnesGame {
   /* Jogo de outro console (backends/psx/app): o hub, as opções e a linha de
    * comando são os daqui, e a partida roda no laço dele. Só valem id, title,
-   * rom_toml, menu e run. */
+   * rom_toml, menu, run e, para o menu, training_info e has_save. */
   AppResult (*run)(const AppRun *run);
 
   const char *id;       /* "mmx1" */
@@ -129,6 +130,10 @@ typedef struct SnesGame {
 
   /* Treino de chefes; NULL: o jogo não tem. */
   const SnesTraining *training;
+  /* Jogo de outro console: o que o treino dele oferece e se tem o "Carregar
+   * jogo salvo". */
+  const TrainingInfo *training_info;
+  bool has_save;
 
   /* Onde o jogo está ("Spark Mandrill"), para os save states. false: menus. */
   bool (*place)(char *text, size_t n);

@@ -32,6 +32,12 @@ typedef struct AppRun {
   int shot_n, window_shot_n, interp_shot_n, save_state_n;
   bool perf;
   bool interpreted; /* --recomp off */
+  bool from_hub;
+  bool training; /* pedido no hub: começa no treino de chefes */
+  /* O menu do jogo muda durante o treino: refaz a lista de itens. */
+  void (*refresh_menu)(Frontend *fe, bool training);
+  /* O hub atrás da pergunta do jogo salvo. */
+  void (*draw_hub)(Frontend *fe, int fb_w, int fb_h);
 } AppRun;
 
 typedef enum AppResult { APP_QUIT, APP_TO_HUB, APP_ERROR } AppResult;

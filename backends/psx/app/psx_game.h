@@ -12,8 +12,10 @@
 #include <stddef.h>
 
 #include "app/app_run.h"
+#include "app/saved_game.h"
 #include "options/options.h"
 #include "psx.h"
+#include "psx_training.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -53,6 +55,21 @@ typedef struct PsxGame {
   void (*wheel_draw)(const Psx *p);
   /* Onde o jogo está ("Sky Lagoon"), para os save states. false: menus. */
   bool (*place)(const Psx *p, char *text, size_t n);
+  void (*rumble_set_enabled)(bool on); /* input.rumble */
+
+  /* Salvamento automático. Carregar arma o caminho e o laço reinicia o
+   * console; enquanto busy, os quadros rodam sem imagem com os botões de
+   * drive. */
+  void (*save_init)(const char *path);
+  void (*save_set_auto)(bool on);
+  bool (*save_after_frame)(const Psx *p); /* true: gravou agora */
+  int (*save_list)(SavedGame *out, int max);
+  bool (*save_load)(int id);
+  bool (*busy)(void);
+  uint16_t (*drive)(Psx *p);
+  void (*cancel)(void); /* desiste do caminho */
+
+  const PsxTraining *training; /* treino de chefes; NULL: não tem */
 } PsxGame;
 
 /* Roda o jogo até sair ou voltar ao hub. */

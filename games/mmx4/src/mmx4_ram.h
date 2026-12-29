@@ -17,6 +17,12 @@
 #define X4_MAIN_OBJECTS 0x8013BED0u /* inimigos e chefes */
 #define X4_MAIN_COUNT 48u
 #define X4_MAIN_SIZE 0x9Cu
+#define X4_VISUAL_OBJECTS 0x8013E510u /* explosões, poeira, brilhos: não batem em nada */
+#define X4_VISUAL_COUNT 32u
+#define X4_VISUAL_SIZE 0x70u
+#define X4_WEAPON_OBJECTS 0x801406F8u /* tiros e golpes do jogador */
+#define X4_WEAPON_COUNT 16u
+#define X4_WEAPON_SIZE 0x9Cu
 #define X4_EFFECT_OBJECTS 0x80142F98u /* gatilhos e efeitos de fase, nunca desenhados */
 #define X4_EFFECT_COUNT 32u
 #define X4_EFFECT_SIZE 0x30u

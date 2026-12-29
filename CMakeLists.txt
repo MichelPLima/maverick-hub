@@ -192,8 +192,10 @@ if(MMX_BUILD_GAMES)
     games/mmx2/src/mmx2_scenery.c games/mmx2/src/mmx2_wide.c
     games/mmx3/src/mmx3_game.c games/mmx3/src/mmx3_glow.c games/mmx3/src/mmx3_items.c
     games/mmx3/src/mmx3_scenery.c games/mmx3/src/mmx3_wide.c
-    backends/psx/app/psx_app.c
-    games/mmx4/src/mmx4_game.c games/mmx4/src/mmx4_wheel_view.c ${MMX4_HOOK_SOURCES})
+    backends/psx/app/psx_app.c backends/psx/app/psx_training.c
+    games/mmx4/src/mmx4_game.c games/mmx4/src/mmx4_rumble.c games/mmx4/src/mmx4_save.c
+    games/mmx4/src/mmx4_start.c games/mmx4/src/mmx4_training.c games/mmx4/src/mmx4_wheel_view.c
+    ${MMX4_HOOK_SOURCES})
   if(ANDROID)
     # O SDLActivity carrega libmain.so e chama SDL_main.
     add_library(maverick-hub SHARED ${MMX_APP_SOURCES})

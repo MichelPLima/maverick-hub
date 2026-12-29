@@ -967,6 +967,7 @@ static bool g_training_resume_stale;
 /* O que o jogo atual oferece nas telas (core/app/training_ui); NULL: nada. */
 static const TrainingInfo *training_info(void) {
   static TrainingInfo t;
+  if (g_game->training_info) return g_game->training_info;
   if (!g_game->training) return NULL;
   memset(&t, 0, sizeof(t));
   t.id = g_game->id;
@@ -1028,8 +1029,9 @@ static int all_menu_items(MenuItem *out) {
   for (size_t i = 0; i < sizeof(k_menu_tail) / sizeof(k_menu_tail[0]); i++) {
     if (k_menu_tail[i].key == g_music_key && !g_game->msu_set_enabled) continue;
     if (g_game->run && (k_menu_tail[i].key == g_patch_key || strcmp(k_menu_tail[i].label, "Mods") == 0)) continue;
-    if (k_menu_tail[i].action == ACTION_LOAD_SAVE && !g_game->save_load) continue;
-    if (k_menu_tail[i].action == ACTION_TRAINING && (!g_game->training || g_recomp_mode != RECOMP_OFF || g_compare))
+    if (k_menu_tail[i].action == ACTION_LOAD_SAVE && !g_game->save_load && !g_game->has_save) continue;
+    if (k_menu_tail[i].action == ACTION_TRAINING &&
+        (!training_info() || (!g_game->run && (g_recomp_mode != RECOMP_OFF || g_compare))))
       continue;
     out[n++] = k_menu_tail[i];
   }
@@ -1079,6 +1081,7 @@ static int hub_menu_items(void) {
  * rotinas e as fibers ficam presas a esta ROM (e uma tradução escolhida
  * depois pediria tudo interpretado). */
 static MenuItem k_game_menu_items[MENU_ITEM_MAX];
+static bool g_run_training; /* o jogo de outro console está no treino */
 static int game_menu_items(bool with_hub) {
   int n = 0;
   MenuItem all[MENU_ITEM_MAX];
@@ -1088,7 +1091,7 @@ static int game_menu_items(bool with_hub) {
     if (!g_states_ok &&
         (a == ACTION_SAVE_STATE || a == ACTION_LOAD_STATE || a == ACTION_LOAD_SAVE || a == ACTION_TRAINING))
       continue;
-    if (snes_training_active()) { /* no treino, o fim do menu é o da luta */
+    if (snes_training_active() || g_run_training) { /* no treino, o fim do menu é o da luta */
       if (a == ACTION_SAVE_STATE || a == ACTION_LOAD_STATE || a == ACTION_LOAD_SAVE) continue;
       if (a == ACTION_TRAINING) {
         const MenuItem fight[3] = {
@@ -1351,6 +1354,13 @@ static bool run_hub(Frontend *fe) {
 
 static void hub_behind(Frontend *fe, int fw, int fh) { hub_draw(&g_hub, fe->eff, fw, fh); }
 
+/* O menu do jogo de outro console, dentro e fora do treino (AppRun). */
+static bool g_run_hub_back;
+static void refresh_run_menu(Frontend *fe, bool training) {
+  g_run_training = training;
+  fe->menu.count = game_menu_items(g_run_hub_back);
+}
+
 /* A ROM da linha de comando é de qual jogo? Pelo SHA-256; sem nenhum que
  * bata, o primeiro (a conferência seguinte dá o erro). */
 static const SnesGame *detect_game(const char *rom_path) {
@@ -1603,8 +1613,14 @@ back_to_hub:
     AppRun run = {0};
     fe.menu.title = options_title(g_game->title);
     g_states_ok = true;
-    fe.menu.count = game_menu_items(from_hub && !headless);
+    g_run_hub_back = from_hub && !headless;
+    refresh_run_menu(&fe, false);
     run.fe = &fe;
+    run.from_hub = from_hub;
+    run.training = g_training_launch;
+    g_training_launch = false;
+    run.refresh_menu = refresh_run_menu;
+    run.draw_hub = from_hub ? hub_behind : NULL;
     run.rom_path = rom_path;
     run.headless = headless;
     run.pad_path = pad_path;
@@ -1759,12 +1775,12 @@ back_to_hub:
     bool ask = game_opt_bool(fe.eff, "autosave", false) && !test_run && !g_training_launch;
     if (!headless && g_states_ok && (ask || getenv("MMX_SAVE_ASK_TEST")) && g_game->save_exists &&
         g_game->save_exists()) {
-      char summary[160];
-      SavedAnswer answer = !g_game->save_summary || !g_game->save_summary(summary, sizeof(summary))
-                               ? SAVED_NEW
-                               : saved_game_ask(&fe, summary, from_hub ? hub_behind : NULL);
+      SavedGame save = {0, "Carregar jogo salvo", ""};
+      int answer = !g_game->save_summary || !g_game->save_summary(save.summary, sizeof(save.summary))
+                       ? SAVED_NONE
+                       : saved_game_ask(&fe, &save, 1, true, from_hub ? hub_behind : NULL);
       if (answer == SAVED_QUIT) running = false;
-      if (answer == SAVED_LOAD) load_saved_game();
+      if (answer == save.id) load_saved_game();
     }
   }
   if (g_training_launch && g_states_ok) { /* do hub, direto para o treino */
