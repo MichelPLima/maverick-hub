@@ -151,7 +151,7 @@ if(MMX_BUILD_GAMES)
     core/ui/save_icon.c
     core/ui/menu.c
     core/ui/remap.c
-    core/ui/slots.c
+    core/ui/slots.c core/ui/wheel.c
     core/ui/hub.c
     core/ui/i18n.c
     core/app/frontend.c
