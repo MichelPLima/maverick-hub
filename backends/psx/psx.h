@@ -73,7 +73,7 @@ typedef struct PsxDmaChannel {
 
 typedef struct PsxGpu {
   uint32_t mode;       /* bits 0 a 10 de GP0(E1) */
-  uint32_t stat_extra; /* bits 11, 12 e 24 do GPUSTAT */
+  uint32_t stat_extra; /* bits 11, 12 e 24 do GPUSTAT; 0: GP1(09) liberou o bit 11 da página */
   bool rect_flip_x, rect_flip_y;
   uint8_t win_mask_x, win_mask_y, win_off_x, win_off_y;
   int32_t clip_x0, clip_y0, clip_x1, clip_y1; /* inclusive */
@@ -490,7 +490,7 @@ void psx_mdec_reset(Psx *p);
 uint32_t psx_mdec_read(Psx *p, uint32_t reg);
 void psx_mdec_write(Psx *p, uint32_t reg, uint32_t v);
 void psx_mdec_dma_in(Psx *p, uint32_t word);
-uint32_t psx_mdec_dma_out(Psx *p);
+bool psx_mdec_dma_out(Psx *p, uint32_t *word); /* false: sem dados */
 
 /* Temporizadores e DMA (psx_bus.c) */
 void psx_timers_reset(Psx *p);

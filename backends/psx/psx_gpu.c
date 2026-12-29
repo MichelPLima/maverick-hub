@@ -32,6 +32,9 @@ static inline int32_t s11(uint32_t v) { return (int32_t)(v << 21) >> 21; }
 static inline int32_t min3(int32_t a, int32_t b, int32_t c) { return a < b ? (a < c ? a : c) : (b < c ? b : c); }
 static inline int32_t max3(int32_t a, int32_t b, int32_t c) { return a > b ? (a > c ? a : c) : (b > c ? b : c); }
 
+/* Bits da página que valem: o 11 desliga a textura e só entra depois do GP1(09). */
+static uint32_t mode_bits(const PsxGpu *g) { return (g->stat_extra & 1) ? 0xFFFu : 0x7FFu; }
+
 static void prim_init(const Psx *p, Prim *q, uint32_t cmd, uint32_t mode, uint32_t clut) {
   const PsxGpu *g = &p->gpu;
   memset(q, 0, sizeof(*q));
@@ -133,20 +136,26 @@ static void triangle(const Psx *p, const PsxTarget *to, const Prim *q, const Ver
   int64_t area = (int64_t)(b->x - a->x) * (c->y - a->y) - (int64_t)(c->x - a->x) * (b->y - a->y);
   if (area == 0) return;
 
-  /* Quanto cada atributo anda por pixel, em 16.16. */
+  /* Quanto cada atributo anda por pixel. O console guarda 12 bits de fração e
+   * parte do vértice mais à esquerda; o corte dos passos aparece na imagem
+   * (ps1-tests, gpu/uv-interpolation e gpu/triangle). */
+  const Vert *o = a;
+  if (b->x <= a->x) o = c->x <= b->x ? c : b;
+  else if (c->x < a->x) o = c;
   int32_t base[5], dx[5], dy[5];
   {
     const int32_t va[5] = {a->c[0], a->c[1], a->c[2], a->u, a->v};
     const int32_t vb[5] = {b->c[0], b->c[1], b->c[2], b->u, b->v};
     const int32_t vc[5] = {c->c[0], c->c[1], c->c[2], c->u, c->v};
+    const int32_t vo[5] = {o->c[0], o->c[1], o->c[2], o->u, o->v};
     for (int i = 0; i < 5; i++) {
       int64_t ab = vb[i] - va[i], ac = vc[i] - va[i];
-      base[i] = va[i] * 65536 + 32768;
-      dx[i] = (int32_t)((ab * (c->y - a->y) - ac * (b->y - a->y)) * 65536 / area);
-      dy[i] = (int32_t)((ac * (b->x - a->x) - ab * (c->x - a->x)) * 65536 / area);
+      base[i] = vo[i] * 4096 + 2048;
+      dx[i] = (int32_t)((ab * (c->y - a->y) - ac * (b->y - a->y)) * 4096 / area);
+      dy[i] = (int32_t)((ac * (b->x - a->x) - ab * (c->x - a->x)) * 4096 / area);
     }
   }
-  int32_t ox = a->x, oy = a->y;
+  int32_t ox = o->x, oy = o->y;
 
   /* Vértices de cima para baixo. */
   const Vert *v0 = a, *v1 = b, *v2 = c;
@@ -178,10 +187,10 @@ static void triangle(const Psx *p, const PsxTarget *to, const Prim *q, const Ver
       uint16_t out;
       bool semi;
       for (int i = 0; i < 3; i++) {
-        int32_t k = at[i] >> 16;
+        int32_t k = at[i] >> 12;
         col[i] = k < 0 ? 0 : k > 255 ? 255 : k;
       }
-      if (shade(p, q, x, y, col, (uint32_t)(at[3] >> 16), (uint32_t)(at[4] >> 16), &out, &semi)) put(to, q, x, y, out, semi);
+      if (shade(p, q, x, y, col, (uint32_t)(at[3] >> 12), (uint32_t)(at[4] >> 12), &out, &semi)) put(to, q, x, y, out, semi);
       for (int i = 0; i < 5; i++) at[i] = (int32_t)((uint32_t)at[i] + (uint32_t)dx[i]);
     }
   }
@@ -238,7 +247,7 @@ static void draw_poly(Psx *p, const PsxTarget *to) {
       v[k].u = w & 255;
       v[k].v = (w >> 8) & 255;
       if (k == 0) clut = w >> 16;
-      if (k == 1) g->mode = (g->mode & ~0x9FFu) | ((w >> 16) & 0x9FFu); /* a página fica valendo */
+      if (k == 1) g->mode = (g->mode & ~0x9FFu) | ((w >> 16) & mode_bits(g) & 0x9FFu); /* a página fica valendo */
     }
   }
   prim_init(p, &q, cmd, g->mode, clut);
@@ -299,6 +308,7 @@ static void draw_rect(Psx *p, const PsxTarget *to) {
   }
   v.x += to->dx;
   v.y += to->dy;
+  if (g->rect_flip_x) v.u |= 1; /* espelhado, o console começa sempre num ímpar */
   prim_init(p, &q, cmd, g->mode, clut);
   rect(p, to, &q, &v, w, h, g->rect_flip_x ? -1 : 1, g->rect_flip_y ? -1 : 1);
 }
@@ -309,6 +319,12 @@ void psx_raster_sprite(const Psx *p, const PsxTarget *to, int32_t x, int32_t y, 
   Prim q;
   prim_init(p, &q, semi ? 0x67u : 0x65u, mode, uv_clut >> 16);
   rect(p, to, &q, &v, size, size, 1, 1);
+}
+
+/* Passo de uma linha em 32 bits de fração, arredondado para longe do zero. */
+static int64_t line_step(int32_t delta, int32_t n) {
+  int64_t v = (int64_t)delta * ((int64_t)1 << 32);
+  return n ? (v + (delta < 0 ? 1 - n : delta > 0 ? n - 1 : 0)) / n : 0;
 }
 
 static void draw_line(Psx *p, const PsxTarget *to, uint32_t cmd, uint32_t c0, uint32_t p0, uint32_t c1, uint32_t p1) {
@@ -328,13 +344,21 @@ static void draw_line(Psx *p, const PsxTarget *to, uint32_t cmd, uint32_t c0, ui
   if (ax >= 1024 || ay >= 512) return;
   prim_init(p, &q, cmd & ~5u, g->mode, 0);
   q.dither = (g->mode & 0x200u) != 0;
-  for (int32_t i = 0; i <= n; i++) {
-    int64_t half = n ? n / 2 : 0;
-    int32_t den = n ? n : 1, col[3];
-    int32_t x = a.x + (int32_t)((dx * (int64_t)i + (dx < 0 ? -half : half)) / den);
-    int32_t y = a.y + (int32_t)((dy * (int64_t)i + (dy < 0 ? -half : half)) / den);
+  /* Sempre da esquerda para a direita; no meio exato entre dois pixels fica o
+   * de trás. */
+  if (n && a.x >= b.x) {
+    Vert t = a;
+    a = b;
+    b = t;
+    dx = -dx;
+    dy = -dy;
+  }
+  const int64_t half = (int64_t)1 << 31, bias = 1024;
+  int64_t sx = line_step(dx, n), sy = line_step(dy, n), fx = half - bias, fy = half - (dy < 0 ? bias : 0);
+  for (int32_t i = 0; i <= n; i++, fx += sx, fy += sy) {
+    int32_t col[3], x = a.x + (int32_t)(fx >> 32), y = a.y + (int32_t)(fy >> 32);
     if (x < to->x0 || x > to->x1 || y < to->y0 || y > to->y1) continue;
-    for (int k = 0; k < 3; k++) col[k] = a.c[k] + (int32_t)((b.c[k] - a.c[k]) * (int64_t)i / den);
+    for (int k = 0; k < 3; k++) col[k] = (a.c[k] * 4096 + 2048 + (n ? (b.c[k] - a.c[k]) * 4096 / n : 0) * i) >> 12;
     uint16_t out;
     bool semi;
     if (shade(p, &q, x, y, col, 0, 0, &out, &semi)) put(to, &q, x, y, out, semi);
@@ -434,7 +458,7 @@ static void gp0_env(Psx *p, uint32_t cmd, uint32_t v) {
   PsxGpu *g = &p->gpu;
   switch (cmd) {
     case 0xE1:
-      g->mode = v & 0xFFFu;
+      g->mode = v & mode_bits(g);
       g->rect_flip_x = (v >> 12) & 1;
       g->rect_flip_y = (v >> 13) & 1;
       break;
@@ -552,6 +576,7 @@ void psx_gpu_gp1(Psx *p, uint32_t v) {
       g->disp_y2 = (v >> 10) & 1023;
       break;
     case 0x08: g->disp_mode = v & 0xFF; break;
+    case 0x09: g->stat_extra = (g->stat_extra & ~1u) | (v & 1); break;
     default:
       if (((v >> 24) & 0x30) == 0x10) {
         switch (v & 15) {

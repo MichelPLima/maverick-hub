@@ -168,11 +168,6 @@ static uint32_t dma_words(const PsxDmaChannel *d) {
   return n;
 }
 
-/* Saída do MDEC: espera até haver dados. */
-static bool mdec_out_ready(const Psx *p) {
-  return p->mdec.out_pos < p->mdec.out_n || p->mdec.in_pos < p->mdec.in_n;
-}
-
 static void dma_run(Psx *p, int ch) {
   PsxDmaChannel *d = &p->dma[ch];
   uint32_t a = d->madr & 0x1FFFFCu, words = dma_words(d), mode = (d->chcr >> 9) & 3;
@@ -183,8 +178,16 @@ static void dma_run(Psx *p, int ch) {
       for (uint32_t i = 0; i < words; i++, a += step) psx_mdec_dma_in(p, ram32(p, a));
       break;
     case 1:
-      if (!mdec_out_ready(p)) return; /* continua ligado; o canal 0 o acorda */
-      for (uint32_t i = 0; i < words; i++, a += step) ram32_set(p, a, psx_mdec_dma_out(p));
+      for (uint32_t i = 0; i < words; i++, a += step) {
+        uint32_t v;
+        if (!psx_mdec_dma_out(p, &v)) { /* sem dados: continua ligado e o canal 0 o acorda */
+          uint32_t n = d->bcr & 0xFFFFu, left = words - i;
+          d->madr = a;
+          d->bcr = mode == 1 && n ? ((left + n - 1) / n) << 16 | n : left & 0xFFFFu;
+          return;
+        }
+        ram32_set(p, a, v);
+      }
       cost = words * 4;
       break;
     case 2:
@@ -244,7 +247,7 @@ static bool dma_enabled(const Psx *p, int ch) { return (p->dpcr >> (ch * 4 + 3))
 static void dma_start(Psx *p, int ch) {
   PsxDmaChannel *d = &p->dma[ch];
   if (!(d->chcr & 0x1000000u) || !dma_enabled(p, ch)) return;
-  if (((d->chcr >> 9) & 3) == 0 && !(d->chcr & 0x10000000u)) return; /* modo manual espera o gatilho */
+  if (((d->chcr >> 9) & 3) == 0 && !(d->chcr & 0x10000000u) && ch != 4) return; /* espera o gatilho; o SPU pede sozinho */
   if (p->ev_time[PSX_EV_DMA0 + ch] != UINT64_MAX) return;            /* já terminando */
   dma_run(p, ch);
 }
@@ -287,6 +290,12 @@ static void dma_write(Psx *p, uint32_t off, uint32_t v) {
     case 0: p->dma[ch].madr = v & 0xFFFFFFu; break;
     case 4: p->dma[ch].bcr = v; break;
     case 8:
+      /* Outro pedido antes de o anterior acabar de contar o tempo: os dados
+       * daquele já foram, então ele termina aqui e o novo não se perde. */
+      if ((v & 0x1000000u) && p->ev_time[PSX_EV_DMA0 + ch] != UINT64_MAX) {
+        psx_event_clear(p, (PsxEventId)(PSX_EV_DMA0 + ch));
+        psx_dma_done(p, (int)ch);
+      }
       p->dma[ch].chcr = ch == 6 ? (v & 0x51000000u) | 2u : v & 0x71770703u;
       if (!(v & 0x1000000u)) psx_event_clear(p, (PsxEventId)(PSX_EV_DMA0 + ch));
       dma_start(p, (int)ch);

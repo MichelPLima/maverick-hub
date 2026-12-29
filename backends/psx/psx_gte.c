@@ -66,12 +66,15 @@ static void push_z(Psx *p, int64_t v) {
   D[18] = D[19];
   D[19] = (uint32_t)v;
 }
-static uint32_t sat_z(Psx *p, int64_t v) {
+/* OTZ sai da conta inteira, antes de ela ser cortada em 32 bits no MAC0. */
+static void average_z(Psx *p, int64_t v) {
+  set_mac0(p, v);
+  v >>= 12;
   if (v < 0 || v > 0xFFFF) {
     FLAG |= 1u << 18;
     v = v < 0 ? 0 : 0xFFFF;
   }
-  return (uint32_t)v;
+  D[7] = (uint32_t)v;
 }
 static void push_xy(Psx *p, int64_t x, int64_t y) {
   if (x < -0x400 || x > 0x3FF) {
@@ -314,12 +317,10 @@ void psx_gte_command(Psx *p, uint32_t op) {
       set_all(p, t, sf, lm);
       break;
     case 0x2D: /* AVSZ3 */
-      set_mac0(p, (int64_t)s16(C[29]) * (D[17] + D[18] + D[19]));
-      D[7] = sat_z(p, (int64_t)(int32_t)D[24] >> 12);
+      average_z(p, (int64_t)s16(C[29]) * (D[17] + D[18] + D[19]));
       break;
     case 0x2E: /* AVSZ4 */
-      set_mac0(p, (int64_t)s16(C[30]) * (D[16] + D[17] + D[18] + D[19]));
-      D[7] = sat_z(p, (int64_t)(int32_t)D[24] >> 12);
+      average_z(p, (int64_t)s16(C[30]) * (D[16] + D[17] + D[18] + D[19]));
       break;
     case 0x3D: /* GPF */
       for (int i = 0; i < 3; i++) t[i] = (int64_t)s16(D[8]) * s16(D[9 + i]);
@@ -376,6 +377,7 @@ void psx_gte_write_data(Psx *p, uint32_t n, uint32_t v) {
       for (int i = 0; i < 3; i++) D[9 + i] = ((v >> (5 * i)) & 31) << 7;
       break;
     case 29: case 31: break;
+    case 7: case 16: case 17: case 18: case 19: D[n] = v & 0xFFFFu; break; /* OTZ e SZ só têm 16 bits */
     default: D[n] = v; break;
   }
 }
