@@ -1,7 +1,8 @@
 /*
  * Controles de toque: um controle de SNES desenhado por cima da tela
  * (direcional à esquerda, A B X Y à direita, L e R em cima, Select e Start
- * embaixo, botão de menu no meio do topo).
+ * embaixo, botão de menu no meio do topo). Num jogo de PlayStation, os mesmos
+ * lugares têm os símbolos dele, e L2 e R2 ficam ao lado de L1 e R1.
  *
  * Opção input.touch:
  *   auto (padrão): aparece no Android e some quando um gamepad ou o teclado é
@@ -46,6 +47,11 @@ bool touch_handle_event(const void *sdl_event, int fb_w, int fb_h, InputAction *
 
 /* Botões do SNES apertados pelo toque agora. */
 uint16_t touch_snes_buttons(void);
+
+/* Controle de PlayStation. L2 e R2 (INPUT_BIND_L2 e R2) valem pelo que
+ * touch_snes_buttons leu por último. */
+void touch_set_psx(bool psx);
+bool touch_bind_down(int bind);
 
 /* Botão da roda de armas (só com a roda ligada): arrastar o dedo a partir dele
  * é o analógico direito (-1 a 1, y para baixo; 0, 0 sem dedo). */

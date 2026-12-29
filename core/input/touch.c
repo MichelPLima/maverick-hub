@@ -17,7 +17,7 @@ typedef struct Finger {
   bool dpad;     /* começou no direcional: segue nele até soltar */
   bool wheel;    /* começou no botão da roda */
   bool rewind;   /* segurando o botão de rebobinar */
-  uint16_t mask; /* botões do SNES que esse dedo aperta */
+  uint16_t mask; /* botões que esse dedo aperta (SNES_*, INPUT_BIND_L2 e R2) */
 } Finger;
 
 typedef struct Circle {
@@ -36,7 +36,7 @@ typedef struct Layout {
   float dpad_zone; /* raio em que um toque vale como direcional */
   Circle face[4];  /* A B X Y */
   float face_hit;  /* raio de toque dos botões (maior que o desenho) */
-  Rect l, r, select, start, menu;
+  Rect l, r, l2, r2, select, start, menu;
   Circle wheel;  /* roda de armas, acima do X */
   Circle rewind; /* rebobinar, acima do direcional */
 } Layout;
@@ -54,6 +54,8 @@ static struct {
   float wheel_x, wheel_y;
   bool rewind_on;
   uint16_t latched; /* apertados desde a última leitura (toque rápido não se perde) */
+  bool psx;
+  uint16_t read; /* o que a última leitura devolveu */
   Layout lay;
 } T;
 
@@ -76,6 +78,8 @@ static void compute_layout(int fb_w, int fb_h) {
   L->face_hit = 0.75f * u;
   L->l = (Rect){m, m, 2.6f * u, 0.85f * u};
   L->r = (Rect){w - m - 2.6f * u, m, 2.6f * u, 0.85f * u};
+  L->l2 = (Rect){m + 2.8f * u, m, 1.5f * u, 0.85f * u};
+  L->r2 = (Rect){w - m - 4.3f * u, m, 1.5f * u, 0.85f * u};
   L->wheel = (Circle){w - m - 0.6f * u, fy - 2.35f * u, 0.5f * u};
   L->rewind = (Circle){m + 0.6f * u, fy - 2.6f * u, 0.5f * u};
   L->select = (Rect){w * 0.5f - 1.75f * u, h - m - 0.55f * u, 1.5f * u, 0.55f * u};
@@ -140,6 +144,10 @@ static uint16_t button_mask(float x, float y) {
   /* Nos menus, só o direcional e A B X Y: o resto da tela é do menu. */
   if (T.context == TOUCH_CONTEXT_MENU) return m;
   float slack = L->unit * 0.15f;
+  if (T.psx) { /* encostados: sem folga, para não apertar os dois */
+    if (in_rect(&L->l2, x, y, 0)) return (uint16_t)(m | 1u << INPUT_BIND_L2);
+    if (in_rect(&L->r2, x, y, 0)) return (uint16_t)(m | 1u << INPUT_BIND_R2);
+  }
   if (in_rect(&L->l, x, y, slack)) m |= 1u << SNES_L;
   if (in_rect(&L->r, x, y, slack)) m |= 1u << SNES_R;
   if (in_rect(&L->select, x, y, slack)) m |= 1u << SNES_SELECT;
@@ -189,14 +197,19 @@ void touch_pointer(float *x, float *y) {
   *y = T.py;
 }
 
+void touch_set_psx(bool psx) { T.psx = psx; }
+
 uint16_t touch_snes_buttons(void) {
+  T.read = 0;
   if (T.context != TOUCH_CONTEXT_GAME) return 0;
-  uint16_t m = T.latched;
+  T.read = T.latched;
   T.latched = 0;
   for (int i = 0; i < MAX_FINGERS; i++)
-    if (T.fingers[i].active) m |= T.fingers[i].mask;
-  return m;
+    if (T.fingers[i].active) T.read |= T.fingers[i].mask;
+  return T.read & ((1u << SNES_BUTTON_COUNT) - 1);
 }
+
+bool touch_bind_down(int bind) { return T.read >> bind & 1; }
 
 static uint16_t all_fingers(void) {
   uint16_t m = 0;
@@ -328,6 +341,39 @@ static void draw_label(float cx, float cy, float scale, uint32_t rgba, const cha
   video_draw_text(cx - tw * 0.5f, cy - video_font_height(scale) * 0.5f, scale, rgba, text);
 }
 
+/* Os símbolos do PlayStation, também em faixas (i como em k_face_label), sem
+ * sobrepor pedaços: a cor é translúcida. */
+static void draw_symbol(int i, float cx, float cy, float r) {
+  static const uint32_t k_color[4] = {0xFF8080C8u, 0x90B8FFC8u, 0x70E8B0C8u, 0xF0A0E0C8u};
+  enum { CIRCLE, CROSS, TRIANGLE, SQUARE };
+  const int bands = 20;
+  float bh = 2.0f * r / (float)bands, thick = r * 0.28f;
+  for (int k = 0; k < bands; k++) {
+    float y = -r + ((float)k + 0.5f) * bh, out = 0, in = 0; /* de in a out, dos dois lados */
+    if (i == CIRCLE) {
+      out = sqrtf(fmaxf(r * r - y * y, 0.0f));
+      in = sqrtf(fmaxf((r - thick) * (r - thick) - y * y, 0.0f));
+    } else if (i == CROSS) {
+      out = fminf(fabsf(y) * 0.9f + thick * 0.7f, r);
+      in = fmaxf(fabsf(y) * 0.9f - thick * 0.7f, 0.0f);
+    } else if (i == TRIANGLE) {
+      if (y > r * 0.8f) continue;
+      out = (y + r) * 0.58f;
+      in = y > r * 0.8f - thick ? 0.0f : fmaxf(out - thick * 1.15f, 0.0f);
+    } else {
+      if (fabsf(y) > r * 0.88f) continue;
+      out = r * 0.88f;
+      in = fabsf(y) > r * 0.88f - thick ? 0.0f : out - thick;
+    }
+    if (in <= 0.0f) {
+      video_fill_rect(cx - out, cy + y - bh * 0.5f, out * 2.0f, bh, k_color[i]);
+    } else {
+      video_fill_rect(cx - out, cy + y - bh * 0.5f, out - in, bh, k_color[i]);
+      video_fill_rect(cx + in, cy + y - bh * 0.5f, out - in, bh, k_color[i]);
+    }
+  }
+}
+
 static void draw_button_rect(const Rect *r, bool pressed, float scale, const char *label) {
   video_fill_rect(r->x, r->y, r->w, r->h, pressed ? 0x37C8FF70u : 0xFFFFFF28u);
   draw_label(r->x + r->w * 0.5f, r->y + r->h * 0.5f, scale, 0xFFFFFFB0u, label);
@@ -356,7 +402,8 @@ void touch_draw(int fb_w, int fb_h) {
   for (int i = 0; i < 4; i++) {
     bool p = (held & (1u << k_face_button[i])) != 0;
     fill_circle(L->face[i].x, L->face[i].y, L->face[i].r, p ? on : base);
-    draw_label(L->face[i].x, L->face[i].y, scale * 2.0f, text, k_face_label[i]);
+    if (T.psx) draw_symbol(i, L->face[i].x, L->face[i].y, L->face[i].r * 0.48f);
+    else draw_label(L->face[i].x, L->face[i].y, scale * 2.0f, text, k_face_label[i]);
   }
   draw_button_rect(&L->menu, false, scale, "MENU");
   if (T.context == TOUCH_CONTEXT_MENU) return;
@@ -379,8 +426,12 @@ void touch_draw(int fb_w, int fb_h) {
         video_fill_rect(L->rewind.x + ((float)i - 1.1f) * r * 0.5f + (float)k * cw, L->rewind.y - hh, cw, 2 * hh, text);
       }
   }
-  draw_button_rect(&L->l, (held & (1u << SNES_L)) != 0, scale * 1.5f, "L");
-  draw_button_rect(&L->r, (held & (1u << SNES_R)) != 0, scale * 1.5f, "R");
+  draw_button_rect(&L->l, (held & (1u << SNES_L)) != 0, scale * 1.5f, T.psx ? "L1" : "L");
+  draw_button_rect(&L->r, (held & (1u << SNES_R)) != 0, scale * 1.5f, T.psx ? "R1" : "R");
+  if (T.psx) {
+    draw_button_rect(&L->l2, (held & (1u << INPUT_BIND_L2)) != 0, scale * 1.5f, "L2");
+    draw_button_rect(&L->r2, (held & (1u << INPUT_BIND_R2)) != 0, scale * 1.5f, "R2");
+  }
   draw_button_rect(&L->select, (held & (1u << SNES_SELECT)) != 0, scale, "SELECT");
   draw_button_rect(&L->start, (held & (1u << SNES_START)) != 0, scale, "START");
 }

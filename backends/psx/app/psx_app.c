@@ -970,6 +970,7 @@ AppResult psx_app_run(const PsxGame *game, const AppRun *run) {
   snprintf(fe->slot_key, sizeof(fe->slot_key), "%s.state_slot", game->id);
   fe->menu_open = false;
   remap_set_psx(true);
+  touch_set_psx(true);
   perf_hud_set_enabled(options_get_bool(fe->eff, "video.perf_hud", false));
   perf_hud_set_display_hz(host_display_hz());
   s_interp = options_get_bool(fe->eff, "video.interpolation", false);
@@ -1012,6 +1013,7 @@ AppResult psx_app_run(const PsxGame *game, const AppRun *run) {
   card_flush(true);
   rewind_set(false);
   remap_set_psx(false);
+  touch_set_psx(false);
   video_set_pixel_aspect(1.0f, 8.0f / 7.0f);
   psx_disc_close(s_disc);
   s_disc = NULL;

@@ -291,7 +291,7 @@ uint16_t hub_input_snes_buttons(void) {
 }
 
 bool hub_input_bind_down(int bind) {
-  if (SDL_GetKeyboardState(NULL)[I.key[bind]]) return true;
+  if (touch_bind_down(bind) || SDL_GetKeyboardState(NULL)[I.key[bind]]) return true;
   for (int p = 0; p < MAX_PADS; p++)
     if (I.pads[p] && pad_down(I.pads[p], I.pad[bind])) return true;
   return false;
