@@ -2,7 +2,9 @@
 
 Estado em 15/12/2026. Opção `mmx1.difficulty` (menu Jogo > Dificuldade),
 padrão `normal`. Código em
-games/common/mmx_diff.c (comum ao X2), com os endereços do X1 em mmx1_game.c.
+games/common/mmx_diff.c (comum ao X2 e ao X3), com os endereços do X1 em mmx1_game.c.
+O X4 usa os mesmos níveis, com ganchos próprios em games/mmx4/src/mmx4_diff.c
+(docs/context/mmx4-motor.md, "Dificuldade").
 
 | Valor | No menu | Dano no X | Dano nos inimigos |
 |---|---|---|---|

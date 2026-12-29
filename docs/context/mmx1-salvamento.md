@@ -6,7 +6,7 @@ opção de save state. Decidido com ele: o salvamento guarda só o progresso,
 como a senha, e carregar volta à seleção de fases (o item pego fica salvo
 mesmo saindo da fase); carregar fica no menu de pausa. O save state tinha um
 lugar só; desde 24/12/2026 tem seis e há o rebobinar (pedido do usuário). Vale
-para os três jogos.
+para os três jogos do SNES; o X4 está em "X4", no fim.
 
 ## Salvamento automático
 
@@ -124,6 +124,19 @@ antes da luta.
 Conferido nos três jogos em 24/12/2026: imagem, sequência do jogo depois de
 voltar e som gravado, com e sem MSU-1 (`MMX_REWIND_AT`).
 tests/snes/test_rewind.c compara byte a byte os estados devolvidos.
+
+## X4 (29/12/2026)
+
+- **Salvamento automático** (`mmx4.autosave`; games/mmx4/src/mmx4_save.c): guarda o
+  que o memory card do jogo guarda, um arquivo para o X e outro para o Zero
+  (`mmx4-progresso.txt` e `mmx4-progresso-zero.txt`). Grava ao pegar um item, vencer
+  um chefe ou avançar na história. A pergunta do começo mostra os dois. Carregar
+  reinicia o console e volta à seleção de fases pelo "Continue" do próprio jogo.
+- **Memory card**: o do jogo funciona como no console, sempre ligado, e fica em
+  `mmx4-card.mcr` na pasta de dados (o formato dos emuladores, 128 KB).
+- **Save state e rebobinar**: as mesmas telas, teclas e opções. Funcionam com o código
+  recompilado, que no X4 vem ligado. Um estado tem uns 4 MB; no rebobinar, cada um
+  ocupa em média 11 KB.
 
 ## Falta
 

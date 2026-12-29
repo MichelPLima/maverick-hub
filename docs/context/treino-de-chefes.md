@@ -1,9 +1,9 @@
-# Treino de chefes (X1, X2 e X3)
+# Treino de chefes (X1 a X4)
 
 Pedido do usuário em 24/12/2026: escolher o chefe e a arma e ir direto para a
 luta. Código em backends/snes/app/snes_training.c (a máquina de estados) e em
-snes_app.c (as telas); o que muda por jogo está em `k_training`, em
-`mmxN_game.c`.
+core/app/training_ui.c (as telas); o que muda por jogo está em `k_training`, em
+`mmxN_game.c`. O X4 usa as mesmas telas e outra máquina: ver "X4", no fim.
 
 ## Uso
 
@@ -63,6 +63,22 @@ enquanto dura. F5 e F8 também.
   ao hub com o cursor no mesmo jogo.
 - Nenhuma luta foi jogada à mão até o fim.
 
+## X4 (29/12/2026)
+
+games/mmx4/src/mmx4_training.c, sobre backends/psx/app/psx_training.c. Os oito
+chefes das fases, e uma escolha a mais: o X ou o Zero. O Zero não escolhe arma:
+entra com as técnicas.
+
+O caminho é outro. mmx4_start leva o console do liga à fase pelo "Continue" do
+próprio jogo (docs/context/mmx4-motor.md, "Do liga até uma fase"), no último ponto
+de retorno do trecho do chefe. Dali o personagem anda sozinho até a barra do chefe
+aparecer. O estado guardado fica só na memória, o da última luta: trocar de chefe
+prepara de novo.
+
+Conferido: as 16 lutas (oito chefes, X e Zero) começam e o chefe ataca; vitória,
+derrota, rebobinar na luta, sair para a partida e para o hub. Nenhuma foi jogada à
+mão até o fim.
+
 Testes: `MMX_TRAINING="quadro:chefe:arma:full|none"` começa nesse quadro
-(chefe e arma pelo nome) e `MMX_TRAINING_SHOT=arquivo` captura a tela de
+(chefe e arma pelo nome; no X4, `:X` ou `:Zero` no fim) e `MMX_TRAINING_SHOT=arquivo` captura a tela de
 preparação.

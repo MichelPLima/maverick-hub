@@ -1,13 +1,15 @@
 # Mods: músicas MSU-1 e traduções
 
-Estado em 15/12/2026. Código comum em core/mods (patch.c: IPS e BPS; mods.c:
-leitura e instalação da pasta), uso em backends/snes/app/snes_app.c, igual
-nos dois jogos (pastas `mods/mmx1` e `mods/mmx2`). O projeto
-não traz nenhum mod: o usuário instala os seus.
+Estado em 29/12/2026. Código comum em core/mods (patch.c: IPS e BPS; ppf.c: PPF;
+mods.c: leitura e instalação da pasta), uso em backends/snes/app/snes_app.c. O
+projeto não traz nenhum mod: o usuário instala os seus.
+
+O que se segue vale para o X1, o X2 e o X3. O X4 é um disco e tem a sua parte no
+fim, "Jogos em disco".
 
 ## Pasta
 
-`<dados do usuário>/mods/<jogo>/` (X1: `mods/mmx1`, X2: `mods/mmx2`, X3: `mods/mmx3`). No Windows os dados ficam
+`<dados do usuário>/mods/<jogo>/` (X1: `mods/mmx1`, X2: `mods/mmx2`, e assim por diante). No Windows os dados ficam
 em `%APPDATA%\maverick-hub\`; no Android, em `Android/data/org.maverickhub.app/files/`
 (dá para abrir pelo USB). `mmx1.mods.dir` troca a pasta (testes).
 
@@ -78,10 +80,37 @@ programa sai com a mensagem.
   desligá-los ou quebrar o jogo; traduções normalmente só mudam textos e
   fontes.
 
+## Jogos em disco (X4)
+
+A imagem tem 565 MB: não dá para fazer uma cópia mudada dela, como nas ROMs. O
+patch fica por cima do que é lido do disco (`psx_disc_patch`): cada setor passa
+por ele ao entrar no cache, e o arquivo do usuário não é tocado.
+
+- **Formato**: PPF 1, 2 e 3 (core/mods/ppf.c), o usual das traduções de
+  PlayStation, solto, numa pasta ou num .zip (no Android). Os jogos em disco só
+  aceitam .ppf, e os do SNES só .ips e .bps: um arquivo do tipo errado não aparece
+  na lista. O xdelta não é lido: aplique-o no PC e gere um PPF da diferença. Um
+  .bin já mudado é recusado na conferência do disco.
+- **Versão errada**: o PPF 2 e o 3 trazem um pedaço do disco original, e o hub o
+  compara antes de abrir o jogo. O PPF 1 não traz nada; aí só o tamanho é
+  conferido.
+- **Código recompilado continua ligado.** Cada rotina gerada leva o CRC-32 dos
+  trechos que traduz (`psx_gen_check`). Com o executável já na RAM, as rotinas que
+  o patch mudou, e os ganchos nelas, saem da tabela e rodam no interpretador; as
+  outras 5.400 seguem nativas. Uma melhoria cujo gancho caiu não age.
+- **Músicas**: não há. A música do X4 é sequenciada, e não existem pacotes MSU-1
+  para ela.
+- `psx-run --patch arquivo` faz o mesmo fora do hub.
+
+Conferido em 29/12/2026 com patches de teste feitos na hora: certo, de outra
+versão, com desfazer e com rodapé; as 24 entradas de fase com um patch que muda
+duas rotinas, 0 divergências; instalação pelo seletor do Android. Falta uma
+tradução publicada de verdade.
+
 ## Conferido
 
 - test_mods (ctest): IPS (com repetição, crescendo a ROM, com header,
-  truncado), BPS (as quatro ações, origem errada, patch corrompido), leitura
+  truncado), BPS (as quatro ações, origem errada, patch corrompido), PPF, leitura
   da pasta e instalação.
 - Com a ROM real: um IPS e um BPS que mudam a vida máxima inicial
   (`LDA #$10; STA $1F9A` em $14FE do arquivo) para 8: `MMX_OBJ_TRACE` mostra

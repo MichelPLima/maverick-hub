@@ -23,7 +23,10 @@ curto que some em uns 7 quadros. As faíscas da carga do buster também
 brilham (sem rastro). Só muda a apresentação: os ganchos só leem a RAM e a
 imagem do jogo (`--shot`) não muda.
 
-Desde 24/12/2026 o código é comum ao X1 e ao X2 (games/common/mmx_glow.c); o
+Desde 24/12/2026 o código é comum aos jogos do SNES (games/common/mmx_glow.c), e
+desde 29/12/2026 as contas (cor da luz, rastro, fontes da sombra, névoa) ficam em
+core/video/glow_fx.c, para o X4 usar as mesmas. O que é de cada pixel no X4 está em
+docs/context/mmx4-motor.md, "Aprimoramentos visuais". O
 mmx1_glow.c ficou com as filas e os tipos de objetos do X1. Os do X2 estão em
 docs/context/mmx2-motor.md, "Objetos".
 

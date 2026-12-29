@@ -1,9 +1,10 @@
-# Roda de armas (X1, X2 e X3)
+# Roda de armas (X1 a X4)
 
 Pedido do usuário em 24/12/2026, como parte do modo Remaster. Troca de arma e
 sub-tanque sem abrir a pausa. Opção `mmxN.weapon_wheel` (padrão off; menu
-Melhorias > Roda de armas). Código em games/common/mmx_wheel.c; os endereços de
-cada jogo ficam na tabela `k_wheel` de `mmxN_game.c`.
+Melhorias > Roda de armas). O desenho está em core/ui/wheel.c. A lógica dos jogos
+do SNES, em games/common/mmx_wheel.c, com os endereços de cada um na tabela
+`k_wheel` de `mmxN_game.c`; a do X4, em games/mmx4/src/mmx4_wheel.c ("X4", no fim).
 
 ## Uso
 
@@ -75,6 +76,18 @@ barra de vida, da VRAM do momento. Nenhum gráfico fica no repositório.
   9300 quadros do teste; seguem a mesma condição.
 - Nenhum dos ganchos cai dentro de uma rotina recompilada. O comparador segue
   com 0 divergências nos três jogos.
+
+## X4 (29/12/2026)
+
+- A troca usa a rotina do jogo que lê o L1 e o R1: ela recebe "próxima arma" com só
+  a arma pedida disponível, e o resto (cores, som, carga) é por conta dela.
+- A roda tem as oito armas, o X-Buster no alto, um tanque de vida embaixo e o tanque
+  de armas ao lado. O tanque de vida usado é o primeiro com energia, como na pausa.
+- O Zero não troca de arma: com ele a roda só tem os tanques.
+- Os ícones saem da VRAM do momento, com as cores da paleta do jogador.
+- Nos veículos, na pausa, em cenas e diálogos o pedido é ignorado.
+
+Conferido com o X e o Zero, por analógico, teclas e toque, em 4:3 e em widescreen.
 
 Testes: `MMX_WHEEL_STICK="quadro-quadro:x:y,..."` empurra o analógico e
 `MMX_WHEEL_AT="quadro:vaga,..."` usa o atalho das teclas (100 = sub-tanque).

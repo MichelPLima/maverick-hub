@@ -2,7 +2,7 @@
 
 O app Android é o mesmo hub do desktop (core/, backends/ e games/), compilado como biblioteca nativa (`libmain.so`) dentro de um projeto Gradle em platform/android. O SDL2 é compilado da fonte (licença zlib) pelo mesmo CMakeLists.txt da raiz.
 
-**O APK leva o código gerado das ROMs** (games/mmx1/gen, games/mmx2/gen e games/mmx3/gen, quando existem). Ele serve para uso pessoal, no aparelho de quem tem a ROM, e não pode ser distribuído. Sem o gen de um jogo, ele roda só no interpretador.
+**O APK leva o código gerado das ROMs** (games/mmx1/gen a games/mmx4/gen, quando existem). Ele serve para uso pessoal, no aparelho de quem tem a ROM, e não pode ser distribuído. Sem o gen de um jogo, ele roda só no interpretador.
 
 ## Pré-requisitos
 
@@ -36,7 +36,8 @@ O identificador do app é `org.maverickhub.app`. Até a v0.1 do Android ele era 
 ## Como funciona
 
 - **Tela**: sempre deitada e em tela cheia. GLES 3.0; os shaders usam `precision highp`.
-- **Escolha da ROM**: tocar no X1 sem ROM abre o seletor de arquivos do sistema (`HubActivity.pickFile`, chamado do C por JNI em `host_request_file`). O arquivo é copiado para a pasta interna do app como `escolhido.tmp` e entregue ao hub como um arquivo arrastado. Se o SHA-256 confere, a cópia passa a se chamar `rom-mmx1.bin` (`host_adopt_file`) e o caminho fica nas opções. Um arquivo errado não apaga a ROM boa escolhida antes.
+- **Escolha da ROM**: tocar no X1 sem ROM abre o seletor de arquivos do sistema (`HubActivity.pickFile`, chamado do C por JNI em `host_request_file`). O arquivo é copiado para a pasta interna do app como `escolhido.tmp` e entregue ao hub como um arquivo arrastado. Se o SHA-256 confere, a cópia passa a se chamar `rom-mmx1.bin` (`host_adopt_file`) e o caminho fica nas opções. Um arquivo errado não apaga a ROM boa escolhida antes, e a cópia recusada é apagada. Um arquivo de outro jogo do hub vai para o jogo dele.
+- **Disco do X4**: escolha o `.bin` (o `.cue` é recusado com um aviso, porque sozinho ele não tem o jogo). A cópia tem 565 MB e fica em `rom-mmx4.bin`; um aviso mostra a porcentagem e depois a conferência. É preciso ter esse espaço livre no aparelho.
 - **Pasta de dados**: a pasta externa do app, `Android/data/org.maverickhub.app/files/` (abre pelo USB). Lá ficam o maverick-hub.cfg, as capturas e o MSU-1 (`msu1/mmx1/`). Arquivo posto ali com `adb push` fica do usuário `shell` com permissão 644, e o app (do grupo `ext_data_rw`) não consegue gravar por cima: depois do push, `adb shell chmod 660 <arquivo>`. Foi o que fez o save state falhar ("Não deu pra salvar o estado") em 21/12/2026, com o `mmx1-estado.sav` trocado por adb.
 - **Opções**: gravadas a cada mudança, porque o sistema costuma encerrar o app sem passar pelo fim do main.
 - **Fundo**: ao sair do app, o menu do jogo abre (o jogo já fica parado enquanto o app está no fundo).
@@ -48,6 +49,7 @@ O identificador do app é `org.maverickhub.app`. Até a v0.1 do Android ele era 
 - Direcional à esquerda (8 direções; o dedo que começa nele continua nele até soltar).
 - A, B, X e Y à direita, na posição do controle do SNES. Um toque entre dois botões aperta os dois.
 - L e R nos cantos de cima, Select e Start embaixo no meio, MENU em cima no meio.
+- No X4, os quatro botões trazem os símbolos do PlayStation (✕ ○ □ △) e aparecem também L2 e R2.
 - Na tela inicial não há controle: toque num jogo para escolher e toque de novo para jogar.
 - No menu: toque num item para escolher e de novo para mudar o valor ou confirmar. O direcional e A/B também navegam.
 - Opção `input.touch`: `auto` (padrão: aparece no Android, some quando um controle ou teclado é usado e volta no próximo toque), `on` ou `off`. No menu: Controle > Controle na tela.
@@ -105,5 +107,14 @@ adb shell am start -n org.maverickhub.app/.HubActivity --es args "'--recomp on -
 - Ao fechar (Voltar no hub ou "Sair do jogo"), o processo do app acaba junto com a atividade (`HubActivity.onDestroy`, 24/12/2026). Sem isso o Android guardava o processo, e a abertura seguinte rodava o main nativo com as variáveis da vez anterior: o app fechava na hora.
 - Logo depois de o emulador ligar, a tela inicial do Android pode passar na frente do app aberto por `am start`: espere uns 20 s.
 - Não instalado no Odin.
+
+## Resultados do X4 (29/12/2026, emulador x86_64, Android 14)
+
+- APK release com os quatro jogos: 31,7 MB (o código gerado do X4 é o mais comprido), de 29/12, 19:18, SHA-256 `b0c00b97…d43d9f50`. Nenhum bloco das ROMs nem do disco dentro dele, por amostragem.
+- Disco escolhido pelo seletor do sistema, copiado e conferido. O `.cue`, um arquivo de 20 MB que não é o jogo e o disco entregue com o X1 escolhido tiveram o tratamento certo.
+- O X4 abre com o código recompilado. Andar, pular, carregar o tiro e abrir o menu por toque funcionam. Uma tradução PPF de teste, instalada pelo seletor, entrou no jogo.
+- Emulação em 3,3 a 4,3 ms por quadro no original e 8 ms com todas as melhorias ligadas (1,1 ms é do rebobinar). O X1, no mesmo APK e no mesmo emulador, leva 7,6 a 8,5 ms.
+- Não testado: aparelho arm64 de verdade, som, controle, 120 fps numa tela de 120 Hz. **Não instalado no Odin.**
+- **Versão do app**: aqui o `build.gradle` diz versionCode 1. O emulador `mmxhub_test` tinha um Maverick Hub 0.9.0 com versionCode 2, instalado em 29/12/2026, 16:00, que não saiu deste repositório. O Android recusa pôr um versionCode menor por cima (`INSTALL_FAILED_VERSION_DOWNGRADE`): antes de instalar num aparelho, confira o que há lá com `adb shell dumpsys package org.maverickhub.app` e não desinstale, porque isso apaga os salvamentos. Os testes daqui foram num emulador à parte.
 
 O ícone do app sai de `tools/art/app_icon.py` (desenho próprio com a fonte pesada do core), que grava os `res/mipmap-*/ic_launcher.png`.

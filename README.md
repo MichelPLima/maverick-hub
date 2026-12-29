@@ -9,18 +9,19 @@ Por cima do jogo vem um remaster opcional. As melhorias começam desligadas, e o
 - uma chave no hub, Original ou Remaster, liga ou desliga de uma vez as melhorias recomendadas;
 - widescreen real (o cenário e os objetos são preparados além dos 256 pixels da tela original);
 - 120 fps por interpolação, em telas de 120 Hz;
-- mods instalados pelo próprio app: músicas MSU-1 e traduções (.ips/.bps) fornecidas pelo usuário;
+- mods instalados pelo próprio app: traduções (.ips/.bps, ou .ppf no X4) e, no X1 a X3, músicas MSU-1, fornecidas pelo usuário;
 - cinco níveis de dificuldade, de "Muito fácil" a "Pesadelo Maverick";
 - filtros (nítido, scanlines, CRT);
 - hub com seleção de jogo e opções de cada jogo antes de jogar, em português, inglês e espanhol;
 - roda de armas e sub-tanque sem pausar;
-- salvamento automático no lugar da senha, seis save states e rebobinar;
-- treino de chefes: escolha o chefe e a arma e vá direto para a luta;
+- salvamento automático no lugar da senha (ou do memory card), seis save states e rebobinar;
+- carregamento rápido no X4;
+- treino de chefes: escolha o chefe, a arma e, no X4, o personagem, e vá direto para a luta;
 - controles de toque, teclado e gamepad, com botões configuráveis e vibração.
 
 O jogo não é distribuído. O usuário fornece a própria ROM (X1 a X3, SNES) ou imagem de disco (X4 a X6, PS1); o app confere o SHA-256 e gera o código localmente. Nenhuma arte, música ou fonte da Capcom faz parte do repositório.
 
-Situação: o X1 roda no desktop e no Android com as melhorias acima. O X2 e o X3 (com o chip Cx4 emulado) rodam no desktop com as mesmas melhorias e ainda não foram jogados num aparelho. X4 a X6 aparecem no hub como "em breve". Detalhes em `docs/ai/estado-atual.md`.
+Situação: o X1 roda no desktop e no Android com as melhorias acima. O X2 e o X3 (com o chip Cx4 emulado) rodam no desktop com as mesmas melhorias e ainda não foram jogados num aparelho. O X4 (PlayStation, sem precisar de BIOS) roda no desktop e no emulador do Android com as melhorias e também não foi jogado num aparelho nem até o fim. X5 e X6 aparecem no hub como "em breve". Detalhes em `docs/ai/estado-atual.md`.
 
 Contexto completo em `docs/context/projeto.md`. Instruções para IA em `docs/ai/instrucoes.md`. Como compilar e rodar: `docs/build.md` (desktop) e `docs/android.md`.
 
@@ -33,18 +34,19 @@ On top of the game comes an optional remaster. Enhancements start off, and the o
 - one switch in the hub, Original or Remaster, turns the recommended enhancements on or off at once;
 - true widescreen (scenery and objects are prepared beyond the original 256-pixel screen);
 - 120 fps through interpolation, on 120 Hz displays;
-- mods installed from the app itself: MSU-1 music and translations (.ips/.bps) supplied by the user;
+- mods installed from the app itself: translations (.ips/.bps, or .ppf for X4) and, for X1 to X3, MSU-1 music, supplied by the user;
 - five difficulty levels, from "Very easy" to "Maverick Nightmare";
 - filters (sharp, scanlines, CRT);
 - a hub to pick the game and set each game's options before playing, in Portuguese, English and Spanish;
 - weapon wheel and sub-tanks without pausing;
-- autosave in place of passwords, six save states and rewind;
-- boss practice: pick the boss and the weapon and go straight to the fight;
+- autosave in place of passwords (or the memory card), six save states and rewind;
+- fast loading in X4;
+- boss practice: pick the boss, the weapon and, in X4, the character, and go straight to the fight;
 - touch, keyboard and gamepad controls, with configurable buttons and rumble.
 
 The game is not distributed. Users supply their own ROM (X1 to X3, SNES) or disc image (X4 to X6, PS1); the app checks its SHA-256 and generates the code locally. No Capcom art, music or fonts are part of this repository.
 
-Status: X1 runs on desktop and Android with the enhancements above. X2 and X3 (with the Cx4 chip emulated) run on desktop with the same enhancements and have not been played on a device yet. X4 to X6 show in the hub as "coming soon". Documentation is in Portuguese (`docs/`).
+Status: X1 runs on desktop and Android with the enhancements above. X2 and X3 (with the Cx4 chip emulated) run on desktop with the same enhancements and have not been played on a device yet. X4 (PlayStation, no BIOS needed) runs on desktop and on the Android emulator with the enhancements; it has not been played on a device or to the end either. X5 and X6 show in the hub as "coming soon". Documentation is in Portuguese (`docs/`).
 
 ## Estrutura / Layout
 
@@ -54,12 +56,13 @@ mmx-hub/
   docs/
     build.md                 compilar, rodar, opções e ferramentas de teste
     android.md               build e testes no Android
-    context/                 visão do projeto, plano da V1, estudos do X1, do X2 e do X3
+    context/                 visão do projeto, plano da V1, estudos do X1 ao X4
     ai/                      regras e estado atual para a IA que trabalha no repositório
   third_party/               snesrecomp (MIT, submódulo, traz o LakeSnes) e licenças
-  tests/                     testes do core (CTest)
+  tests/                     testes do core (CTest) e testes de hardware do PlayStation (psx/)
   tools/
-    recompiler/              profile -> autogen do snesrecomp -> games/*/gen (Python)
+    recompiler/              SNES: profile -> autogen do snesrecomp -> games/*/gen; PlayStation: psx_recomp.py (Python)
+    psx-run/                 roda um disco de PlayStation sem janela, para testes
     rom-verify/              conferência de SHA-256 da ROM
     art/                     arte própria do projeto (ícone do app)
   core/                      tudo que é comum aos jogos (o "hub")
@@ -73,11 +76,12 @@ mmx-hub/
     fiber/                   fibers para o escalonador de tarefas do jogo
   backends/
     snes/                    laço do programa (app/), quadro do SNES, ganchos de PC, Cx4, fork do PPU do LakeSnes (widescreen, 120 fps)
+    psx/                     console PlayStation próprio, com BIOS em alto nível, e o laço do programa (app/)
   games/
     main.c                   o programa: lista de jogos do hub
     common/                  melhorias comuns ao X1, ao X2 e ao X3, que têm o mesmo motor
-    mmx1/, mmx2/, mmx3/
-      config/                hash da ROM (rom.toml), regras da recompilação (recomp.toml)
+    mmx1/, mmx2/, mmx3/, mmx4/
+      config/                hash da ROM ou do disco (rom.toml), regras da recompilação (recomp.toml)
       src/                   módulo do jogo: endereços, tabelas e o que é só dele
       scripts/               entradas de controle reproduzíveis para testes
       gen/                   C gerado a partir da ROM (nunca versionado)
