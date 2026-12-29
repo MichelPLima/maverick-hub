@@ -79,20 +79,19 @@ static void xa_push(PsxCd *c, int32_t l, int32_t r) {
   c->xa_ring[at][1] = (int16_t)(r < -32768 ? -32768 : r > 32767 ? 32767 : r);
 }
 /* Uma amostra na taxa do disco vira 7/6 (37.800 Hz) ou 7/3 (18.900 Hz)
- * amostras a 44.100 Hz, por interpolação cúbica. phase: posição em 1/7. */
+ * amostras a 44.100 Hz, por interpolação cúbica. phase: posição em 1/7. Tudo em
+ * inteiros: em ponto flutuante, o arm64 e o x86 arredondavam diferente. */
 static void xa_resample(PsxCd *c, int16_t l, int16_t r, bool half) {
   uint32_t step = half ? 3 : 6;
   while (c->xa_phase < 7) {
-    float t = (float)c->xa_phase / 7.0f, out[2];
-    int16_t next[2];
-    next[0] = l;
-    next[1] = r;
+    const int32_t t = (int32_t)c->xa_phase, next[2] = {l, r};
+    int32_t out[2];
     for (int k = 0; k < 2; k++) {
-      float a = c->xa_last[k][0], b = c->xa_last[k][1], d = c->xa_last[k][2], e = next[k];
-      float c1 = 0.5f * (d - a), c2 = a - 2.5f * b + 2.0f * d - 0.5f * e, c3 = 0.5f * (e - a) + 1.5f * (b - d);
-      out[k] = ((c3 * t + c2) * t + c1) * t + b;
+      int32_t a = c->xa_last[k][0], b = c->xa_last[k][1], d = c->xa_last[k][2], e = next[k];
+      int32_t c1 = d - a, c2 = 2 * a - 5 * b + 4 * d - e, c3 = e - a + 3 * (b - d); /* o dobro de cada um */
+      out[k] = (((c3 * t + c2 * 7) * t + c1 * 49) * t + b * 686) / 686; /* 2 x 7³; cabe em 28 bits */
     }
-    xa_push(c, (int32_t)out[0], (int32_t)out[1]);
+    xa_push(c, out[0], out[1]);
     c->xa_phase += step;
   }
   c->xa_phase -= 7;
