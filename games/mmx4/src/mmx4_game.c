@@ -8,9 +8,9 @@
 #include <string.h>
 
 #include "app/psx_game.h"
+#include "mmx4_install.h"
 #include "mmx4_rom_toml.h"
-#include "mmx4_view.h"
-#include "mmx4_wide.h"
+#include "mmx_diff.h"
 
 #ifdef MMX4_HAS_GEN
 void mmx4_gen_register(PsxBlockFn *t);
@@ -23,6 +23,8 @@ static const char *const k_off_on[] = {"off", "on", NULL};
 static const char *const k_no_yes[] = {"Não", "Sim", NULL};
 
 static const MenuItem k_menu[] = {
+    {MENU_ITEM_HEADER, "Jogo", NULL, NULL, NULL, 0, 0, NULL},
+    {MENU_ITEM_CHOICE, "Dificuldade", "mmx4.difficulty", mmx_diff_values, mmx_diff_labels, MMX_DIFF_DEFAULT, 0, NULL},
     {MENU_ITEM_HEADER, "Melhorias", NULL, NULL, NULL, 0, 0, NULL},
     {MENU_ITEM_CHOICE, "Widescreen", "mmx4.widescreen", k_off_on, k_no_yes, 0, 0, NULL},
     {MENU_ITEM_CHOICE, "120 fps", "video.interpolation", k_off_on, k_no_yes, 0, 0, NULL},
@@ -38,6 +40,7 @@ static void init(Psx *p, const Options *o) {
   mmx4_view_after_load(p, NULL);
   mmx4_view_set_bars(options_get_bool(o, "mmx4.widescreen.bars", true));
   set_hud(o);
+  mmx4_diff_set(options_get(o, "mmx4.difficulty", "normal"));
 }
 
 /* De volta ao hub: a próxima partida começa do zero. */
@@ -47,11 +50,7 @@ static void apply_option(const Options *o, const char *key) {
   const char *k = key + 5; /* depois de "mmx4." */
   if (strcmp(k, "widescreen.bars") == 0) mmx4_view_set_bars(options_get_bool(o, key, true));
   if (strcmp(k, "widescreen.hud") == 0) set_hud(o);
-}
-
-static void install(PsxBlockFn *table) {
-  mmx4_view_install(table);
-  mmx4_wide_install(table);
+  if (strcmp(k, "difficulty") == 0) mmx4_diff_set(options_get(o, key, "normal"));
 }
 
 static void set_view(Psx *p, int margin, bool mid) {
@@ -62,7 +61,7 @@ static void set_view(Psx *p, int margin, bool mid) {
 static PsxGame s_game = {
     .id = "mmx4",
     .title = "Mega Man X4",
-    .install = install,
+    .install = mmx4_install,
     .init = init,
     .leave = leave,
     .apply_option = apply_option,

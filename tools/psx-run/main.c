@@ -31,6 +31,8 @@
  *                          pixels que não existem ali perto no quadro anterior
  *                          nem no atual; grava os três quando passam de 60
  *     --hud center         com --wide, o HUD no lugar original
+ *     --difficulty nome    a opção mmx4.difficulty
+ *     --watch endereço[,endereço...]  escreve os bytes a cada mudança
  *     --log bios,cd,irq
  */
 #include <stdio.h>
@@ -38,8 +40,7 @@
 #include <string.h>
 
 #include "input/pad_script.h"
-#include "mmx4_view.h"
-#include "mmx4_wide.h"
+#include "mmx4_install.h"
 #include "psx.h"
 #include "psx_disc.h"
 #include "psx_scene.h"
@@ -114,6 +115,31 @@ static uint32_t monkey_buttons(long frame) {
   /* o tiro em toques curtos, com carga de vez em quando */
   uint32_t shoot = (frame % 240) < 150 ? (frame % 8) < 4 : 1;
   return held | (shoot ? 1u << PSX_SQUARE : 0);
+}
+
+static uint32_t s_watch[MAX_AT];
+static int n_watch;
+
+static bool parse_watch(const char *s) {
+  while (*s) {
+    char *end;
+    if (n_watch == MAX_AT) return false;
+    s_watch[n_watch++] = (uint32_t)strtoul(s, &end, 16) & (PSX_RAM_SIZE - 1);
+    if (*end && *end != ',') return false;
+    s = *end ? end + 1 : end;
+  }
+  return n_watch > 0;
+}
+static void watch(const Psx *p, long frame) {
+  static uint8_t last[MAX_AT];
+  static bool started;
+  for (int i = 0; i < n_watch; i++) {
+    uint8_t v = p->ram[s_watch[i]];
+    if (started && v == last[i]) continue;
+    printf("quadro %ld: %08X = %02X\n", frame, 0x80000000u + s_watch[i], v);
+    last[i] = v;
+  }
+  started = true;
 }
 
 static uint32_t s_img[640 * 512], s_native[640 * 512];
@@ -348,6 +374,8 @@ int main(int argc, char **argv) {
     else if (!strcmp(a, "--wide")) s_wide = atoi(v);
     else if (!strcmp(a, "--wide-objects")) s_wide_objects = atoi(v) != 0;
     else if (!strcmp(a, "--mid")) s_mid = atoi(v) != 0;
+    else if (!strcmp(a, "--watch")) ok = parse_watch(v);
+    else if (!strcmp(a, "--difficulty")) mmx4_diff_set(v);
     else if (!strcmp(a, "--hud")) mmx4_view_set_hud_edge(strcmp(v, "center") != 0);
     else if (!strcmp(a, "--wav")) ok = (s_wav = fs_fopen(v, "wb")) != NULL;
     else if (!strcmp(a, "--log")) {
@@ -413,11 +441,8 @@ int main(int argc, char **argv) {
     if (!table) return 1;
     mmx4_gen_register(table);
     p->host.native = table;
-    if (s_wide || s_mid) mmx4_view_install(table);
-    if (s_wide && s_wide_objects) {
-      mmx4_wide_install(table);
-      mmx4_wide_set(s_wide);
-    }
+    mmx4_install(table);
+    if (s_wide_objects) mmx4_wide_set(s_wide);
 #else
     fprintf(stderr, "sem código gerado neste build\n");
     return 2;
@@ -472,6 +497,7 @@ int main(int argc, char **argv) {
       if (n && !off_frames++) off_first = f;
     }
     if (n_mid_check) mid_check(p, f);
+    if (n_watch) watch(p, f);
     if (s_wav) {
       fwrite(p->host.audio, 4, (size_t)p->host.audio_frames, s_wav);
       s_wav_frames += (uint32_t)p->host.audio_frames;

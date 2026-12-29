@@ -11,7 +11,11 @@
 #define X4_AREA (X4_ENGINE + 0x0Du)
 #define X4_BOSS_ON (X4_ENGINE + 0x24u) /* a barra de energia do chefe está na tela */
 
-#define X4_MAIN_OBJECTS 0x8013BED0u
+#define X4_PLAYER 0x801418C8u
+#define X4_RIDE 0x80173A30u /* moto (tipo 0) ou armadura de combate (tipo 1) */
+#define X4_MAIN_OBJECTS 0x8013BED0u /* inimigos e chefes */
+#define X4_MAIN_COUNT 48u
+#define X4_MAIN_SIZE 0x9Cu
 #define X4_EFFECT_OBJECTS 0x80142F98u /* gatilhos e efeitos de fase, nunca desenhados */
 #define X4_EFFECT_COUNT 32u
 #define X4_EFFECT_SIZE 0x30u
