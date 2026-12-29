@@ -281,6 +281,7 @@ static bool boot(const AppRun *run) {
 static bool s_interp;        /* video.interpolation (120 fps) */
 static bool s_interp_shots;  /* --interp-shot: o quadro do meio é feito mesmo sem a opção */
 static bool s_wide;          /* <id>.widescreen */
+static bool s_fast_load;     /* <id>.fast_load */
 static int s_wide_fixed;     /* <id>.widescreen.extra: pixels de cada lado; -1: pela janela */
 
 /* 120 fps só faz sentido numa tela de 100 Hz ou mais (ou sem vsync). */
@@ -326,9 +327,25 @@ static void apply_option(Frontend *fe, const char *key) {
       host_drawable_size(&fw, &fh);
       host_set_window_size(fh * 16 / 9, fh);
     }
+  } else if (strcmp(key + n + 1, "fast_load") == 0) {
+    s_fast_load = options_get_bool(fe->eff, key, false);
   } else if (s_game->apply_option) {
     s_game->apply_option(fe->eff, key);
   }
+}
+
+/* --- carregamento rápido ------------------------------------------------------------------------ */
+
+/* Com a opção, as telas de carga passam adiantadas: enquanto o jogo lê dados
+ * em silêncio, os quadros rodam sem esperar a tela, até o tempo de uma
+ * atualização. Para o jogo nada muda: são os mesmos quadros. */
+static Uint64 s_shown; /* quando a última tela foi mostrada */
+static bool hurry(void) {
+  const int16_t *a = s_psx->host.audio;
+  bool quiet = true;
+  for (int i = 0; i < s_psx->host.audio_frames * 2 && quiet; i++) quiet = a[i] < 16 && a[i] > -16;
+  return s_fast_load && quiet && psx_cd_loading(s_psx) &&
+         (SDL_GetPerformanceCounter() - s_shown) * 1000 < SDL_GetPerformanceFrequency() * 13;
 }
 
 /* A imagem do quadro, em s_image; a de antes vai para s_held. */
@@ -618,9 +635,12 @@ static void loop(Loop *l) {
       }
 
     static const int16_t k_silence[2 * 2048] = {0};
-    int samples = s_psx->host.audio_frames;
-    audio_push(rewinding ? k_silence : s_psx->host.audio, samples, 44100.0);
-    if (!run->headless) present(l, frame, rewinding);
+    if (rewinding || !hurry()) {
+      int samples = s_psx->host.audio_frames;
+      audio_push(rewinding ? k_silence : s_psx->host.audio, samples, 44100.0);
+      if (!run->headless) present(l, frame, rewinding);
+      s_shown = SDL_GetPerformanceCounter();
+    }
     double emu_ms = (double)(t1 - t0) * tick_ms;
     perf_hud_frame(emu_ms);
     if (run->perf) perf_report(frame, emu_ms, (double)(t2 - t1) * tick_ms);
@@ -658,6 +678,8 @@ AppResult psx_app_run(const PsxGame *game, const AppRun *run) {
   s_wide = options_get_bool(fe->eff, key, false);
   snprintf(key, sizeof(key), "%s.widescreen.extra", game->id);
   s_wide_fixed = options_get_int(fe->eff, key, -1);
+  snprintf(key, sizeof(key), "%s.fast_load", game->id);
+  s_fast_load = options_get_bool(fe->eff, key, false);
   s_held_w = 0;
   s_serial = 0;
   s_hold = 0;

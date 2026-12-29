@@ -188,6 +188,8 @@ void psx_cd_sector_event(Psx *p) {
   if (!(c->iflag & 7) && !c->queue_n) psx_cd_event(p);
 }
 
+bool psx_cd_loading(const Psx *p) { return p->cd.reading && !(p->cd.mode & (MODE_XA | MODE_FILTER)); }
+
 static void start_read(Psx *p) {
   PsxCd *c = &p->cd;
   uint32_t period = SECTOR_CYCLES / ((c->mode & MODE_SPEED) ? 2 : 1), seek = 0;

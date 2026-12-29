@@ -279,6 +279,8 @@ bool psx_boot_disc(Psx *p, char *exe_name, size_t n);
 bool psx_load_exe(Psx *p, const uint8_t *exe, size_t size);
 /* Roda até o próximo vblank. O som sai em host.audio. */
 void psx_run_frame(Psx *p);
+/* O console está lendo dados do disco, sem som nem vídeo em tempo real. */
+bool psx_cd_loading(const Psx *p);
 /* Um passo do laço de psx_run_frame (um bloco, uma chamada do kernel ou os
  * aparelhos), para o comparador de tools/psx-run. */
 void psx_begin_frame(Psx *p);

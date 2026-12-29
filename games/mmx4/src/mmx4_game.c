@@ -28,6 +28,8 @@ static const MenuItem k_menu[] = {
     {MENU_ITEM_HEADER, "Melhorias", NULL, NULL, NULL, 0, 0, NULL},
     {MENU_ITEM_CHOICE, "Widescreen", "mmx4.widescreen", k_off_on, k_no_yes, 0, 0, NULL},
     {MENU_ITEM_CHOICE, "120 fps", "video.interpolation", k_off_on, k_no_yes, 0, 0, NULL},
+    {MENU_ITEM_CHOICE, "Carregamento rápido", "mmx4.fast_load", k_off_on, k_no_yes, 0, 0, NULL,
+     "As telas de \"Now Loading\" passam bem mais depressa."},
 };
 
 /* --- opções ------------------------------------------------------------------- */
