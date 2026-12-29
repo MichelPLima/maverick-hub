@@ -36,6 +36,7 @@ add_library(mmx_core STATIC
   core/fiber/fiber.c
   core/options/options.c
   core/options/profile.c
+  core/input/pad_script.c
 )
 target_include_directories(mmx_core PUBLIC core)
 target_compile_options(mmx_core PRIVATE ${MMX_WARNINGS})
@@ -46,6 +47,30 @@ if(MMX_BUILD_TOOLS)
   add_executable(rom-verify tools/rom-verify/main.c)
   target_link_libraries(rom-verify PRIVATE mmx_core)
   target_compile_options(rom-verify PRIVATE ${MMX_WARNINGS})
+endif()
+
+# --- backend PlayStation (X4 a X6) ---------------------------------------------
+
+add_library(mmx_psx STATIC
+  backends/psx/psx.c
+  backends/psx/psx_bios.c
+  backends/psx/psx_bus.c
+  backends/psx/psx_cd.c
+  backends/psx/psx_cpu.c
+  backends/psx/psx_disc.c
+  backends/psx/psx_gpu.c
+  backends/psx/psx_gte.c
+  backends/psx/psx_mdec.c
+  backends/psx/psx_spu.c)
+target_include_directories(mmx_psx PUBLIC backends/psx)
+target_link_libraries(mmx_psx PUBLIC mmx_core)
+target_compile_options(mmx_psx PRIVATE ${MMX_WARNINGS})
+
+if(MMX_BUILD_TOOLS)
+  add_executable(psx-run tools/psx-run/main.c)
+  target_include_directories(psx-run PRIVATE third_party/snesrecomp/ext)
+  target_link_libraries(psx-run PRIVATE mmx_psx)
+  target_compile_options(psx-run PRIVATE ${MMX_WARNINGS})
 endif()
 
 # --- backend SNES e jogos ----------------------------------------------------
