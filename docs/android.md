@@ -123,7 +123,19 @@ adb shell am start -n org.maverickhub.app/.HubActivity --es args "'--recomp on -
 
 - APK das 20:12 (SHA-256 `12258fe5…2a61de`) instalado por cima da versão 0.1 de 24/12; os dados do app ficaram iguais.
 - X4 rodado sem janela e sem som (`--headless`, pelos argumentos do `am start`) até o quadro 5300: estado da máquina e imagem iguais byte a byte aos do PC, no original e com as melhorias.
-- Emulação: 1,1 ms por quadro no original; com tudo ligado, 2,2 ms mais 0,2 ms do rebobinar. Não inclui o desenho na tela.
+- Emulação, em ms por quadro (média de 600 quadros, o maior dos dois blocos), nos trechos que mais pesaram no PC entre os 24:
+
+  | Trecho | Interpretador, original | Interpretador, tudo ligado | Código gerado, tudo ligado |
+  |---|---|---|---|
+  | Air Force, 2º trecho | 3,0 | 5,5 | 3,7 |
+  | Military Train, 2º trecho | 3,0 | 5,4 | não medido |
+  | Cyber Space, 1º trecho | 3,1 | 5,7 | não medido |
+  | Final Weapon 1, 2º trecho | 3,2 | 5,9 | 4,0 |
+
+  O interpretador (`--recomp off`) é o que roda no APK público, sem o código gerado. "Tudo ligado" inclui o quadro do meio dos 120 fps; some 0,3 ms do rebobinar e cerca de 0,4 ms do mapa do brilho, que sem janela não é feito (medido no PC). Não inclui o desenho na tela.
+- Pior quadro: no PC, até 1,8 vez a média do mesmo trecho. No Odin não foi medido; pela mesma proporção, seriam uns 11 ms no interpretador com tudo ligado.
+- Rodada longa: 7.600 quadros seguidos no interpretador, sem perder velocidade nem esquentar a bateria.
+- Para medir de novo com o quadro do meio sem janela, passe também `--interp-shot`: só `video.interpolation = on` não o liga nesse modo.
 - Falta ver a imagem, o som, o controle e os 120 fps.
 
 O ícone do app sai de `tools/art/app_icon.py` (desenho próprio com a fonte pesada do core), que grava os `res/mipmap-*/ic_launcher.png`.
