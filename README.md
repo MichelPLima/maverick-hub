@@ -18,9 +18,13 @@ Por cima do jogo vem um remaster opcional. As melhorias começam desligadas, e o
 - treino de chefes: escolha o chefe e a arma e vá direto para a luta;
 - controles de toque, teclado e gamepad, com botões configuráveis e vibração.
 
-O jogo não é distribuído. O usuário fornece a própria ROM (X1 a X3, SNES) ou imagem de disco (X4 a X6, PS1); o app confere o SHA-256 e gera o código localmente. Nenhuma arte, música ou fonte da Capcom faz parte do repositório.
+O jogo não é distribuído. O usuário fornece a própria ROM (X1 a X3, SNES) ou imagem de disco (X4 a X6, PS1); o app confere o SHA-256. Nenhuma arte, música ou fonte da Capcom faz parte do repositório.
 
-Situação: o X1 roda no desktop e no Android com as melhorias acima. O X2 e o X3 (com o chip Cx4 emulado) rodam no desktop com as mesmas melhorias e ainda não foram jogados num aparelho. X4 a X6 aparecem no hub como "em breve". Detalhes em `docs/ai/estado-atual.md`.
+Situação: X1, X2 e X3 são jogáveis no Android e no desktop com as melhorias acima (o chip Cx4 do X2 e do X3 é emulado). X4 a X6 aparecem no hub como "em breve".
+
+**O APK dos [Releases](../../releases/latest)** não leva nada derivado da ROM: nele o jogo roda no núcleo de SNES embutido, com todas as melhorias. O código recompilado é gerado da ROM, então não pode ser distribuído; ele é experimental, vem desligado por padrão e só existe em builds feitos por você, com a sua ROM (`docs/build.md`). ROMs aceitas: *Mega Man X (USA) (Rev 1)*, *Mega Man X2 (USA)* e *Mega Man X3 (USA)*, em `.sfc` ou `.smc`. Android 8 ou mais novo.
+
+Este projeto é feito com ajuda de IA (Claude Code). Detalhes em `docs/ai/estado-atual.md`.
 
 Contexto completo em `docs/context/projeto.md`. Instruções para IA em `docs/ai/instrucoes.md`. Como compilar e rodar: `docs/build.md` (desktop) e `docs/android.md`.
 
@@ -42,9 +46,13 @@ On top of the game comes an optional remaster. Enhancements start off, and the o
 - boss practice: pick the boss and the weapon and go straight to the fight;
 - touch, keyboard and gamepad controls, with configurable buttons and rumble.
 
-The game is not distributed. Users supply their own ROM (X1 to X3, SNES) or disc image (X4 to X6, PS1); the app checks its SHA-256 and generates the code locally. No Capcom art, music or fonts are part of this repository.
+The game is not distributed. Users supply their own ROM (X1 to X3, SNES) or disc image (X4 to X6, PS1); the app checks its SHA-256. No Capcom art, music or fonts are part of this repository.
 
-Status: X1 runs on desktop and Android with the enhancements above. X2 and X3 (with the Cx4 chip emulated) run on desktop with the same enhancements and have not been played on a device yet. X4 to X6 show in the hub as "coming soon". Documentation is in Portuguese (`docs/`).
+Status: X1, X2 and X3 are playable on Android and desktop with the enhancements above (the Cx4 chip in X2 and X3 is emulated). X4 to X6 show in the hub as "coming soon".
+
+**The APK in [Releases](../../releases/latest)** contains nothing derived from the ROM: it runs the game on the built-in SNES core, with every enhancement. Recompiled code is generated from the ROM, so it can't be distributed; it is experimental, off by default, and only exists in builds you make yourself with your own ROM (`docs/build.md`). Supported ROMs: *Mega Man X (USA) (Rev 1)*, *Mega Man X2 (USA)* and *Mega Man X3 (USA)*, as `.sfc` or `.smc`. Android 8 or newer.
+
+This project is made with the help of AI (Claude Code). Documentation is in Portuguese (`docs/`).
 
 ## Estrutura / Layout
 

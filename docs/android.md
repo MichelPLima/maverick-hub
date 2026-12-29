@@ -4,6 +4,8 @@ O app Android é o mesmo hub do desktop (core/, backends/ e games/), compilado c
 
 **O APK leva o código gerado das ROMs** (games/mmx1/gen, games/mmx2/gen e games/mmx3/gen, quando existem). Ele serve para uso pessoal, no aparelho de quem tem a ROM, e não pode ser distribuído. Sem o gen de um jogo, ele roda só no interpretador.
 
+**APK público (Releases):** compile num clone limpo do repositório, sem nenhuma pasta games/*/gen (o log do CMake tem que dizer "sem código gerado" nos três jogos), e suba `versionCode` e `versionName` em platform/android/app/build.gradle.
+
 ## Pré-requisitos
 
 - Android SDK com `platforms;android-36`, `build-tools;36.x`, `ndk;28.2.13676358` e `cmake;3.31.6` (o caminho vem do `ANDROID_HOME`, ou de `sdk.dir` em platform/android/local.properties, que fica fora do git).
