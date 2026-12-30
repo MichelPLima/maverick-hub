@@ -32,9 +32,17 @@ O que falta no X6:
 - a palavra "Warning" falada não está no disco;
 - não vistos em tela: o sabre carregado da Blade e a troca dos ícones de Speedster e Hyper Dash. Só a memória foi conferida.
 
-**A Magma Area refeita está pronta para ser jogada (30/12/2026, sem commit; worktree scratch/x6/wt).** É a prova da reforma. O menu do X6 ganhou o terceiro modo de jogo, "Reforma": as correções do Corrigido mais a fase refeita. Uma luta com o anel em vez de cinco (a da bifurcação, no caminho escolhido); no poço, o magma sobe à vista atrás do jogador; na travessia, a maré cobre as plataformas e há uma ilha a salvo; vírus Nightmare nas duas primeiras salas. O traçado, os Reploids e o resto dos inimigos são os do original. Com o modo em Original ou Corrigido a fase não muda. Robôs com o X e o Zero, sem peça nem armadura, fazem os trechos mudados; ninguém jogou a fase inteira, e ela não foi para o Odin. Como funciona e o que foi testado: docs/context/mmx6-motor.md, "Magma Area refeita". ctest 18 de 18; 23 de 23 áreas iguais ao interpretador com tudo desligado, X e Zero.
+**O modo Reforma do X6 está completo e espera o usuário jogar (30/12/2026; commits locais no worktree scratch/x6/wt, fora da `main`, do GitHub e do Odin).** É o terceiro modo de jogo do menu do X6 e inclui o Corrigido. O usuário pediu tudo antes de testar. O que ele tem, com uma opção para cada parte:
 
-Próximo passo: o usuário jogar a Magma Area no modo Reforma e dizer se o caminho é esse. O que calibrar primeiro, se ele achar fácil ou difícil: a velocidade do magma no poço (`NEAR`, `FAR` e `climb`) e o tempo da maré (`TIDE_LOW`, `TIDE_CYCLE`), em mmx6_magma.c. Só depois as outras fases, o Nightmare e os chefes.
+- fases: Amazon, North Pole, Magma, Recycle Lab, Central Museum, Inami, Laser (área secreta) e Secret Lab 2 (rota do Zero). O Weapon Center não precisou de mudança própria;
+- resgate justo: o vírus demora a agarrar, e o Reploid infectado volta quando vencido;
+- Nightmare com escolha: só aparece com a arma que o enfrenta (ou sempre, ou nunca), dá almas em dobro e tem aviso na tela;
+- High Max sente o tiro carregado, seis chefes têm a vida acertada, e os ranks PA e UH ficam mais perto;
+- "O que muda: antes e agora", no menu do X6: 15 páginas que contam cada mudança, em português, inglês e espanhol. É um tipo novo de item do menu do hub (`MENU_ITEM_READ`), que serve para qualquer jogo.
+
+Testado sem ninguém jogar: ctest 18 de 18; 23 de 23 áreas com o X e o Zero, com tudo desligado (iguais ao interpretador) e com tudo ligado; robôs nos trechos mudados. O detalhe do que foi e do que não foi provado está em docs/context/mmx6-motor.md, "O resto da Reforma" e "Testado".
+
+Próximo passo: o usuário jogar e dizer o que ficou fácil, difícil ou estranho. O que calibrar primeiro: na Magma Area, a velocidade do magma (`NEAR`, `FAR` e `climb`) e a maré (`TIDE_LOW`, `TIDE_CYCLE`), em mmx6_magma.c; a vida dos chefes, em mmx6_stages.c; o High Max e os ranks, em mmx6_numbers.c; os 6 segundos do vírus, em mmx6_rescue.c. Depois, juntar na `main`, enviar ao GitHub e instalar no Odin, com o aval dele.
 
 **30/12/2026: o X5 entrou no hub, com e sem o mod Mega Man X5 Tweaks** (`feat/mmx5`). Roda no desktop e no Android com as mesmas melhorias do X4, no disco original e com a 1.0 RC3 do mod. Ninguém o jogou do começo ao fim. O resumo está em "X5 no hub", no fim de "Feito"; o motor e o que o mod muda, em docs/context/mmx5-motor.md. O trabalho foi feito num worktree, em scratch/x5/wt, porque havia outra sessão na pasta principal.
 

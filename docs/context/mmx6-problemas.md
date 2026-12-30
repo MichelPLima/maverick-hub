@@ -2,7 +2,7 @@
 
 Estudo de 29/12/2026. Objetivo: uma reforma do X6 do nível do Mega Man X5 Tweaks.
 
-**Situação:** o modo Corrigido existe (branch `feat/mmx6`), com oito correções. A coluna "No hub" diz quais problemas ele já trata; os endereços e os testes estão em docs/context/mmx6-motor.md. A reforma começou pela Magma Area, que está pronta para ser jogada no modo Reforma; as outras fases, o Nightmare e os chefes esperam essa prova.
+**Situação (30/12/2026):** o modo Corrigido está pronto, e o modo Reforma tem as fases, o Nightmare, o resgate e os chefes. Ninguém o jogou ainda: tudo foi provado por robôs e pela memória. As notas "No hub" dizem o que cada um trata; os endereços e os testes estão em docs/context/mmx6-motor.md. O jogador lê o antes e o agora de cada parte no menu do X6, em "O que muda".
 
 No mesmo dia o usuário trouxe a discussão completa do X6 Tweaks no Romhacking.net (PDF de 388 páginas, 1092 mensagens). As referências "nº 583" são o número da mensagem no tópico. Também trouxe a planilha de pesquisa de acediez, de onde saiu a maior parte dos endereços. Do tópico, foram lidas por inteiro as mensagens de acediez até a nº 228 e todas a partir da nº 855; as do meio, só pelos trechos com palavras-chave de fase, crítica e dado técnico. As imagens do PDF não foram vistas.
 
@@ -73,6 +73,8 @@ O Metal Shark Player divide opiniões: uns odeiam, acediez e outros acham uma da
 | B8 | North Pole (Blizzard Wolfang) | Entrada da rota alternativa sem indicação. Começo hostil, e a Alia sugere uma peça que o jogador ainda não tem (nº 552) | relato |
 | B9 | Gate's Lab, rota do Zero | Última prensa baixa demais, exige chute na parede | fontes |
 
+**No hub**, no modo Reforma: B1 a B5 e B9 refeitas; do B6, só os dois Reploids da área escondida. Um robô mostrou que o X sem armadura nem peças atravessa o caminho de baixo do Laser no original, então ele não mudou, e os interruptores também não. O B7 não precisou de mudança própria: o resgate justo e o Dark mais claro tratam das duas queixas. No B2, o ritmo e a força da prensa são os do original, e só o aviso é novo. No B8, as três passagens que pediam o Nightmare Fire ficam abertas, e dois fossos perdem os espinhos.
+
 Resgates e itens presos a um personagem, armadura ou peça (ninguém avisa no jogo): Iso e Yantomi (Amazon), Nina e Dante (North Pole; o Dante carrega o Jumper), grupo da cápsula do Magma Area, Paralla (Weapon Center), Mochi, Matumaru e Taiji (Laser Institute), Mao, Etsu e Yui (Inami), a peça do capacete da Shadow (Recycle Lab) e o Heart Tank do North Pole.
 
 ### C. O Nightmare
@@ -98,6 +100,8 @@ Três pistas do tópico:
 - O efeito só deveria aparecer depois que o jogador vence o chefe ou tem a arma que o neutraliza (nº 807, 1028).
 - No Dark, baixar a opacidade já deixa a fase jogável.
 
+**No hub**, no modo Reforma: o efeito só aparece com a arma que o enfrenta (ou sempre, ou nunca), dá almas em dobro, e um aviso na escolha de fase e no começo dela diz qual é, de onde vem e com que arma se enfrenta. O Dark ficou mais claro. Não há item nem rota que só existam com um efeito.
+
 ### D. Ranks, almas e peças
 
 | Rank | D | C | B | A | SA | GA | PA | UH |
@@ -114,11 +118,11 @@ Três pistas do tópico:
 
 ### E. Chefes
 
-- E1. High Max é quase invulnerável, e o jogo não diz como feri-lo. **Disco**: na tabela de dano normal (`0x8007523C`) nenhum dos 80 ataques tira vida: a maioria rebate, o resto acerta com dano 0. Só piscando (`0x800752DC`) ele sofre de 2 a 8. Segundo o tópico, só tiro carregado o faz piscar, e há uma terceira tabela contra a Shadow. A barra de vida dele usa o nível do chefe anterior (erro do original).
-- E2. Gate só se fere com as próprias esferas; a luta se arrasta (fontes).
-- E3. Dificuldade desigual: Scaravich e Yammark fáceis demais, Mijinion muito difícil se for o primeiro (relato; o X6 Tweaks aumentou a vida dos dois primeiros).
-- E4. O nível do chefe segue o rank. O Zero Nightmare de nível 4, que dá o Black Zero, é inalcançável: o nível 4 pede rank PA (5000 almas), mas com 3000 a cena que o tira do jogo já acontece (acediez).
-- E5. Nightmare Mother e Nightmare Snake com vida demais (o X6 Tweaks cortou as duas pela metade).
+- E1. High Max é quase invulnerável, e o jogo não diz como feri-lo. **Disco**: na tabela de dano normal (`0x8007523C`) nenhum dos 80 ataques tira vida: a maioria rebate, o resto acerta com dano 0. Só piscando (`0x800752DC`) ele sofre de 2 a 8. Segundo o tópico, só tiro carregado o faz piscar, e há uma terceira tabela contra a Shadow. A barra de vida dele usa o nível do chefe anterior (erro do original). **No hub** (Reforma): os golpes carregados tiram vida e, com ele aberto, tudo o que rebatia entra.
+- E2. Gate só se fere com as próprias esferas; a luta se arrasta (fontes). **No hub** (Reforma): um terço de vida a menos.
+- E3. Dificuldade desigual: Scaravich e Yammark fáceis demais, Mijinion muito difícil se for o primeiro (relato; o X6 Tweaks aumentou a vida dos dois primeiros). **No hub** (Reforma): Yammark e Scaravich com cerca de um quinto a mais, Mijinion com um quinto a menos.
+- E4. O nível do chefe segue o rank. O Zero Nightmare de nível 4, que dá o Black Zero, é inalcançável: o nível 4 pede rank PA (5000 almas), mas com 3000 a cena que o tira do jogo já acontece (acediez). **No hub** (Reforma): PA com 2000 almas e UH com 4000.
+- E5. Nightmare Mother e Nightmare Snake com vida demais (o X6 Tweaks cortou as duas pela metade). **No hub** (Reforma): pouco mais de um terço a menos nas duas.
 
 ### F. Controles e personagens
 
@@ -148,7 +152,7 @@ Uma reforma dentro do jogo original, no hub, com três predefinições em vez de
 
 1. **Original**: nada muda. É o padrão (regra do projeto).
 2. **Corrigido**: só tira a injustiça. Mesmo jogo, mesmas fases. A1 a A6, D2, F1, F2, F6 a F9, soltar o baixo (B2), vidas repostas a cada fase, falas (G2), carregamento (G4) e lentidão (G5).
-3. **Reforma**: fases, Nightmare e chefes refeitos.
+3. **Reforma**: fases, Nightmare e chefes refeitos. Inclui o Corrigido.
 
 O que ela teria e os outros projetos que levantamos não têm:
 
@@ -194,9 +198,10 @@ Só citados, a conferir em execução: `0x800CCED0` dados da partida (`+0x68` di
 2. ~~Módulo `mmx6` mínimo no hub.~~ Feito.
 3. ~~Mapa da memória do que o modo Corrigido usa.~~ Feito.
 4. ~~Modo Corrigido.~~ Feito: quatorze correções. Sem confirmação ficaram o Zero depois dos oito Investigadores (A6) e o pé do Zero (F9).
-5. Tabela de inimigos, itens e câmera, e um teste que remonte uma fase igual à original.
-6. Prova da reforma em uma fase só, a Magma Area. Feita em 30/12/2026; falta o usuário jogar e decidir se o caminho é esse, e só então as outras.
-7. Nightmare com escolha, resgate justo, chefes, Gate's Lab.
+5. Tabela de inimigos, itens e câmera, e um teste que remonte uma fase igual à original. Não foi preciso: cada mudança é uma tabela pequena por cima do original.
+6. ~~Prova da reforma em uma fase só, a Magma Area.~~ Feita.
+7. ~~As outras fases, Nightmare com escolha, resgate justo, chefes, Gate's Lab.~~ Feito em 30/12/2026, a pedido do usuário, antes de ele jogar a Magma Area.
+8. O usuário jogar tudo e dizer o que ficou fácil, difícil ou estranho.
 
 ## Fontes
 

@@ -63,7 +63,7 @@ O primeiro byte é o estado do jogo ✓, que escolhe a rotina na tabela em `0x80
 | +0x8F | nível do chefe, de 0 a 3, tirado do rank pela tabela `0x80071D80` ✓ |
 | +0xD2, +0xD4 | almas do X e do Zero |
 | +0xD8 | os 128 Reploids, 4 bits cada: 0 esperando, 2 resgatado, 3 morto, 4 infectado ✓ |
-| +0x43A | valor do Nightmare guardado para a troca de fase |
+| +0x43A | efeito do Nightmare na fase em andamento ✓ |
 | +0x465 a +0x467 | os efeitos do Nightmare em vigor |
 
 ## Jogador (`0x800970A0`)
@@ -153,6 +153,53 @@ Como funciona:
 
 O estado 8 da rotina do anel (+5 do objeto) é a morte dele; serve para testar as portas sem lutar.
 
+## O resto da Reforma (30/12/2026)
+
+Cada parte tem um nome (`mmx6_reform_names`), uma opção `mmx6.reform.<nome>` e uma chave no `psx-run` (`--reform nome[,nome]`). Tudo entra em `0x800142CC`, a volta de uma chamada no fim da carga da fase, quando código, objetos, telas e a cópia de reserva já estão na memória, e só se o que está lá for o do disco original.
+
+- **Tabelas de uma fase** (mmx6_stages.c): registros trocados, retângulos de blocos copiados de outro ponto da mesma fase e palavras do overlay. O jogo relê tudo do disco na carga seguinte.
+- **Números do executável** (mmx6_numbers.c): não são relidos, então a carga seguinte os devolve quando a parte está desligada.
+- **Comportamento**: mmx6_rules.c (prensa e portais), mmx6_rescue.c e mmx6_nightmare.c.
+
+| Parte | O que mexe |
+|---|---|
+| `amazon` | fase 01: ilha no fosso (blocos), chão na descida às cegas, objetos 64 e 82 fora |
+| `north` | fase 02: neve em dois fossos, duas passagens abertas; fase 13-1: uma passagem |
+| `recycle` | `0x80047460`, a prensa parada: 26 quadros antes de descer, som (banco 2, 0x22) e tremor. Da nota à batida são 105 quadros, e a batida cai no mesmo quadro do original |
+| `museum` | `0x800293CC`: escolhe a linha da tabela de portais (`0x800F5644`, 12 linhas de 4 salas) com mais Reploids por resgatar |
+| `inami` | fases 06 e 15-1: chuva a cada 360 quadros em vez de 180, para em 1 de vida; alvos com 8 de vida em vez de 16; fase 06: seis retângulos de espinho do teto a menos |
+| `laser` | fase 16-0: piso contínuo no nicho dos Reploids 105 e 106 |
+| `labs` | fase 12: a terceira prensa para 32 pixels acima do chão. São três coisas que andam juntas: o desenho (camada 1), o teto que empurra (a instrução em `0x80047224`, 0x831 para 0x811) e as oito caixas sólidas da lista fixa |
+| `rescue` | o vírus só pode agarrar 360 quadros depois de o Reploid aparecer; infectado vencido volta em 40 quadros, no lugar dele, e não é pego de novo |
+| `nightmare` | `0x8001E1BC`: o efeito da fase (+0x43A) só fica com a arma que o enfrenta; almas em dobro (`0x800409AC` e `0x80042998`); os 16 tons do Dark vão até 4 em vez de 15, ou 1 com a Ray Arrow em punho |
+| `bosses` | tabelas do High Max (`0x8007523C` em guarda, `0x800752DC` aberto) e a vida de seis chefes |
+| `ranks` | `0x8006D624`: UH 9999 para 4000, PA 5000 para 2000 |
+
+Vida de base dos chefes, antes e depois (o nível do chefe soma até 8 ou mais por cima): anel 128 e 80; Yammark 32 e 40; Scaravich 40 e 48; Mijinion 48 e 38; Nightmare Mother 116 e 72; Gate 48 e 32.
+
+O que se descobriu para isso ✓:
+
+- **Nightmare.** Os efeitos são numerados como a fase de onde vêm, que é também o número da arma dela: 1 Bug, 2 Ice, 3 Fire, 4 Iron, 5 Cube, 6 Rain, 7 Mirror, 8 Dark. +0x60 da partida tem um bit por arma, na mesma ordem. O efeito guardado para cada fase está em `0x800CD038 + fase`; o que vale na fase em andamento, em +0x43A.
+- **Escolha de fase.** Estado 4 da partida, +1 igual a 4 enquanto o cursor anda; +0x27 é o cursor, na ordem 1, 6, 7, 2, 3, 8, 4, 5.
+- **Reploid.** Cenário tipo 4, rotina `0x8004F834`. +4: 0 nasce, 1 espera, 2 a 5 resgatado, 6 infectado, 8 sai; +7: 1 o vírus pode ir atrás, 2 agarrado; o infectado tem 13 de vida em +0x5C.
+- **Portais.** Cenário tipo 3, subtipos 1 a 4; +0x30 da partida é a linha sorteada e +0x31, quantos sorteios já houve. O portal não funciona com o jogador invencível (+0x61), o que engana um teste.
+- **Prensa.** Além de empurrar por `0x80046E14`, ela leva caixas sólidas (cenário tipo 9, subtipo 2, meia altura 96), que ficam na lista fixa da fase. Mudar só uma das duas esmaga o jogador com a prensa longe.
+- **High Max.** Um golpe forte o deixa aberto por 121 quadros. No original, 1800 quadros de tiros carregados não tiram nada.
+
+O aviso do Nightmare (mmx6_notice.c) e as páginas de antes e agora (mmx6_pages.c, um item `MENU_ITEM_READ` do core/ui/menu) são do hub: o jogo não sabe deles. Ao mudar uma parte, mude a página dela.
+
+### Testado
+
+Só no `psx-run` e no hub sem ninguém jogando:
+
+- 23 de 23 áreas com o X e com o Zero, 900 quadros cada, com `--fix all --reform all`; com tudo desligado, nenhuma divergência do interpretador;
+- `amazon`: robô atravessa os trechos mudados. `north`: X e Zero passam pelas três passagens, fechadas no original;
+- `labs`: agachado, o personagem aguenta o ciclo inteiro. Um robô de busca leva o X e o Zero, sem peças, de uma ponta à outra da prensa em cerca de 1100 quadros. No original, em 330 quadros, os dois só sobreviviam pendurados no primeiro fosso;
+- `museum`: os portais 1, 2 e 3 levam às salas onde falta gente; o 4 não foi tocado;
+- `inami`: a chuva para em 1 de vida, e o alvo cai com 3 tiros em vez de 6. `laser`: só pela imagem;
+- `rescue`: o infectado vencido volta e é resgatado. `nightmare`: sem a arma o efeito não aparece, com ela aparece, e a alma de 4 vale 8;
+- `bosses`: a vida na luta, para cinco chefes e o anel; High Max de 48 para 30 em 1800 quadros de tiro carregado (só com o X: os golpes do Zero vêm da tabela, sem luta). `ranks`: só os números, sem jogar até o Zero Nightmare.
+
 **Onde pôr um gancho:** só no começo de uma rotina ou no endereço para onde uma chamada volta. No código gerado, os desvios de dentro de uma rotina não passam pela tabela, e um gancho no meio nunca dispara.
 
 Os ganchos têm que ficar no executável. O hub descarta no começo os que caem em rotinas que ainda não estão na memória, e as dos overlays (golpes do Zero, chefes, menus) só chegam depois. O `psx-run` com `--load` não mostra o problema, porque o estado gravado já tem o overlay: a prova final é sempre no hub. Se ele escrever "ganchos em rotinas mudadas" sem patch nenhum, é isso.
@@ -166,7 +213,8 @@ O `title` fica desligado mesmo no modo Corrigido, porque diz o nome japonês num
     python games/mmx6/scripts/compare.py --disc <disco> --who x --frames 300
     python games/mmx6/scripts/compare.py --disc <disco> --view --extra "--fix all"
     psx-run <disco> --native 1 --fix reploids,maps ...
-    psx-run <disco> --native 1 --reform magma ...
+    psx-run <disco> --native 1 --reform magma,bosses ...
+    python games/mmx6/scripts/compare.py --disc <disco> --view --extra "--fix all --reform all"
 
 O primeiro compara o código gerado com o interpretador, com tudo desligado. Resultado em 30/12/2026: 23 de 23 áreas com o X e 23 de 23 com o Zero, sem nenhuma divergência.
 
