@@ -20,7 +20,7 @@ O estudo está em docs/context/mmx6-problemas.md; os endereços, os ganchos e os
 
 O widescreen do X4 e do X5 mudou junto: no começo das fases, o fundo acabava antes da beira e deixava uma faixa preta de até 64 pixels. Agora ele continua espelhado.
 
-No Android, o APK com os seis jogos (30/12, 12:10) foi testado só no emulador: hub, seletor, controles de toque, roda e menu funcionam, e 18 imagens de três fases são iguais às do PC (docs/android.md). Não foi instalado no Odin.
+No emulador do Android, hub, seletor, controles de toque, roda e menu funcionam, e 18 imagens de três fases são iguais às do PC (docs/android.md). O APK das 12:48, com os seis jogos e os 120 fps em meios pixels, foi instalado no Odin às 12:50, com o aval do usuário. O hub abre lá, mas o disco do X6 ainda não está no aparelho.
 
 O que falta no X6:
 
@@ -30,7 +30,7 @@ O que falta no X6:
 - a palavra "Warning" falada não está no disco;
 - não vistos em tela: o sabre carregado da Blade e a troca dos ícones de Speedster e Hyper Dash. Só a memória foi conferida.
 
-Próximo passo: o usuário jogar o modo Corrigido e dizer o que sente falta; depois, a Magma Area refeita, como prova da reforma.
+Próximo passo: levar o disco do X6 para o Odin; o usuário jogar o modo Corrigido e dizer o que sente falta; depois, a Magma Area refeita, como prova da reforma.
 
 **30/12/2026: o X5 entrou no hub, com e sem o mod Mega Man X5 Tweaks** (`feat/mmx5`). Roda no desktop e no Android com as mesmas melhorias do X4, no disco original e com a 1.0 RC3 do mod. Ninguém o jogou do começo ao fim. O resumo está em "X5 no hub", no fim de "Feito"; o motor e o que o mod muda, em docs/context/mmx5-motor.md. O trabalho foi feito num worktree, em scratch/x5/wt, porque havia outra sessão na pasta principal.
 

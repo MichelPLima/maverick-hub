@@ -189,20 +189,24 @@ Emulação em ms por quadro, no interpretador, sem janela e sem som (média de 6
 
 ## Resultados do X6 (30/12/2026, emulador x86_64, Android 14)
 
-- APK release com os seis jogos, de 30/12, 12:10, SHA-256 `0abfdcb2…918e947a`: 122 MB, em duas ABIs.
-- O disco foi escolhido pelo seletor do sistema. A cópia e a conferência levaram uns 10 segundos.
-- Com o Remaster ligado, vistos na tela: abertura, começo da Blizzard Wolfang em widescreen, controles de toque com os símbolos do PlayStation, roda de armas pelo botão de toque e menu de opções em inglês, o idioma do sistema.
+- APK release com os seis jogos e os 120 fps em meios pixels, de 30/12, 12:48, SHA-256 `e8c531f0…4bca58`: 122 MB, em duas ABIs.
 - Estados salvos no PC abrem no Android. Três fases (North Pole Area, Central Museum e Inami Temple), 1.210 quadros cada, no original e com tudo ligado: as 18 imagens (dois quadros e um quadro do meio de cada) são iguais byte a byte às do PC.
-- Emulação sem janela, com o código gerado, em ms por quadro (média de 600 quadros, o maior dos dois blocos). A medição é do APK das 11:37, anterior ao fundo espelhado nas margens, que no PC não custa tempo:
+- Emulação sem janela, com o código gerado, em ms por quadro (média de 600 quadros, o maior dos dois blocos):
 
   | Fase | Original | Tudo ligado |
   |---|---|---|
-  | North Pole Area | 5,4 | 6,6 |
-  | Central Museum | 4,9 | 5,3 |
-  | Inami Temple | 5,9 | 7,2 |
+  | North Pole Area | 6,4 | 7,0 |
+  | Central Museum | 4,5 | 5,3 |
+  | Inami Temple | 5,6 | 7,4 |
 
   Não é a velocidade de um aparelho. Entre uma medição e outra o número variou até 40%, conforme a carga da máquina.
-- Não testado: o Odin, o som, o controle e os 120 fps numa tela de 120 Hz.
+- Vistos na tela, num APK de uma hora antes, sem os meios pixels: disco escolhido pelo seletor do sistema (cópia e conferência em uns 10 segundos), abertura, começo da Blizzard Wolfang em widescreen, controles de toque com os símbolos do PlayStation, roda de armas pelo botão de toque e menu de opções em inglês, o idioma do sistema.
+
+### No Odin 2 Portal (30/12/2026)
+
+- O mesmo APK, instalado às 12:50 por cima do das 12:31, com o aval do usuário. Os 53 arquivos de dados continuam lá, com os mesmos tamanhos e datas. O hub abre com os seis jogos e acrescentou às opções só as linhas do Remaster do X6.
+- O disco do X6 não está no aparelho.
+- Falta tudo o que depende do disco: velocidade, som, controle e 120 fps do X6.
 
 O ícone do app sai de `tools/art/app_icon.py` (desenho próprio com a fonte pesada do core), que grava os `res/mipmap-*/ic_launcher.png`.
 
