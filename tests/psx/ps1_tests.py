@@ -107,6 +107,8 @@ def run(args, exe):
             close = far = 0
             if '24bit' in name:  # três bytes por pixel: a cor de 15 bits não diz nada
                 a, b = halves(a), halves(b)
+            else:  # o psx-run põe o bit 15 no bit baixo do vermelho; a foto do console não o tem
+                b = [bytes(v & 0xF8 for v in row) for row in b]
             for y in range(h):
                 if a[y] == b[y]:
                     continue

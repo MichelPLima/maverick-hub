@@ -1,4 +1,6 @@
-/* O interpretador do PlayStation nos casos que os jogos quase não usam. */
+/* O interpretador do PlayStation nos casos que os jogos quase não usam, e os
+ * estados salvos por versões anteriores. */
+#include <stddef.h>
 #include <stdlib.h>
 
 #include "psx.h"
@@ -52,10 +54,30 @@ static void test_branch_in_delay_slot(void) {
   CHECK(s_p->pc == AT + 0x24 && s_p->r[V1] == 1);
 }
 
+/* Um estado da versão 2 tem este tamanho, o dos arquivos que já existem. */
+#define V2_BYTES 3882484u
+
+static void test_old_state(void) {
+  uint8_t *old = (uint8_t *)malloc(V2_BYTES);
+  CHECK(old != NULL);
+  if (!old) return;
+  for (size_t i = 0; i < V2_BYTES; i++) old[i] = (uint8_t)(i * 7 + i / 251);
+  const size_t head = offsetof(Psx, ev_time) + PSX_EV_SIO * sizeof(uint64_t); /* daqui em diante anda 8 bytes */
+  CHECK(!psx_state_import(s_p, 1, old, V2_BYTES));
+  CHECK(!psx_state_import(s_p, 2, old, V2_BYTES - 8));
+  CHECK(!psx_state_import(s_p, PSX_STATE_VERSION, old, V2_BYTES));
+  CHECK(psx_state_import(s_p, 2, old, V2_BYTES));
+  CHECK(memcmp(s_p, old, head) == 0);
+  CHECK(s_p->ev_time[PSX_EV_SIO] == UINT64_MAX);
+  CHECK(memcmp(&s_p->frame_start, old + head, V2_BYTES - head) == 0);
+  free(old);
+}
+
 int main(void) {
   s_p = (Psx *)calloc(1, sizeof(Psx));
   if (!s_p) return 1;
   test_branch_in_delay_slot();
+  test_old_state();
   free(s_p);
   return TEST_RESULT();
 }
