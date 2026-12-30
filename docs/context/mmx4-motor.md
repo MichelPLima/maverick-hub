@@ -174,6 +174,13 @@ par de um objeto é o de mesmo endereço e tipo. Mais de 32 pixels num quadro n�
 movimento, é troca de lugar, e a primitiva fica onde está. Camadas que rolam sem
 fim dão a volta numa faixa de blocos, e a volta é descontada.
 
+O que andou um número ímpar de pixels para em meio pixel, como nos jogos do SNES
+(docs/context/mmx1-120fps.md, "Meio pixel"). Os movimentos do meio (`mid_x` e `mid_y`
+de `PsxPrimMove`, `mx` e `my` no xps_view.c) são em meios pixels. `PSX_VIEW_MID`
+arredonda para baixo; se o quadro tem alguma coisa em meio pixel
+(`PsxSceneFrame.halves`), a cena desenha também as vistas arredondadas para cima, na
+horizontal, na vertical ou nas duas, e `psx_scene_detail` intercala tudo.
+
 Conferência: `psx-run --mid-check` compara o meio com movimento zero com o quadro
 do jogo.
 
