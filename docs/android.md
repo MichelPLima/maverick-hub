@@ -139,4 +139,21 @@ adb shell am start -n org.maverickhub.app/.HubActivity --es args "'--recomp on -
 - Para medir de novo com o quadro do meio sem janela, passe também `--interp-shot`: só `video.interpolation = on` não o liga nesse modo.
 - Falta ver a imagem, o som, o controle e os 120 fps.
 
+## Resultados do X5 (30/12/2026, emulador x86_64, Android 14)
+
+- APK release com os cinco jogos, de 30/12, 09:53, SHA-256 `eb3879b2…cb52261b`: 86 MB, porque leva o código gerado do X5 com o do mod Tweaks, em duas ABIs.
+- O disco e o `.xdelta` do Tweaks foram escolhidos pelo seletor do sistema. A cópia e a conferência do disco levaram uns 12 segundos. O disco modificado foi montado ao abrir o jogo pela primeira vez, em cerca de 10 segundos, com uma barra de progresso.
+- Com o mod e o Remaster ligados: aviso do Tweaks (1.0 RC3), fase do Mattrex em widescreen com o brilho e a lava, controles de toque com os símbolos do PlayStation. Treino do Grizzly Slash aberto pelo menu: a luta começa e o chefe ataca.
+- Estados salvos no PC abrem no Android. Três fases com o Tweaks, 1.210 quadros cada, no original e com tudo ligado: as 12 imagens (o quadro e o quadro do meio) são iguais byte a byte às do PC.
+- Emulação sem janela, com o código gerado, em ms por quadro (média de 600 quadros, o maior dos dois blocos):
+
+  | Fase | Original | Tudo ligado |
+  |---|---|---|
+  | Mattrex, 2º trecho | 6,0 | 8,3 |
+  | Zero Space 4 | 4,6 | 7,0 |
+  | Dark Dizzy, 1º trecho | 6,1 | 9,1 |
+
+  O emulador divide a máquina com outros programas, e o primeiro bloco inclui a abertura. Não é a velocidade de um aparelho.
+- Não testado: o Odin, o som, o controle e os 120 fps numa tela de 120 Hz.
+
 O ícone do app sai de `tools/art/app_icon.py` (desenho próprio com a fonte pesada do core), que grava os `res/mipmap-*/ic_launcher.png`.

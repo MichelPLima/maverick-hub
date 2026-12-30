@@ -152,7 +152,9 @@ void training_ui_draw(Frontend *fe, int fw, int fh) {
 void training_ui_progress(int fw, int fh, const char *title, const char *text, float progress) {
   float ox, oy, u = theme_unit(fw, fh, &ox, &oy), s = theme_text_scale(u, 1.0f);
   theme_background((float)fw, (float)fh, u);
-  float w = 260 * u, h = 62 * u, x = ((float)fw - w) * 0.5f, y = ((float)fh - h) * 0.5f;
+  float w = 260 * u, need = video_text_width_styled(s, &theme_white, text) + 24 * u;
+  if (need > w) w = need;
+  float h = 62 * u, x = ((float)fw - w) * 0.5f, y = ((float)fh - h) * 0.5f;
   theme_panel(x, y, w, h, u, true, false);
   video_draw_text_styled(x + 12 * u, y + 12 * u, s, &theme_chrome, title);
   video_draw_text_styled(x + 12 * u, y + 26 * u, s, &theme_white, text);
