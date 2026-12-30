@@ -32,7 +32,16 @@
 #define X6_EFFECT_OBJECTS 0x8009B7B0u /* gatilhos e efeitos de fase, nunca desenhados */
 #define X6_EFFECT_COUNT 96u
 #define X6_EFFECT_SIZE 0x30u
+#define X6_ENEMIES 0x8008EF48u /* ligado, tipo, subtipo, ... */
+#define X6_ENEMY_COUNT 48u
+#define X6_ENEMY_SIZE 0x9Cu
+#define X6_SCENERY 0x800C1220u /* objetos de cenário: portas, plataformas */
+#define X6_SCENERY_COUNT 80u
+#define X6_SCENERY_SIZE 0xA4u
 #define X6_RECORD_LISTS 0x8007349Cu /* [fase][2]: lista de objetos de cada trecho */
+#define X6_FIXED_LISTS 0x80073554u  /* [fase][2]: os que existem desde o começo da fase */
+#define X6_RECORD_SIZE 8u
+#define X6_RECORD_END 0x0Fu /* espécie (+3) do fim de uma lista */
 
 /* Cenário: [linha][coluna] de blocos de 16 pixels (u16) em cada tela de 256, a
  * partir do ponteiro X6_MAP_COPY (a cópia que cada recomeço usa) ou do

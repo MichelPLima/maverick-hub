@@ -32,7 +32,9 @@ O que falta no X6:
 - a palavra "Warning" falada não está no disco;
 - não vistos em tela: o sabre carregado da Blade e a troca dos ícones de Speedster e Hyper Dash. Só a memória foi conferida.
 
-Próximo passo: o usuário jogar o modo Corrigido e dizer o que sente falta; depois, a Magma Area refeita, como prova da reforma.
+**A Magma Area refeita está pronta para ser jogada (30/12/2026, sem commit; worktree scratch/x6/wt).** É a prova da reforma. O menu do X6 ganhou o terceiro modo de jogo, "Reforma": as correções do Corrigido mais a fase refeita. Uma luta com o anel em vez de cinco (a da bifurcação, no caminho escolhido); no poço, o magma sobe à vista atrás do jogador; na travessia, a maré cobre as plataformas e há uma ilha a salvo; vírus Nightmare nas duas primeiras salas. O traçado, os Reploids e o resto dos inimigos são os do original. Com o modo em Original ou Corrigido a fase não muda. Robôs com o X e o Zero, sem peça nem armadura, fazem os trechos mudados; ninguém jogou a fase inteira, e ela não foi para o Odin. Como funciona e o que foi testado: docs/context/mmx6-motor.md, "Magma Area refeita". ctest 18 de 18; 23 de 23 áreas iguais ao interpretador com tudo desligado, X e Zero.
+
+Próximo passo: o usuário jogar a Magma Area no modo Reforma e dizer se o caminho é esse. O que calibrar primeiro, se ele achar fácil ou difícil: a velocidade do magma no poço (`NEAR`, `FAR` e `climb`) e o tempo da maré (`TIDE_LOW`, `TIDE_CYCLE`), em mmx6_magma.c. Só depois as outras fases, o Nightmare e os chefes.
 
 **30/12/2026: o X5 entrou no hub, com e sem o mod Mega Man X5 Tweaks** (`feat/mmx5`). Roda no desktop e no Android com as mesmas melhorias do X4, no disco original e com a 1.0 RC3 do mod. Ninguém o jogou do começo ao fim. O resumo está em "X5 no hub", no fim de "Feito"; o motor e o que o mod muda, em docs/context/mmx5-motor.md. O trabalho foi feito num worktree, em scratch/x5/wt, porque havia outra sessão na pasta principal.
 

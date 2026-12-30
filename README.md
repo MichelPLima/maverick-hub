@@ -16,7 +16,7 @@ Por cima do jogo vem um remaster opcional. As melhorias começam desligadas, e o
 - roda de armas e sub-tanque sem pausar;
 - salvamento automático no lugar da senha (ou do memory card), seis save states e rebobinar;
 - carregamento rápido do X4 ao X6;
-- no X6, um modo Corrigido que conserta problemas conhecidos do jogo, com uma opção para cada correção;
+- no X6, um modo Corrigido que conserta problemas conhecidos do jogo, com uma opção para cada correção, e um modo Reforma, em teste, que refaz fases (por enquanto, a Magma Area);
 - treino de chefes: escolha o chefe, a arma e, no X4 e no X5, o personagem, e vá direto para a luta;
 - controles de toque, teclado e gamepad, com botões configuráveis e vibração.
 
@@ -48,7 +48,7 @@ On top of the game comes an optional remaster. Enhancements start off, and the o
 - weapon wheel and sub-tanks without pausing;
 - autosave in place of passwords (or the memory card), six save states and rewind;
 - fast loading in X4 to X6;
-- in X6, a Fixed mode that repairs known problems of the game, with one option per fix;
+- in X6, a Fixed mode that repairs known problems of the game, with one option per fix, and a Reform mode, being tested, that rebuilds stages (so far, Magma Area);
 - boss practice: pick the boss, the weapon and, in X4 and X5, the character, and go straight to the fight;
 - touch, keyboard and gamepad controls, with configurable buttons and rumble.
 

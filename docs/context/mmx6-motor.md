@@ -72,7 +72,7 @@ O primeiro byte é o estado do jogo ✓, que escolhe a rotina na tabela em `0x80
 
 Em pé, o X fica 21 pixels acima do chão e ocupa 38; agachado, 30. O Zero fica a 22 e ocupa o mesmo. O pulo simples do X sobe 69 ✓.
 
-Mais campos ✓: +0x20 e +0x24 velocidade horizontal e vertical (16.16; positiva sobe); +0x80 botões apertados agora; +0x89 encostando (4: teto, 8: chão); +0x8D quadros até a próxima fala; +0x93 arma, de 0 (tiro normal ou sabre) a 8; +0xA8 energia do Giga Attack e das oito armas, 16 bits cada; +0xC9 armas que tem, um bit por arma; +0xE7 forma (1 Falcon, 3 Blade). O Giga Attack tem botão próprio (R2).
+Mais campos ✓: +0x20 e +0x24 velocidade horizontal e vertical (16.16; positiva sobe); +0x80 botões apertados agora; +0x89 encostando (4: teto, 8: chão); +0x8D quadros até a próxima fala; +0x93 arma, de 0 (tiro normal ou sabre) a 8; +0xA8 energia do Giga Attack e das oito armas, 16 bits cada; +0xC9 armas que tem, um bit por arma; +0xE7 forma (1 Falcon, 3 Blade). +0x61 quadros até poder levar outro golpe (76 depois de cada um); +0xD0 diferente de zero: o jogo está com o controle do personagem. O bit 7 da vida diz que o golpe acabou de chegar; escrever 0x80 nela mata como no original. O Giga Attack tem botão próprio (R2).
 
 Inimigos em `0x8008EF48`, de 0x9C bytes: tipo em +1, ponteiro da tabela de dano em +0x58, vida em +0x5C, último golpe que levou em +0x65. Tiros do jogador em `0x800950A0`, de 0xA0 bytes: arma em +1, marca do golpe em +0x64 ✓.
 
@@ -82,7 +82,10 @@ Dano ✓: `0x800315CC` (a0 inimigo, a1 tiro) tira a vida, com a tabela do inimig
 
 - Ponteiros no scratchpad ✓: `0x1F800004` a grade de telas; `0x1F800008` as telas (16x16 blocos de 16 pixels, 2 bytes por bloco, 512 bytes por tela); `0x1F80000C` os blocos (4 bytes cada, o primeiro é a colisão: 0x38 sólido, 0x3F espinho). O tamanho da grade está em `0x800CD338` e `0x800CD339`.
 - `0x800A21B0` aponta uma **cópia de reserva** das telas. A cada começo e recomeço, `0x80017E24` refaz o cenário a partir dela. Quem quiser mudar uma fase muda a reserva ✓.
-- Camadas em `0x800971F8`, de 0x54 bytes: x em +0x0A, y em +0x0E ✓.
+- Camadas em `0x800971F8`, de 0x54 bytes ✓: +3 ligada; +4 modo (na terceira, 1 é metade da câmera e 2 é a câmera mais o deslocamento); x em +0x0A, y em +0x0E; deslocamento em +0x40 e +0x42; +0x4C igual a 1 refaz os blocos na tela. Só a primeira tem limites: o mais baixo em +0x28, o mais alto em +0x2A, e em +0x2E até onde o jogador desce na tela antes de ela descer (0xAB com o X, 0xAA com o Zero, 0x6B nas lutas com o anel).
+- **Objetos de uma fase** ✓: registros de 8 bytes (marcas, tipo, subtipo, espécie, x, y; a espécie 0x0F é o fim). Espécie 0 a 2: inimigo, a partir de qual dificuldade; 3: gatilho; 4: cenário. As listas estão em `0x8007349C + fase*8 + trecho*4`; as dos que existem desde o começo da fase, em `0x80073554 + fase*8`. O bit 7 das marcas (já nasceu) é apagado a cada recomeço. Cada um nasce quando chega perto da câmera.
+- **Portas** ✓: tipo 8 na lista de cenário (`0x800C1220`, 80 objetos de 0xA4 bytes). +5 é a etapa: 0 parada, 1 e 2 abrindo, 3 deixando passar, 4 fechando. Um golpe no vão joga o jogador contra ela e o mata esmagado.
+- **Efeito do Nightmare de cada fase**: `0x800CD038 + fase` ✓ na Magma Area, onde 1 é o Bug (objeto 0x16; sem o efeito ele some ao nascer).
 - **Prensa** ✓: objeto em `0x800C4778` (+0 ligado, +1 tipo 2, +5 estado: 1 parada, 2 descendo, 3 subindo, 4 tremendo). Ela é a camada 1 inteira, com 80 pixels de curso. `0x80046E14` calcula a altura e empurra o jogador; cada trecho tem o seu ponto zero. Existe na Recycle Lab e no Secret Lab 2. Vãos onde só se cabe agachado: Recycle Lab, primeiro trecho, x 2752 a 2815, 4288 a 4447, 4608 a 4799 e 4960 a 5007 (32 pixels); Secret Lab 2-2, a partir de x 2304 (31 pixels).
 
 ## Textos, sons e tempo
@@ -128,6 +131,28 @@ A troca é a do próprio jogo: `0x8003DD6C` (X) e `0x8003DBDC` (Zero) leem L1 e 
 | `title` | `0x8001DEB8` | toca "Rockman X6" na tela de título |
 | `fades` | `0x8002ACA8`, `0x8002AF6C` | as contas do escurecimento não gastam tempo do console (`xps_call_free`) |
 
+## Magma Area refeita (games/mmx6/src/mmx6_magma.c)
+
+Vale no modo Reforma, com `mmx6.reform.magma` ligada, a partir de quando a fase carrega. O que muda, e nada mais:
+
+| Trecho | Original | Refeita |
+|---|---|---|
+| As duas primeiras salas | um anel em cada | dois vírus Nightmare em cada (o segundo, só do normal para cima) |
+| Bifurcação | um anel em cada caminho | igual: é a única luta com ele |
+| Poço | um anel no fundo, e o magma sobe fora da tela | sem anel: o magma sobe à vista, atrás do jogador |
+| Travessia | um anel dentro do magma | sem anel: a maré cobre e descobre as três plataformas, com uma ilha a salvo no meio |
+
+Como funciona:
+
+- **Objetos.** Na carga da fase (`0x80013E8C`), a lista é copiada para `0x800F9800`, livre entre o código da fase e o do chefe, sem os três anéis e com os vírus; a lista fixa passa a ter só a porta. Os ponteiros ficam no executável, que não é relido: com a opção desligada, a carga seguinte devolve os originais. É por esse ponteiro que o módulo sabe se a fase em andamento é a refeita, e por isso estados gravados e rebobinar funcionam.
+- **Ilha.** Seis por quatro blocos na tela 0x1D, entre a primeira e a segunda plataforma, postos na cópia de reserva do cenário (`0x80017E24`). Só monta se não houver nada sólido ali.
+- **Magma.** É a terceira camada, que já traz o desenho: quatro quadros de animação lado a lado (x 960, passo 608, dez quadros cada), com a superfície na linha 1854. O gancho em `0x800293CC` a põe na altura certa a cada quadro. A altura e a maré ficam em dois campos dela sem uso (+0x2C e +0x2E).
+- **Ritmo.** No poço, 1 pixel a cada 4 quadros perto dos pés do jogador (o do original), o dobro a mais de 64 pixels, e 2 por quadro a mais de 104, para não ficar para trás; no ar, essa distância tem um pulo a mais. Na travessia, 396 quadros baixo e um ciclo de 612.
+- **O que o anel fazia sem se ver.** As portas depois de cada um só abrem com a marca `0x800CCEF6` (anel vencido); era a morte dele que soltava a câmera presa na porta do poço, apagava a segunda camada na travessia e a deixava na altura certa para a sala do chefe. O módulo faz as quatro coisas.
+- **Portas.** Enquanto uma delas se mexe, o jogador não leva golpe (+0x61). No original não havia inimigo vivo ali, ou o anel segurava o jogador.
+
+O estado 8 da rotina do anel (+5 do objeto) é a morte dele; serve para testar as portas sem lutar.
+
 **Onde pôr um gancho:** só no começo de uma rotina ou no endereço para onde uma chamada volta. No código gerado, os desvios de dentro de uma rotina não passam pela tabela, e um gancho no meio nunca dispara.
 
 Os ganchos têm que ficar no executável. O hub descarta no começo os que caem em rotinas que ainda não estão na memória, e as dos overlays (golpes do Zero, chefes, menus) só chegam depois. O `psx-run` com `--load` não mostra o problema, porque o estado gravado já tem o overlay: a prova final é sempre no hub. Se ele escrever "ganchos em rotinas mudadas" sem patch nenhum, é isso.
@@ -141,6 +166,7 @@ O `title` fica desligado mesmo no modo Corrigido, porque diz o nome japonês num
     python games/mmx6/scripts/compare.py --disc <disco> --who x --frames 300
     python games/mmx6/scripts/compare.py --disc <disco> --view --extra "--fix all"
     psx-run <disco> --native 1 --fix reploids,maps ...
+    psx-run <disco> --native 1 --reform magma ...
 
 O primeiro compara o código gerado com o interpretador, com tudo desligado. Resultado em 30/12/2026: 23 de 23 áreas com o X e 23 de 23 com o Zero, sem nenhuma divergência.
 
@@ -159,6 +185,16 @@ As correções foram provadas em pares, com e sem, a partir do mesmo estado grav
 - `fades`: de 17 quadros perdidos por Giga Attack para nenhum, com Falcon, Blade e Zero.
 
 `press`, `dive`, `exit`, `falcon`, `errors`, `fades` e a fala dos chefes foram provadas também dentro do hub, com o modo Original e o Corrigido. As outras, só no `psx-run`, com os mesmos ganchos.
+
+A Magma Area refeita foi provada por robôs que só andam, pulam e dão dash, sem atirar, com o X e o Zero sem peça nem armadura:
+
+- poço, do fundo e do caminho de cima, até a porta do alto, com os inimigos; o X também com os insetos do Nightmare e as correções ligadas. Subindo sem parar, o magma fica no máximo 4 segundos fora da tela;
+- travessia, do beiral de entrada à terceira plataforma num só ciclo da maré, e dali à sala antes do chefe (17 de 40 tentativas ao acaso com o X, 30 com o Zero);
+- por atalho de teste (posição do jogador ou morte do anel escritas na memória): os dois anéis da bifurcação e as portas até o poço; as portas das duas primeiras salas e a da sala do chefe, com as camadas iguais às de quem recomeça ali;
+- morrer no poço e na travessia e recomeçar; trocar de fase e voltar, com a opção ligada e desligada; carregar a fase dentro do hub nos três modos;
+- em 426 pixels de largura, com o quadro do meio dos 120 fps.
+
+O poço de descida entre a primeira porta e a segunda sala não mudou, e o robô não sabe descê-lo. Ninguém jogou a fase inteira.
 
 Não se confirmou: a arma especial que no ar sairia como dash (F2). Em 162 pulos, com as nove armas e três formas, só a Ground Dash vira investida, que é o que ela faz.
 

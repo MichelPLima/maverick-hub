@@ -5,11 +5,13 @@
 
 #include "mmx6_engine.h"
 #include "mmx6_fix.h"
+#include "mmx6_magma.h"
 #include "mmx6_wheel.h"
 
 static inline void mmx6_install(PsxBlockFn *table) {
   mmx6_engine_install(table);
   mmx6_fix_install(table);
+  mmx6_magma_install(table);
   mmx6_wheel_install(table);
 }
 

@@ -2,7 +2,7 @@
 
 Estudo de 29/12/2026. Objetivo: uma reforma do X6 do nível do Mega Man X5 Tweaks.
 
-**Situação:** o modo Corrigido existe (branch `feat/mmx6`), com oito correções. A coluna "No hub" diz quais problemas ele já trata; os endereços e os testes estão em docs/context/mmx6-motor.md. A reforma (fases, Nightmare e chefes) não começou.
+**Situação:** o modo Corrigido existe (branch `feat/mmx6`), com oito correções. A coluna "No hub" diz quais problemas ele já trata; os endereços e os testes estão em docs/context/mmx6-motor.md. A reforma começou pela Magma Area, que está pronta para ser jogada no modo Reforma; as outras fases, o Nightmare e os chefes esperam essa prova.
 
 No mesmo dia o usuário trouxe a discussão completa do X6 Tweaks no Romhacking.net (PDF de 388 páginas, 1092 mensagens). As referências "nº 583" são o número da mensagem no tópico. Também trouxe a planilha de pesquisa de acediez, de onde saiu a maior parte dos endereços. Do tópico, foram lidas por inteiro as mensagens de acediez até a nº 228 e todas a partir da nº 855; as do meio, só pelos trechos com palavras-chave de fase, crítica e dado técnico. As imagens do PDF não foram vistas.
 
@@ -155,7 +155,7 @@ O que ela teria e os outros projetos que levantamos não têm:
 - **Nightmare com escolha.** O mapa mostra qual efeito está ativo, quem o causou e como limpá-lo. Cada efeito traz risco e prêmio (mais almas, item, rota que só existe com ele). Quem não quer, limpa. O efeito só entra depois que o jogador tem com que enfrentá-lo.
 - **Toda fase com saída.** Regra de projeto: o X sem armadura e sem peças termina qualquer caminho obrigatório; armadura e peça abrem atalho e segredo. É também o critério de acediez: nem todo item precisa ser de todos, mas toda fase tem que poder ser terminada por todos os personagens (nº 587). Garantido por teste: roteiros de controle rodados no `psx-run`, sem janela, a cada mudança de fase. Nenhum projeto levantado menciona algo assim.
 - **Resgate justo.** Reploid infectado vira subchefe pequeno: vencido, volta, com o item. Perder custa almas, não os 100%.
-- **Magma Area refeita**: um ou dois anéis, não cinco, e a subida do magma visível. Manter os dois do caminho dividido é a sugestão do tópico (nº 812).
+- **Magma Area refeita**: um ou dois anéis, não cinco, e a subida do magma visível. Manter os dois do caminho dividido é a sugestão do tópico (nº 812). **No hub:** feita assim, no modo Reforma: uma luta por partida, no caminho escolhido (docs/context/mmx6-motor.md, "Magma Area refeita").
 - **Peças desde a primeira.** Um slot no rank D; armadura parcial utilizável.
 - **As melhorias do hub** por cima: widescreen, 120 fps, salvamento automático, rebobinar, treino de chefes.
 
@@ -195,7 +195,7 @@ Só citados, a conferir em execução: `0x800CCED0` dados da partida (`+0x68` di
 3. ~~Mapa da memória do que o modo Corrigido usa.~~ Feito.
 4. ~~Modo Corrigido.~~ Feito: quatorze correções. Sem confirmação ficaram o Zero depois dos oito Investigadores (A6) e o pé do Zero (F9).
 5. Tabela de inimigos, itens e câmera, e um teste que remonte uma fase igual à original.
-6. Prova da reforma em uma fase só, a Magma Area. Jogar, decidir se o caminho é esse, e só então as outras.
+6. Prova da reforma em uma fase só, a Magma Area. Feita em 30/12/2026; falta o usuário jogar e decidir se o caminho é esse, e só então as outras.
 7. Nightmare com escolha, resgate justo, chefes, Gate's Lab.
 
 ## Fontes

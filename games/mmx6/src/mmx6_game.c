@@ -20,14 +20,17 @@ extern const PsxGenCode mmx6_gen_code;
 
 static const char *const k_off_on[] = {"off", "on", NULL};
 static const char *const k_no_yes[] = {"Não", "Sim", NULL};
-static const char *const k_mode[] = {"original", "fixed", NULL};
-static const char *const k_mode_labels[] = {"Original", "Corrigido", NULL};
+static const char *const k_mode[] = {"original", "fixed", "reform", NULL};
+static const char *const k_mode_labels[] = {"Original", "Corrigido", "Reforma", NULL};
 
 static const MenuItem k_menu[] = {
     {MENU_ITEM_HEADER, "Jogo", NULL, NULL, NULL, 0, 0, NULL},
     {MENU_ITEM_CHOICE, "Modo de jogo", "mmx6.mode", k_mode, k_mode_labels, 0, 0, NULL,
-     "Corrigido: as mesmas fases, sem as injustiças. Escolha quais logo abaixo."},
-    {MENU_ITEM_HEADER, "No modo Corrigido", NULL, NULL, NULL, 0, 0, NULL},
+     "Corrigido: as mesmas fases, sem as injustiças. Reforma: também com fases refeitas."},
+    {MENU_ITEM_HEADER, "No modo Reforma", NULL, NULL, NULL, 0, 0, NULL},
+    {MENU_ITEM_CHOICE, "Magma Area refeita", "mmx6.reform.magma", k_off_on, k_no_yes, 1, 0, NULL,
+     "Uma luta com o anel em vez de cinco, e o magma sobe à vista. Vale ao entrar na fase."},
+    {MENU_ITEM_HEADER, "Nos modos Corrigido e Reforma", NULL, NULL, NULL, 0, 0, NULL},
     {MENU_ITEM_CHOICE, "Reploids voltam", "mmx6.fix.reploids", k_off_on, k_no_yes, 1, 0, NULL,
      "Quem morreu ou foi infectado está lá de novo quando a fase recomeça."},
     {MENU_ITEM_CHOICE, "Sair de qualquer fase", "mmx6.fix.exit", k_off_on, k_no_yes, 1, 0, NULL,
@@ -67,14 +70,17 @@ static const MenuItem k_menu[] = {
 
 /* --- opções ------------------------------------------------------------------- */
 
-static void set_fixes(const Options *o) {
+static void set_mode(const Options *o) {
   uint32_t mask = 0;
   char key[32];
   for (int i = 0; i < MMX6_FIX_COUNT; i++) {
     snprintf(key, sizeof(key), "mmx6.fix.%s", mmx6_fix_names[i]);
     if (options_get_bool(o, key, (MMX6_FIX_DEFAULT >> i & 1u) != 0)) mask |= 1u << i;
   }
-  mmx6_fix_set(strcmp(options_get(o, "mmx6.mode", "original"), "fixed") == 0 ? mask : 0);
+  const char *mode = options_get(o, "mmx6.mode", "original");
+  const bool reform = strcmp(mode, "reform") == 0;
+  mmx6_fix_set(reform || strcmp(mode, "fixed") == 0 ? mask : 0);
+  mmx6_magma_set_enabled(reform && options_get_bool(o, "mmx6.reform.magma", true));
 }
 
 static void set_hud(const Options *o) {
@@ -85,7 +91,7 @@ static void init(Psx *p, const Options *o) {
   xps_view_after_load(p, NULL);
   xps_view_set_bars(options_get_bool(o, "mmx6.widescreen.bars", true));
   set_hud(o);
-  set_fixes(o);
+  set_mode(o);
   xps_wheel_reset();
   xps_wheel_set_enabled(options_get_bool(o, "mmx6.weapon_wheel", false));
 }
@@ -102,7 +108,7 @@ static void after_load(Psx *p, const uint8_t *side) {
 }
 
 static void apply_option(const Options *o, const char *key) {
-  if (strcmp(key, "mmx6.mode") == 0 || strncmp(key, "mmx6.fix.", 9) == 0) set_fixes(o);
+  if (strcmp(key, "mmx6.mode") == 0 || strncmp(key, "mmx6.fix.", 9) == 0 || strncmp(key, "mmx6.reform.", 12) == 0) set_mode(o);
   if (strcmp(key, "mmx6.widescreen.bars") == 0) xps_view_set_bars(options_get_bool(o, key, true));
   if (strcmp(key, "mmx6.widescreen.hud") == 0) set_hud(o);
   if (strcmp(key, "mmx6.weapon_wheel") == 0) xps_wheel_set_enabled(options_get_bool(o, key, false));
