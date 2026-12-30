@@ -11,7 +11,7 @@
  *     --wav arquivo        grava o som
  *     --save N:arquivo     estado no fim do quadro N
  *     --load arquivo       começa de um estado
- *     --ram N:arquivo      RAM (2 MB) no fim do quadro N
+ *     --ram N:arquivo      RAM (2 MB) no fim do quadro N, e depois o scratchpad
  *     --card arquivo       memory card 1 (criado se não existir)
  *     --poke N[-M[/P]]:endereço=valor[,endereço=valor...]
  *                          escreve na RAM antes dos quadros pedidos; 2, 4 ou 8
@@ -29,7 +29,7 @@
  *     --patch arquivo      tradução ou mod em PPF ou xdelta, aplicado ao disco
  *     --patch-cache arquivo  onde guardar o disco feito do xdelta
  *     --disc-hash 1        só escreve o SHA-256 do disco como o jogo o lê
- *     --wide N             margem de widescreen de N pixels (só o X4)
+ *     --wide N             margem de widescreen de N pixels
  *     --wide-objects 0     com --wide, objetos nascem e somem como no original
  *     --mid 1              desenha também o quadro do meio; --shot grava os dois
  *     --mid-check N[-M[/P]]:prefixo  com --mid, conta no quadro do meio os
@@ -53,6 +53,7 @@
 #include "input/pad_script.h"
 #include "mmx4_glow.h"
 #include "mmx4_install.h"
+#include "mmx5_install.h"
 #include "psx.h"
 #include "psx_disc.h"
 #include "psx_gen.h"
@@ -91,6 +92,14 @@ static bool parse_at(At *list, int *n, const char *s) {
   return true;
 }
 static bool hits(const At *a, long f) { return f >= a->from && f <= a->to && (f - a->from) % a->step == 0; }
+
+static void write_ram(const Psx *p, const char *path) {
+  FILE *f = fs_fopen(path, "wb");
+  if (!f) return;
+  fwrite(p->ram, 1, PSX_RAM_SIZE, f);
+  fwrite(p->scratch, 1, sizeof(p->scratch), f);
+  fclose(f);
+}
 
 static bool poke(Psx *p, const char *s) {
   while (*s) {
@@ -172,6 +181,48 @@ static long wide_diff(const Psx *p) {
   return n;
 }
 
+/* --- os jogos conhecidos, pelo executável do disco -------------------------------- */
+
+#ifdef MMX4_HAS_GEN
+extern const PsxGenCode mmx4_gen_code;
+#define MMX4_CODE &mmx4_gen_code
+#else
+#define MMX4_CODE NULL
+#endif
+#ifdef MMX5_HAS_GEN
+extern const PsxGenCode mmx5_gen_code;
+#define MMX5_CODE &mmx5_gen_code
+#else
+#define MMX5_CODE NULL
+#endif
+
+/* Listas de objetos do jogo, para --objects. */
+typedef struct ObjectList {
+  uint32_t from, to;
+  const char *name;
+} ObjectList;
+static const ObjectList k_mmx4_lists[] = {
+    {0x13BED0, 0x13DC10, "inimigo"}, {0x13E470, 0x13E510, "carga"},  {0x13E510, 0x13F310, "visual"},
+    {0x13F328, 0x1406A8, "tiro"},    {0x1406F8, 0x1410B8, "arma"},   {0x1435B0, 0x1441B0, "figura"},
+    {0x1418C8, 0x1419AC, "jogador"}, {0x141AB0, 0x141BD0, "rastro"}, {0x165A30, 0x166BB0, "item"},
+    {0x173A30, 0x173B00, "montaria"}, {0x173CA0, 0x1754A0, "misc"}, {0, 0, NULL}};
+static const ObjectList k_mmx5_lists[] = {
+    {0x092090, 0x093DD0, "inimigo"}, {0x0942A8, 0x094348, "carga"},   {0x094398, 0x096D98, "visual"},
+    {0x096D98, 0x098118, "tiro"},    {0x098120, 0x099490, "arma"},    {0x09F9A0, 0x0A11A0, "figura"},
+    {0x09A0A0, 0x09A1F8, "jogador"}, {0x0C6A10, 0x0C9310, "item"},    {0x0D1E70, 0x0D1F28, "montaria"},
+    {0x0D1F40, 0x0D4F40, "misc"},    {0, 0, NULL}};
+
+typedef struct Game {
+  const char *exe;
+  const PsxGenCode *code;
+  void (*install)(PsxBlockFn *table);
+  const PsxGlowGame *glow;
+  const ObjectList *lists;
+} Game;
+static const Game k_games[] = {{"SLUS_005.61", MMX4_CODE, mmx4_install, &g_mmx4_glow, k_mmx4_lists},
+                               {"SLUS_013.34", MMX5_CODE, mmx5_install, NULL, k_mmx5_lists}};
+static const Game *s_game; /* NULL: outro disco ou um executável solto */
+
 /* --- mapa do brilho ------------------------------------------------------------- */
 
 static uint8_t s_codes[640 * 512];
@@ -179,7 +230,7 @@ static PsxGlowInfo s_info;
 
 static bool read_marks(const Psx *p) {
   if (!psx_scene_marks(p, PSX_VIEW_FULL, s_codes)) return false;
-  g_mmx4_glow.info(p, &s_info);
+  s_game->glow->info(p, &s_info);
   return true;
 }
 
@@ -209,19 +260,12 @@ static Seen *s_seen;
 static int n_seen;
 
 static void object_name(const Psx *p, uint32_t key, int kind, char *out, size_t n) {
-  static const struct {
-    uint32_t from, to;
-    const char *name;
-  } k_lists[] = {{0x13BED0, 0x13DC10, "inimigo"}, {0x13E470, 0x13E510, "carga"},  {0x13E510, 0x13F310, "visual"},
-                 {0x13F328, 0x1406A8, "tiro"},    {0x1406F8, 0x1410B8, "arma"},   {0x1435B0, 0x1441B0, "figura"},
-                 {0x1418C8, 0x1419AC, "jogador"}, {0x141AB0, 0x141BD0, "rastro"}, {0x165A30, 0x166BB0, "item"},
-                 {0x173A30, 0x173B00, "montaria"}, {0x173CA0, 0x1754A0, "misc"}};
   uint32_t at = key >> 8 & 0x1FFFFFu;
   char other[16];
   const char *list = other;
   snprintf(other, sizeof(other), "em%06X_", (unsigned)at);
-  for (size_t i = 0; i < sizeof(k_lists) / sizeof(k_lists[0]); i++)
-    if (at >= k_lists[i].from && at < k_lists[i].to) list = k_lists[i].name;
+  for (const ObjectList *l = s_game->lists; l->name; l++)
+    if (at >= l->from && at < l->to) list = l->name;
   snprintf(out, n, "%s%02d_%02X_%d", list, (int)(key & 255), p->ram[at + 2], kind);
 }
 
@@ -397,24 +441,6 @@ static void wav_header(void) {
   fwrite(h, 1, 44, s_wav);
 }
 
-/* Os jogos conhecidos, pelo executável do disco. */
-#ifdef MMX4_HAS_GEN
-extern const PsxGenCode mmx4_gen_code;
-#define MMX4_CODE &mmx4_gen_code
-#else
-#define MMX4_CODE NULL
-#endif
-#ifdef MMX5_HAS_GEN
-extern const PsxGenCode mmx5_gen_code;
-#define MMX5_CODE &mmx5_gen_code
-#else
-#define MMX5_CODE NULL
-#endif
-static const struct {
-  const char *exe;
-  const PsxGenCode *code;
-} k_games[] = {{"SLUS_005.61", MMX4_CODE}, {"SLUS_013.34", MMX5_CODE}};
-
 /* --- comparador: código gerado × interpretador --------------------------------- */
 
 static const struct {
@@ -569,7 +595,7 @@ int main(int argc, char **argv) {
     else if (!strcmp(a, "--watch")) ok = parse_watch(v);
     else if (!strcmp(a, "--trace")) ok = parse_trace(v);
     else if (!strcmp(a, "--difficulty")) mmx4_diff_set(v);
-    else if (!strcmp(a, "--hud")) mmx4_view_set_hud_edge(strcmp(v, "center") != 0);
+    else if (!strcmp(a, "--hud")) xps_view_set_hud_edge(strcmp(v, "center") != 0);
     else if (!strcmp(a, "--wav")) ok = (s_wav = fs_fopen(v, "wb")) != NULL;
     else if (!strcmp(a, "--log")) {
       p->host.log_bios = strstr(v, "bios") != NULL;
@@ -625,7 +651,8 @@ int main(int argc, char **argv) {
     }
     free(exe);
   }
-  const bool x4 = !strcmp(exe_name, k_games[0].exe);
+  for (size_t i = 0; i < sizeof(k_games) / sizeof(k_games[0]); i++)
+    if (!strcmp(exe_name, k_games[i].exe)) s_game = &k_games[i];
   if (load) {
     size_t n;
     uint8_t *s = fs_read_all(load, &n, PSX_SAVE_BYTES);
@@ -637,22 +664,21 @@ int main(int argc, char **argv) {
   }
   if (coverage) p->host.coverage = (uint8_t *)calloc(1, PSX_RAM_SIZE / 4);
   if (s_wav) wav_header();
-  const PsxGenCode *code = NULL;
-  for (size_t i = 0; native && i < sizeof(k_games) / sizeof(k_games[0]); i++)
-    if (!strcmp(exe_name, k_games[i].exe)) code = k_games[i].code;
+  const PsxGenCode *code = native && s_game ? s_game->code : NULL;
   if (native && !code) {
     fprintf(stderr, "sem código gerado de %s neste build\n", exe_name);
     return 2;
   }
   if ((native || n_trace) && !psx_gen_attach(p, code)) return 1;
-  if (native && x4) {
-    mmx4_install(psx_gen_table());
+  if (native) {
+    s_game->install(psx_gen_table());
     int dropped = psx_gen_drop_hooks(p);
     if (dropped) fprintf(stderr, "%d ganchos em rotinas mudadas ficam desligados\n", dropped);
-    if (s_wide_objects) mmx4_wide_set(s_wide);
+    if (s_wide_objects) xps_wide_set(s_wide);
   }
   if (n_trace) install_trace(psx_gen_table());
-  if (x4 && (s_wide || s_mid || s_marks)) mmx4_view_set(p, s_wide, s_mid, s_marks);
+  s_marks = s_marks && s_game && s_game->glow;
+  if (s_game && (s_wide || s_mid || s_marks)) xps_view_set(p, s_wide, s_mid, s_marks);
   long tiles = 0, tiles_wrong = 0, off_pixels = 0, off_frames = 0, off_first = 0;
   Psx *ref = NULL;
   uint8_t *before = NULL;
@@ -704,8 +730,8 @@ int main(int argc, char **argv) {
         break;
       }
     }
-    if (s_wide && x4) {
-      mmx4_view_check(p, &tiles, &tiles_wrong);
+    if (s_wide && s_game) {
+      xps_view_check(p, &tiles, &tiles_wrong);
       long n = wide_diff(p);
       off_pixels += n;
       if (n && !off_frames++) off_first = f;
@@ -724,7 +750,7 @@ int main(int argc, char **argv) {
     for (int i = 0; i < n_save; i++)
       if (hits(&s_save[i], f)) fs_write_all(s_save[i].path, p, PSX_SAVE_BYTES);
     for (int i = 0; i < n_ram; i++)
-      if (hits(&s_ram[i], f)) fs_write_all(s_ram[i].path, p->ram, PSX_RAM_SIZE);
+      if (hits(&s_ram[i], f)) write_ram(p, s_ram[i].path);
     if (hash_every && f % hash_every == 0) printf("quadro %ld: %016llx\n", f, (unsigned long long)hash(p, PSX_STATE_BYTES));
   }
   printf("fim: quadro %llu, pc %08X, %llu blocos interpretados, %llu nativos\n", (unsigned long long)p->frame, p->pc,

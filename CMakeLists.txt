@@ -77,12 +77,13 @@ target_include_directories(mmx_psx PUBLIC backends/psx)
 target_link_libraries(mmx_psx PUBLIC mmx_core)
 target_compile_options(mmx_psx PRIVATE ${MMX_WARNINGS})
 
-# Melhorias do X4 que não dependem da interface: o hub e o psx-run usam.
-set(MMX4_HOOK_SOURCES games/mmx4/src/mmx4_diff.c games/mmx4/src/mmx4_glow.c games/mmx4/src/mmx4_view.c
-  games/mmx4/src/mmx4_wheel.c games/mmx4/src/mmx4_wide.c)
+# Melhorias do X4 e do X5 que não dependem da interface: o hub e o psx-run usam.
+set(PSX_HOOK_SOURCES games/common/xps_view.c games/common/xps_wide.c
+  games/mmx4/src/mmx4_diff.c games/mmx4/src/mmx4_engine.c games/mmx4/src/mmx4_glow.c games/mmx4/src/mmx4_wheel.c
+  games/mmx5/src/mmx5_engine.c)
 if(MMX_BUILD_TOOLS)
-  add_executable(psx-run tools/psx-run/main.c ${MMX4_HOOK_SOURCES})
-  target_include_directories(psx-run PRIVATE games/mmx4/src)
+  add_executable(psx-run tools/psx-run/main.c ${PSX_HOOK_SOURCES})
+  target_include_directories(psx-run PRIVATE games/common games/mmx4/src games/mmx5/src)
   target_link_libraries(psx-run PRIVATE mmx_psx)
   target_compile_options(psx-run PRIVATE ${MMX_WARNINGS})
 endif()
@@ -205,7 +206,7 @@ if(MMX_BUILD_GAMES)
     backends/psx/app/psx_app.c backends/psx/app/psx_glow.c backends/psx/app/psx_training.c
     games/mmx4/src/mmx4_game.c games/mmx4/src/mmx4_rumble.c games/mmx4/src/mmx4_save.c
     games/mmx4/src/mmx4_start.c games/mmx4/src/mmx4_training.c games/mmx4/src/mmx4_wheel_view.c
-    ${MMX4_HOOK_SOURCES}
+    ${PSX_HOOK_SOURCES}
     games/mmx5/src/mmx5_game.c)
   if(ANDROID)
     # O SDLActivity carrega libmain.so e chama SDL_main.

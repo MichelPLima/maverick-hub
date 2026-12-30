@@ -14,12 +14,16 @@ typedef struct Buffer {
   int bar_l, bar_r;
 } Buffer;
 
+#define SAME_FRAME 100000u /* ciclos; um quadro tem 564 mil */
+
 struct PsxScene {
   int margin;
   bool mid, marks;
   PsxSceneHooks hooks;
   int cur;       /* tela sendo desenhada, -1: outro lugar da VRAM */
   uint32_t node; /* elo da lista, 0: comando fora de lista */
+  int begun;     /* a última tela que começou a ser desenhada, e quando */
+  uint64_t begun_at;
   uint32_t serial;
   Buffer buf[2];
 };
@@ -68,6 +72,7 @@ void psx_scene_reset(Psx *p) {
   if (!s) return;
   s->cur = -1;
   s->node = 0;
+  s->begun = -1;
   for (int b = 0; b < 2; b++) s->buf[b].valid = false;
 }
 
@@ -79,6 +84,12 @@ void psx_scene_begin(Psx *p) {
   if (g->off_x != 0 || (g->off_y != 0 && g->off_y != PSX_SCREEN_H)) return;
   int b = s->cur = g->off_y ? 1 : 0;
   Buffer *f = &s->buf[b];
+  /* O X5 escolhe a mesma tela mais de uma vez por quadro, uma para cada lista
+   * de desenho: é o mesmo quadro. */
+  bool same = f->valid && b == s->begun && p->cycles - s->begun_at < SAME_FRAME;
+  s->begun = b;
+  s->begun_at = p->cycles;
+  if (same) return;
   PsxSceneFrame now = {0};
   if (s->hooks.begin) s->hooks.begin(p, b, &now);
   if (!f->valid || now.wide != f->frame.wide) {

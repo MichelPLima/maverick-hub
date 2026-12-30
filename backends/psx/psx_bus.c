@@ -192,8 +192,9 @@ static void dma_run(Psx *p, int ch) {
       break;
     case 2:
       if (mode == 2) {
-        cost = 0;
-        for (uint32_t guard = 0; guard < 0x100000u; guard++) {
+        /* Uma lista que passa duas vezes pelo mesmo lugar não acaba: mais
+         * palavras do que há na RAM é sinal disso. */
+        for (cost = 0; cost <= PSX_RAM_SIZE / 4;) {
           uint32_t head = ram32(p, a), n = head >> 24;
           if (p->host.scene) psx_scene_node(p, a);
           for (uint32_t i = 1; i <= n; i++) psx_gpu_gp0(p, ram32(p, a + i * 4));

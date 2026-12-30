@@ -5,7 +5,12 @@
  */
 #include "mmx5_game.h"
 
+#include <stdio.h>
+#include <string.h>
+
 #include "app/psx_game.h"
+#include "mmx5_install.h"
+#include "mmx5_ram.h"
 #include "mmx5_rom_toml.h"
 
 #ifdef MMX5_HAS_GEN
@@ -17,19 +22,69 @@ static const char *const k_no_yes[] = {"Não", "Sim", NULL};
 
 static const MenuItem k_menu[] = {
     {MENU_ITEM_HEADER, "Melhorias", NULL, NULL, NULL, 0, 0, NULL},
+    {MENU_ITEM_CHOICE, "Widescreen", "mmx5.widescreen", k_off_on, k_no_yes, 0, 0, NULL},
+    {MENU_ITEM_CHOICE, "120 fps", "video.interpolation", k_off_on, k_no_yes, 0, 0, NULL},
     {MENU_ITEM_CHOICE, "Carregamento rápido", "mmx5.fast_load", k_off_on, k_no_yes, 0, 0, NULL,
      "As telas de \"Now Loading\" passam bem mais depressa."},
 };
 
+/* --- opções ------------------------------------------------------------------- */
+
+static void set_hud(const Options *o) {
+  xps_view_set_hud_edge(strcmp(options_get(o, "mmx5.widescreen.hud", "edge"), "center") != 0);
+}
+
+static void init(Psx *p, const Options *o) {
+  xps_view_after_load(p, NULL);
+  xps_view_set_bars(options_get_bool(o, "mmx5.widescreen.bars", true));
+  set_hud(o);
+}
+
+/* De volta ao hub: a próxima partida começa do zero. */
+static void leave(void) { xps_wide_set(0); }
+
+static void after_load(Psx *p, const uint8_t *side) { xps_view_after_load(p, side); }
+
+static bool place(const Psx *p, char *text, size_t n) {
+  static const char *const k_stages[] = {
+      "Opening",      "Grizzly Slash", "Dark Dizzy",   "Duff McWhalen", "Mattrex",      "Squid Adler", "Izzy Glow", "Axle the Red",
+      "The Skiver",   "Dynamo",        "Dynamo",       NULL,            "Zero Space 4", NULL,          NULL,        NULL,
+      "Zero Space 1", "Zero Space 2",  "Zero Space 3", NULL,            NULL,           NULL,          "Training"};
+  uint32_t stage = xps_u8(p, X5_STAGE), state = xps_u8(p, X5_ENGINE);
+  if (state < 7 || state > X5_PLAYING || stage >= sizeof(k_stages) / sizeof(k_stages[0]) || !k_stages[stage]) return false;
+  snprintf(text, n, "%s", k_stages[stage]);
+  return true;
+}
+
+static void apply_option(const Options *o, const char *key) {
+  const char *k = key + 5; /* depois de "mmx5." */
+  if (strcmp(k, "widescreen.bars") == 0) xps_view_set_bars(options_get_bool(o, key, true));
+  if (strcmp(k, "widescreen.hud") == 0) set_hud(o);
+}
+
+static void set_view(Psx *p, int margin, bool mid, bool marks) {
+  xps_view_set(p, margin, mid, marks);
+  xps_wide_set(margin);
+}
+
 static PsxGame s_game = {
     .id = "mmx5",
     .title = "Mega Man X5",
+    .install = mmx5_install,
+    .init = init,
+    .leave = leave,
+    .apply_option = apply_option,
+    .set_view = set_view,
+    .side_save = xps_view_side_save,
+    .after_load = after_load,
+    .place = place,
 };
 
 static AppResult run(const AppRun *r) {
 #ifdef MMX5_HAS_GEN
   s_game.gen_code = &mmx5_gen_code;
 #endif
+  s_game.side_size = xps_view_side_size();
   return psx_app_run(&s_game, r);
 }
 

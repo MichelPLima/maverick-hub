@@ -62,12 +62,12 @@ static const MenuItem k_menu[] = {
 /* --- opções ------------------------------------------------------------------- */
 
 static void set_hud(const Options *o) {
-  mmx4_view_set_hud_edge(strcmp(options_get(o, "mmx4.widescreen.hud", "edge"), "center") != 0);
+  xps_view_set_hud_edge(strcmp(options_get(o, "mmx4.widescreen.hud", "edge"), "center") != 0);
 }
 
 static void init(Psx *p, const Options *o) {
-  mmx4_view_after_load(p, NULL);
-  mmx4_view_set_bars(options_get_bool(o, "mmx4.widescreen.bars", true));
+  xps_view_after_load(p, NULL);
+  xps_view_set_bars(options_get_bool(o, "mmx4.widescreen.bars", true));
   set_hud(o);
   mmx4_diff_set(options_get(o, "mmx4.difficulty", "normal"));
   mmx4_wheel_reset();
@@ -76,12 +76,12 @@ static void init(Psx *p, const Options *o) {
 
 /* De volta ao hub: a próxima partida começa do zero. */
 static void leave(void) {
-  mmx4_wide_set(0);
+  xps_wide_set(0);
   mmx4_wheel_set_enabled(false);
 }
 
 static void after_load(Psx *p, const uint8_t *side) {
-  mmx4_view_after_load(p, side);
+  xps_view_after_load(p, side);
   mmx4_wheel_reset();
   mmx4_rumble_reset();
   mmx4_save_reset();
@@ -98,15 +98,15 @@ static bool place(const Psx *p, char *text, size_t n) {
 
 static void apply_option(const Options *o, const char *key) {
   const char *k = key + 5; /* depois de "mmx4." */
-  if (strcmp(k, "widescreen.bars") == 0) mmx4_view_set_bars(options_get_bool(o, key, true));
+  if (strcmp(k, "widescreen.bars") == 0) xps_view_set_bars(options_get_bool(o, key, true));
   if (strcmp(k, "widescreen.hud") == 0) set_hud(o);
   if (strcmp(k, "weapon_wheel") == 0) mmx4_wheel_set_enabled(options_get_bool(o, key, false));
   if (strcmp(k, "difficulty") == 0) mmx4_diff_set(options_get(o, key, "normal"));
 }
 
 static void set_view(Psx *p, int margin, bool mid, bool marks) {
-  mmx4_view_set(p, margin, mid, marks);
-  mmx4_wide_set(margin);
+  xps_view_set(p, margin, mid, marks);
+  xps_wide_set(margin);
 }
 
 static void after_frame(Psx *p) { mmx4_rumble_after_frame(p); }
@@ -119,7 +119,7 @@ static PsxGame s_game = {
     .leave = leave,
     .apply_option = apply_option,
     .set_view = set_view,
-    .side_save = mmx4_view_side_save,
+    .side_save = xps_view_side_save,
     .after_load = after_load,
     .wheel_enabled = mmx4_wheel_enabled,
     .wheel_update = mmx4_wheel_update,
@@ -144,7 +144,7 @@ static AppResult run(const AppRun *r) {
 #ifdef MMX4_HAS_GEN
   s_game.gen_code = &mmx4_gen_code;
 #endif
-  s_game.side_size = mmx4_view_side_size();
+  s_game.side_size = xps_view_side_size();
   return psx_app_run(&s_game, r);
 }
 

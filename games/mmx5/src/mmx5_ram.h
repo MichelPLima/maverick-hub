@@ -1,0 +1,33 @@
+/* Endereços da RAM do X5 (SLUS-01334) usados pelas melhorias, os mesmos com o
+ * mod Tweaks. O que cada um guarda está em docs/context/mmx5-motor.md. */
+#ifndef MMX5_RAM_H
+#define MMX5_RAM_H
+
+#include "xps.h"
+
+/* engine_obj */
+#define X5_ENGINE 0x800D1C00u
+#define X5_STAGE (X5_ENGINE + XPS_STAGE)
+#define X5_AREA (X5_ENGINE + XPS_AREA)
+#define X5_PLAYING 0x0A /* valor de X5_ENGINE com a fase em andamento */
+
+#define X5_PLAYER 0x8009A0A0u
+#define X5_RIDE 0x800D1E70u
+#define X5_MAIN_OBJECTS 0x80092090u /* inimigos e chefes */
+#define X5_MAIN_COUNT 48u
+#define X5_MAIN_SIZE 0x9Cu
+#define X5_EFFECT_OBJECTS 0x8009E7A0u /* gatilhos e efeitos de fase, nunca desenhados */
+#define X5_EFFECT_COUNT 96u
+#define X5_EFFECT_SIZE 0x30u
+#define X5_RECORD_LISTS 0x80072EACu /* [fase][2]: lista de objetos de cada trecho */
+#define X5_LAYERS 0x8009A1F8u /* três, de 0x54 bytes */
+#define X5_DRAW_INFO 0x8009E794u /* ponteiro: DISPENV, DRAWENV e a lista de ordenação em +0x70 */
+#define X5_TILE_CACHE 0x800A51A8u /* [3][32][32], u16 */
+#define X5_LAYOUT_WIDTH 0x800D1DBCu /* u8, em blocos de 256 pixels */
+#define X5_LAYOUT_HEIGHT 0x800D1DBDu /* u8 */
+#define X5_LAYOUT_SIZE 0x80091D58u /* u16, largura x altura */
+#define X5_TILE_HEADS 0x80093F78u /* [2][6][17]: primeiro quadrado de cada lista do cenário */
+#define X5_TILE_MODES 0x800D15A0u /* [2][6][17]: comando de página de cada lista */
+#define X5_HUD_PLACES 0x8007183Cu /* x, y e paleta (u16) de cada peça do HUD */
+
+#endif

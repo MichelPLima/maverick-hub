@@ -3,7 +3,7 @@
 #ifndef MMX4_RAM_H
 #define MMX4_RAM_H
 
-#include "psx.h"
+#include "xps.h"
 
 /* engine_obj */
 #define X4_ENGINE 0x801721C0u
@@ -44,45 +44,14 @@
 
 #define X4_FRAME_COUNTER 0x80141BD8u /* quadros de jogo */
 
-/* scratchpad */
-#define X4_SP_BUFFER 0x1F800000u
-#define X4_SP_TILEMAP 0x1F800004u
-#define X4_SP_TILE_PIXELS 0x1F800008u
-#define X4_SP_TILE_ATTRS 0x1F80000Cu
-#define X4_SP_OBJ_CURSOR 0x1F800100u
-#define X4_SP_TILE_CURSOR 0x1F800108u
-#define X4_SP_GAUGE_CURSOR 0x1F800110u
+/* As leituras e os ganchos são os de xps.h. */
 
-static inline uint8_t x4_u8(const Psx *p, uint32_t a) {
-  return (a & 0x1FFFFC00u) == 0x1F800000u ? p->scratch[a & 0x3FFu] : p->ram[a & 0x1FFFFFu];
-}
-static inline uint16_t x4_u16(const Psx *p, uint32_t a) { return (uint16_t)(x4_u8(p, a) | x4_u8(p, a + 1) << 8); }
-static inline int16_t x4_s16(const Psx *p, uint32_t a) { return (int16_t)x4_u16(p, a); }
-static inline uint32_t x4_u32(const Psx *p, uint32_t a) { return x4_u16(p, a) | (uint32_t)x4_u16(p, a + 2) << 16; }
-
-/* Coloca fn no começo de uma rotina do jogo e guarda em orig a que estava lá
- * (NULL: interpretada). O gancho termina com x4_original. */
-static inline void x4_hook(PsxBlockFn *table, uint32_t addr, PsxBlockFn fn, PsxBlockFn *orig) {
-  PsxBlockFn *at = &table[(addr & 0x1FFFFFu) >> 2];
-  if (*at == fn) return;
-  *orig = *at;
-  *at = fn;
-}
-/* Roda uma rotina do jogo inteira, com os argumentos já nos registradores, e
- * volta para cá. fn: a original, se addr tem gancho. ra: o que o registrador
- * tem que valer depois. */
-static inline void x4_call(Psx *p, uint32_t addr, PsxBlockFn fn, uint32_t ra) {
-  const uint32_t trap = 0x1FFFFFF0u; /* endereço sem nada: ninguém mais desvia para ele */
-  p->r[31] = trap;
-  p->pc = addr;
-  if (fn) fn(p);
-  else psx_interp_block(p);
-  while (p->pc != trap) psx_step(p);
-  p->pc = p->r[31] = ra;
-}
-static inline void x4_original(Psx *p, PsxBlockFn orig) {
-  if (orig) orig(p);
-  else psx_interp_block(p);
-}
+#define x4_u8 xps_u8
+#define x4_u16 xps_u16
+#define x4_s16 xps_s16
+#define x4_u32 xps_u32
+#define x4_hook xps_hook
+#define x4_call xps_call
+#define x4_original xps_original
 
 #endif
