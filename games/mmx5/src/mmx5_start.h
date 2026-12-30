@@ -32,6 +32,7 @@ enum {
   MMX5_B_ULTIMATE = 0x51, /* armadura final do X */
   MMX5_B_ZERO = 0x58,    /* bit 0x10: armadura negra do Zero */
   MMX5_B_CAPSULES = 0x59, /* peças das armaduras, 4 bits cada */
+  MMX5_B_RANK = 0x5B,    /* patente do X e do Zero: 0 a mais alta */
   MMX5_B_TIME = 0xE0,    /* 32 bits: tempo que falta para a colisão, em quadros */
   MMX5_B_SCENES = 0x132, /* 32 bytes: cenas que faltam mostrar; 0xFF: nenhuma */
 };
@@ -40,9 +41,16 @@ enum {
  * então. false: não há, ou não é desta partida. */
 bool mmx5_progress_read(const Psx *p, uint8_t out[MMX5_BLOCK]);
 
-/* Arma o caminho; quem chama reinicia o console em seguida. stage -1: até onde
- * o jogo seguiria sozinho. */
-void mmx5_start(const uint8_t block[MMX5_BLOCK], int character, int stage, int area, int checkpoint);
+/* Uma fase, a partir de um ponto de retorno. */
+typedef struct Mmx5Place {
+  uint8_t stage, area, checkpoint;
+  uint8_t character; /* 0: X, 1: Zero */
+  uint8_t armor;     /* do X: 0 nenhuma, 1 Fourth, 2 Falcon, 3 Gaea, 4 Ultimate */
+} Mmx5Place;
+
+/* Arma o caminho; quem chama reinicia o console em seguida. place NULL: até
+ * onde o jogo seguiria sozinho. */
+void mmx5_start(const uint8_t block[MMX5_BLOCK], const Mmx5Place *place);
 void mmx5_start_cancel(void);
 bool mmx5_start_busy(void); /* a caminho: rodar sem mostrar */
 /* Antes de cada quadro, a caminho. Devolve os botões que o jogo recebe. */

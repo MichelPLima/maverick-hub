@@ -16,6 +16,7 @@
 #include "mmx5_rumble.h"
 #include "mmx5_save.h"
 #include "mmx5_start.h"
+#include "mmx5_training.h"
 #include "mmx_diff.h"
 #include "video/glow_fx.h"
 #include "xps_diff.h"
@@ -111,10 +112,15 @@ static void set_view(Psx *p, int margin, bool mid, bool marks) {
 
 static void after_frame(Psx *p) { xps_rumble_after_frame(p); }
 
+static void install(PsxBlockFn *table) {
+  mmx5_install(table);
+  mmx5_training_install(table);
+}
+
 static PsxGame s_game = {
     .id = "mmx5",
     .title = "Mega Man X5",
-    .install = mmx5_install,
+    .install = install,
     .init = init,
     .leave = leave,
     .apply_option = apply_option,
@@ -136,6 +142,7 @@ static PsxGame s_game = {
     .busy = mmx5_start_busy,
     .drive = mmx5_start_drive,
     .cancel = mmx5_start_cancel,
+    .training = &g_mmx5_training,
     .glow = &g_mmx5_glow,
 };
 
@@ -156,4 +163,5 @@ const SnesGame g_mmx5_game = {
     .menu_count = (int)(sizeof(k_menu) / sizeof(k_menu[0])),
     .run = run,
     .check_patch = psx_app_check_patch,
+    .training_info = &g_mmx5_training.info,
 };

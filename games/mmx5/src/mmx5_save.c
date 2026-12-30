@@ -82,6 +82,6 @@ bool mmx5_save_load(int id) {
   ProgressFile f = file();
   if (id != 0 || !progress_read(&f, s_path, v)) return false;
   s_seen = UNKNOWN;
-  mmx5_start(v, 0, -1, 0, 0);
+  mmx5_start(v, NULL);
   return true;
 }

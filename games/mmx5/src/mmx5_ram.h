@@ -10,6 +10,7 @@
 #define X5_STAGE (X5_ENGINE + XPS_STAGE)
 #define X5_AREA (X5_ENGINE + XPS_AREA)
 #define X5_CHARACTER (X5_ENGINE + 0x44u) /* 0: X, 1: Zero */
+#define X5_ARMOR_WORN (X5_ENGINE + 0x49u) /* 0 nenhuma, 1 Fourth, 2 Falcon, 3 Gaea, 4 Ultimate */
 /* Estados do jogo, o valor de X5_ENGINE. */
 #define X5_STATE_BASE 3
 #define X5_STATE_SELECT 4 /* escolha de fase */
@@ -18,6 +19,7 @@
 #define X5_STATE_SCENE 0x14 /* cenas da história; 0x13 prepara */
 
 #define X5_GAME_LEVEL 0xA0u /* dificuldade do menu do jogo: 0 fácil, 1 normal, 2 difícil */
+#define X5_BOSS_MAX_HP (X5_ENGINE + 0xA2u)
 
 #define X5_PLAYER 0x8009A0A0u
 #define X5_PLAYER_RIDE 0xD5u /* veículo em que o jogador está; >= 0: nenhum */

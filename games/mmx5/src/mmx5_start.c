@@ -7,6 +7,7 @@
 
 #define GAME_INFO 0x800D1F28u /* o que roda fora das fases: +0 tela, +1 passo, +0xA escolha */
 #define FADE 0x8009A424u      /* s8: 0 com a tela clara */
+#define DEMO 0x8009A428u      /* o título liga e um jogo novo desliga: esconde o HUD e as dicas */
 #define SAVE_AREA 0x80070C54u /* o progresso do "Continue" */
 #define KEYS 0x8006FAE4u
 
@@ -17,7 +18,8 @@ typedef enum { IDLE, TITLE, BASE, STAGE } Step;
 static struct {
   Step step;
   uint8_t block[MMX5_BLOCK];
-  int character, stage, area, checkpoint;
+  Mmx5Place place;
+  bool own_way; /* sem place */
   int frames;
 } S;
 
@@ -52,12 +54,10 @@ bool mmx5_progress_read(const Psx *p, uint8_t out[MMX5_BLOCK]) {
 
 /* --- caminho -------------------------------------------------------------------- */
 
-void mmx5_start(const uint8_t block[MMX5_BLOCK], int character, int stage, int area, int checkpoint) {
+void mmx5_start(const uint8_t block[MMX5_BLOCK], const Mmx5Place *place) {
   memcpy(S.block, block, MMX5_BLOCK);
-  S.character = character;
-  S.stage = stage;
-  S.area = area;
-  S.checkpoint = checkpoint;
+  S.own_way = !place;
+  if (place) S.place = *place;
   S.step = TITLE;
   S.frames = 0;
 }
@@ -82,6 +82,7 @@ uint16_t mmx5_start_drive(Psx *p) {
       return S.frames % 40 >= 10 && S.frames % 40 < 13 ? 1u << PSX_START : 0;
     if (xps_u8(p, GAME_INFO) == INFO_TITLE && xps_u8(p, GAME_INFO + 1) == TITLE_WAITING && !xps_u8(p, FADE)) {
       write_save_area(p);
+      psx_wr8(p, DEMO, 0, 0);
       psx_wr16(p, GAME_INFO + 0xA, 0, 0); /* "Continue" */
       psx_wr32(p, GAME_INFO, INFO_GAME_OVER | 2u << 8, 0); /* passo 2: a escolha foi feita */
       S.step = BASE;
@@ -89,19 +90,20 @@ uint16_t mmx5_start_drive(Psx *p) {
     return 0;
   case BASE:
     if (state != X5_STATE_BASE && state != X5_STATE_SELECT && state != X5_STATE_SCENE - 1 && state != X5_STATE_SCENE) return 0;
-    if (S.stage < 0) {
+    if (S.own_way) {
       S.step = IDLE;
       return 0;
     }
-    psx_wr8(p, X5_CHARACTER, (uint32_t)S.character, 0);
-    psx_wr8(p, X5_STAGE, (uint32_t)S.stage, 0);
-    psx_wr8(p, X5_AREA, (uint32_t)S.area, 0);
+    psx_wr8(p, X5_CHARACTER, S.place.character, 0);
+    psx_wr8(p, X5_ARMOR_WORN, S.place.armor, 0);
+    psx_wr8(p, X5_STAGE, S.place.stage, 0);
+    psx_wr8(p, X5_AREA, S.place.area, 0);
     psx_wr32(p, X5_ENGINE, X5_STATE_DATA, 0);
     S.step = STAGE;
     return 0;
   case STAGE: /* a carga zera o ponto de retorno, lido no fim dela */
     if (state == X5_PLAYING) S.step = IDLE;
-    else psx_wr8(p, X5_ENGINE + 0x1D, (uint32_t)S.checkpoint, 0);
+    else psx_wr8(p, X5_ENGINE + 0x1D, S.place.checkpoint, 0);
     return 0;
   default: return 0;
   }

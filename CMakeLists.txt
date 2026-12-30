@@ -209,7 +209,8 @@ if(MMX_BUILD_GAMES)
     games/mmx4/src/mmx4_game.c games/mmx4/src/mmx4_rumble.c games/mmx4/src/mmx4_save.c
     games/mmx4/src/mmx4_start.c games/mmx4/src/mmx4_training.c
     ${PSX_HOOK_SOURCES}
-    games/mmx5/src/mmx5_game.c games/mmx5/src/mmx5_rumble.c games/mmx5/src/mmx5_save.c games/mmx5/src/mmx5_start.c)
+    games/mmx5/src/mmx5_game.c games/mmx5/src/mmx5_rumble.c games/mmx5/src/mmx5_save.c games/mmx5/src/mmx5_start.c
+    games/mmx5/src/mmx5_training.c)
   if(ANDROID)
     # O SDLActivity carrega libmain.so e chama SDL_main.
     add_library(maverick-hub SHARED ${MMX_APP_SOURCES})
