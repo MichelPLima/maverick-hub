@@ -138,4 +138,20 @@ adb shell am start -n org.maverickhub.app/.HubActivity --es args "'--recomp on -
 - Para medir de novo com o quadro do meio sem janela, passe também `--interp-shot`: só `video.interpolation = on` não o liga nesse modo.
 - Falta ver a imagem, o som, o controle e os 120 fps.
 
+## X1, X2 e X3 com a emulação nova (30/12/2026, Odin 2 Portal)
+
+APK 0.10.0 (versionCode 3, SHA-256 `51fb2d6b…6d32`), com o desenho por linha e o relógio aos saltos, instalado por cima do de 29/12, 20:12. Os 53 arquivos de dados ficaram iguais e o hub abriu com os quatro jogos.
+
+Emulação em ms por quadro, no interpretador, sem janela e sem som (média de 600 quadros, o maior dos dois blocos, duas rodadas com diferença de até 0,1 ms):
+
+| Jogo | Original, antes | Original, agora | Tudo ligado, antes | Tudo ligado, agora |
+|---|---|---|---|---|
+| X1 (Flame Mammoth) | 4,3 | 1,8 | 6,0 | 2,2 |
+| X2 (Bubble Crab) | 5,9 | 2,0 | 8,5 | 2,6 |
+| X3 (Blast Hornet) | 3,9 | 1,6 | 5,5 | 2,0 |
+
+- "Tudo ligado" é widescreen, sprites sem limite, brilho, luz e os outros efeitos. O quadro do meio dos 120 fps não entra: nos jogos de SNES, sem janela, ele só é desenhado no `--interp-shot`.
+- As telas, os quadros do meio e os estados gerados no aparelho (21 arquivos) saíram iguais aos do APK anterior e aos do PC.
+- O app não começa a rodar com a tela do aparelho apagada: antes do `am start`, use `adb shell input keyevent KEYCODE_WAKEUP`.
+
 O ícone do app sai de `tools/art/app_icon.py` (desenho próprio com a fonte pesada do core), que grava os `res/mipmap-*/ic_launcher.png`.
