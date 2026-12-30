@@ -3,7 +3,7 @@
 
 #include "mmx4_ram.h"
 #include "mmx4_start.h"
-#include "mmx4_wheel.h"
+#include "xps_wheel.h"
 
 const char *const mmx4_bosses[9] = {"Web Spider",   "Frost Walrus",  "Split Mushroom", "Magma Dragoon", "Jet Stingray",
                                     "Cyber Peacock", "Storm Owl",     "Slash Beast",    NULL};
@@ -61,7 +61,7 @@ static void refill(Psx *p) {
 
 static bool hold_weapon(const Psx *p, int weapon) {
   if (x4_u8(p, X4_CHARACTER) || x4_u8(p, X4_PLAYER + 0x93) == weapon) return true;
-  mmx4_wheel_request(p, weapon);
+  xps_wheel_request(p, weapon);
   return false;
 }
 

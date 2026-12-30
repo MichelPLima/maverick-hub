@@ -17,7 +17,7 @@
 #include "mmx4_save.h"
 #include "mmx4_start.h"
 #include "mmx4_training.h"
-#include "mmx4_wheel_view.h"
+#include "xps_wheel.h"
 #include "mmx_diff.h"
 #include "video/glow_fx.h"
 #include "xps_diff.h"
@@ -71,19 +71,19 @@ static void init(Psx *p, const Options *o) {
   xps_view_set_bars(options_get_bool(o, "mmx4.widescreen.bars", true));
   set_hud(o);
   xps_diff_set(options_get(o, "mmx4.difficulty", "normal"));
-  mmx4_wheel_reset();
-  mmx4_wheel_set_enabled(options_get_bool(o, "mmx4.weapon_wheel", false));
+  xps_wheel_reset();
+  xps_wheel_set_enabled(options_get_bool(o, "mmx4.weapon_wheel", false));
 }
 
 /* De volta ao hub: a próxima partida começa do zero. */
 static void leave(void) {
   xps_wide_set(0);
-  mmx4_wheel_set_enabled(false);
+  xps_wheel_set_enabled(false);
 }
 
 static void after_load(Psx *p, const uint8_t *side) {
   xps_view_after_load(p, side);
-  mmx4_wheel_reset();
+  xps_wheel_reset();
   mmx4_rumble_reset();
   mmx4_save_reset();
 }
@@ -101,7 +101,7 @@ static void apply_option(const Options *o, const char *key) {
   const char *k = key + 5; /* depois de "mmx4." */
   if (strcmp(k, "widescreen.bars") == 0) xps_view_set_bars(options_get_bool(o, key, true));
   if (strcmp(k, "widescreen.hud") == 0) set_hud(o);
-  if (strcmp(k, "weapon_wheel") == 0) mmx4_wheel_set_enabled(options_get_bool(o, key, false));
+  if (strcmp(k, "weapon_wheel") == 0) xps_wheel_set_enabled(options_get_bool(o, key, false));
   if (strcmp(k, "difficulty") == 0) xps_diff_set(options_get(o, key, "normal"));
 }
 
@@ -122,10 +122,10 @@ static PsxGame s_game = {
     .set_view = set_view,
     .side_save = xps_view_side_save,
     .after_load = after_load,
-    .wheel_enabled = mmx4_wheel_enabled,
-    .wheel_update = mmx4_wheel_update,
-    .wheel_select = mmx4_wheel_select,
-    .wheel_draw = mmx4_wheel_draw,
+    .wheel_enabled = xps_wheel_enabled,
+    .wheel_update = xps_wheel_update,
+    .wheel_select = xps_wheel_select,
+    .wheel_draw = xps_wheel_draw,
     .place = place,
     .rumble_set_enabled = mmx4_rumble_set_enabled,
     .after_frame = after_frame,

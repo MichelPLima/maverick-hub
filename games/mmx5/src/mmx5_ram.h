@@ -40,6 +40,7 @@
 #define X5_LAYOUT_SIZE 0x80091D58u /* u16, largura x altura */
 #define X5_TILE_HEADS 0x80093F78u /* [2][6][17]: primeiro quadrado de cada lista do cenário */
 #define X5_TILE_MODES 0x800D15A0u /* [2][6][17]: comando de página de cada lista */
+#define X5_FRAME_COUNTER 0x8009A420u /* quadros de jogo */
 #define X5_HUD_PLACES 0x8007183Cu /* x, y e paleta (u16) de cada peça do HUD */
 
 #endif

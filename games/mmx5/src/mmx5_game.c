@@ -16,6 +16,7 @@
 #include "mmx5_start.h"
 #include "mmx_diff.h"
 #include "xps_diff.h"
+#include "xps_wheel.h"
 
 #ifdef MMX5_HAS_GEN
 extern const PsxGenCode mmx5_gen_code;
@@ -32,6 +33,8 @@ static const MenuItem k_menu[] = {
     {MENU_ITEM_CHOICE, "120 fps", "video.interpolation", k_off_on, k_no_yes, 0, 0, NULL},
     {MENU_ITEM_CHOICE, "Carregamento rápido", "mmx5.fast_load", k_off_on, k_no_yes, 0, 0, NULL,
      "As telas de \"Now Loading\" passam bem mais depressa."},
+    {MENU_ITEM_CHOICE, "Roda de armas", "mmx5.weapon_wheel", k_off_on, k_no_yes, 0, 0, NULL,
+     "Analógico direito: troca de arma e usa sub-tanque sem pausar."},
     {MENU_ITEM_CHOICE, "Salvamento automático", "mmx5.autosave", k_off_on, k_no_yes, 0, 0, NULL,
      "Grava o progresso ao pegar um item e ao terminar uma fase."},
 };
@@ -47,14 +50,20 @@ static void init(Psx *p, const Options *o) {
   xps_view_set_bars(options_get_bool(o, "mmx5.widescreen.bars", true));
   set_hud(o);
   xps_diff_set(options_get(o, "mmx5.difficulty", "normal"));
+  xps_wheel_reset();
+  xps_wheel_set_enabled(options_get_bool(o, "mmx5.weapon_wheel", false));
 }
 
 /* De volta ao hub: a próxima partida começa do zero. */
-static void leave(void) { xps_wide_set(0); }
+static void leave(void) {
+  xps_wide_set(0);
+  xps_wheel_set_enabled(false);
+}
 
 static void after_load(Psx *p, const uint8_t *side) {
   xps_view_after_load(p, side);
   mmx5_save_reset();
+  xps_wheel_reset();
 }
 
 static bool place(const Psx *p, char *text, size_t n) {
@@ -72,6 +81,7 @@ static void apply_option(const Options *o, const char *key) {
   const char *k = key + 5; /* depois de "mmx5." */
   if (strcmp(k, "widescreen.bars") == 0) xps_view_set_bars(options_get_bool(o, key, true));
   if (strcmp(k, "widescreen.hud") == 0) set_hud(o);
+  if (strcmp(k, "weapon_wheel") == 0) xps_wheel_set_enabled(options_get_bool(o, key, false));
   if (strcmp(k, "difficulty") == 0) xps_diff_set(options_get(o, key, "normal"));
 }
 
@@ -90,6 +100,10 @@ static PsxGame s_game = {
     .set_view = set_view,
     .side_save = xps_view_side_save,
     .after_load = after_load,
+    .wheel_enabled = xps_wheel_enabled,
+    .wheel_update = xps_wheel_update,
+    .wheel_select = xps_wheel_select,
+    .wheel_draw = xps_wheel_draw,
     .place = place,
     .save_init = mmx5_save_init,
     .save_set_auto = mmx5_save_set_auto,

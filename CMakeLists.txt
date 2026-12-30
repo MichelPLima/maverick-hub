@@ -78,9 +78,9 @@ target_link_libraries(mmx_psx PUBLIC mmx_core)
 target_compile_options(mmx_psx PRIVATE ${MMX_WARNINGS})
 
 # Melhorias do X4 e do X5 que não dependem da interface: o hub e o psx-run usam.
-set(PSX_HOOK_SOURCES games/common/xps_diff.c games/common/xps_view.c games/common/xps_wide.c
+set(PSX_HOOK_SOURCES games/common/xps_diff.c games/common/xps_view.c games/common/xps_wheel.c games/common/xps_wide.c
   games/mmx4/src/mmx4_diff.c games/mmx4/src/mmx4_engine.c games/mmx4/src/mmx4_glow.c games/mmx4/src/mmx4_wheel.c
-  games/mmx5/src/mmx5_diff.c games/mmx5/src/mmx5_engine.c)
+  games/mmx5/src/mmx5_diff.c games/mmx5/src/mmx5_engine.c games/mmx5/src/mmx5_wheel.c)
 if(MMX_BUILD_TOOLS)
   add_executable(psx-run tools/psx-run/main.c ${PSX_HOOK_SOURCES})
   target_include_directories(psx-run PRIVATE games/common games/mmx4/src games/mmx5/src)
@@ -204,8 +204,9 @@ if(MMX_BUILD_GAMES)
     games/mmx3/src/mmx3_game.c games/mmx3/src/mmx3_glow.c games/mmx3/src/mmx3_items.c
     games/mmx3/src/mmx3_scenery.c games/mmx3/src/mmx3_wide.c
     backends/psx/app/psx_app.c backends/psx/app/psx_glow.c backends/psx/app/psx_training.c
+    games/common/xps_wheel_view.c
     games/mmx4/src/mmx4_game.c games/mmx4/src/mmx4_rumble.c games/mmx4/src/mmx4_save.c
-    games/mmx4/src/mmx4_start.c games/mmx4/src/mmx4_training.c games/mmx4/src/mmx4_wheel_view.c
+    games/mmx4/src/mmx4_start.c games/mmx4/src/mmx4_training.c
     ${PSX_HOOK_SOURCES}
     games/mmx5/src/mmx5_game.c games/mmx5/src/mmx5_save.c games/mmx5/src/mmx5_start.c)
   if(ANDROID)
