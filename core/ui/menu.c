@@ -331,7 +331,8 @@ void menu_draw(Menu *m, const Options *o, int fb_w, int fb_h) {
     video_draw_text_styled(x + pad + 12 * s, ty, s, st, tr(it->label));
     if (it->kind == MENU_ITEM_READ) {
       const char *v = tr("Ler");
-      video_draw_text_styled(x + w - pad - video_text_width_styled(s, st, v), ty, s, sel ? &theme_lcd_text : &theme_gold, v);
+      const TextStyle *vs = sel ? &theme_lcd_text : &theme_gold;
+      video_draw_text_styled(x + w - pad - video_text_width_styled(s, vs, v), ty, s, vs, v);
     }
     if (it->kind == MENU_ITEM_CHOICE) {
       const char *v = tr(it->labels[choice_index(it, o)]);
