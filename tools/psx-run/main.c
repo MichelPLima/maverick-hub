@@ -40,7 +40,7 @@
  *     --objects prefixo    recorta cada tipo de objeto que aparece (lista, tipo,
  *                          subtipo e o que ele é para o brilho)
  *     --hud center         com --wide, o HUD no lugar original
- *     --difficulty nome    a opção mmx4.difficulty
+ *     --difficulty nome    a opção mmx4.difficulty ou mmx5.difficulty
  *     --watch endereço[,endereço...]  escreve os bytes a cada mudança
  *     --trace endereço[,endereço...]  escreve cada chamada (a0 a a3, ra); com
  *                          --native, só as que passam pelo laço
@@ -58,6 +58,7 @@
 #include "psx_disc.h"
 #include "psx_gen.h"
 #include "psx_scene.h"
+#include "xps_diff.h"
 #include "util/fs.h"
 #include "util/png.h"
 #include "util/sha256.h"
@@ -141,13 +142,14 @@ static uint32_t monkey_buttons(long frame) {
   return held | (shoot ? 1u << PSX_SQUARE : 0);
 }
 
-static uint32_t s_watch[MAX_AT];
+#define MAX_WATCH 128
+static uint32_t s_watch[MAX_WATCH];
 static int n_watch;
 
 static bool parse_watch(const char *s) {
   while (*s) {
     char *end;
-    if (n_watch == MAX_AT) return false;
+    if (n_watch == MAX_WATCH) return false;
     s_watch[n_watch++] = (uint32_t)strtoul(s, &end, 16) & (PSX_RAM_SIZE - 1);
     if (*end && *end != ',') return false;
     s = *end ? end + 1 : end;
@@ -155,7 +157,7 @@ static bool parse_watch(const char *s) {
   return n_watch > 0;
 }
 static void watch(const Psx *p, long frame) {
-  static uint8_t last[MAX_AT];
+  static uint8_t last[MAX_WATCH];
   static bool started;
   for (int i = 0; i < n_watch; i++) {
     uint8_t v = p->ram[s_watch[i]];
@@ -594,7 +596,7 @@ int main(int argc, char **argv) {
     else if (!strcmp(a, "--objects")) s_objects = v, s_marks = true;
     else if (!strcmp(a, "--watch")) ok = parse_watch(v);
     else if (!strcmp(a, "--trace")) ok = parse_trace(v);
-    else if (!strcmp(a, "--difficulty")) mmx4_diff_set(v);
+    else if (!strcmp(a, "--difficulty")) xps_diff_set(v);
     else if (!strcmp(a, "--hud")) xps_view_set_hud_edge(strcmp(v, "center") != 0);
     else if (!strcmp(a, "--wav")) ok = (s_wav = fs_fopen(v, "wb")) != NULL;
     else if (!strcmp(a, "--log")) {

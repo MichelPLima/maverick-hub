@@ -4,8 +4,12 @@
 #ifndef MMX5_INSTALL_H
 #define MMX5_INSTALL_H
 
+#include "mmx5_diff.h"
 #include "mmx5_engine.h"
 
-static inline void mmx5_install(PsxBlockFn *table) { mmx5_engine_install(table); }
+static inline void mmx5_install(PsxBlockFn *table) {
+  mmx5_engine_install(table);
+  mmx5_diff_install(table);
+}
 
 #endif

@@ -12,6 +12,8 @@
 #include "mmx5_install.h"
 #include "mmx5_ram.h"
 #include "mmx5_rom_toml.h"
+#include "mmx_diff.h"
+#include "xps_diff.h"
 
 #ifdef MMX5_HAS_GEN
 extern const PsxGenCode mmx5_gen_code;
@@ -21,6 +23,8 @@ static const char *const k_off_on[] = {"off", "on", NULL};
 static const char *const k_no_yes[] = {"Não", "Sim", NULL};
 
 static const MenuItem k_menu[] = {
+    {MENU_ITEM_HEADER, "Jogo", NULL, NULL, NULL, 0, 0, NULL},
+    {MENU_ITEM_CHOICE, "Dificuldade", "mmx5.difficulty", mmx_diff_values, mmx_diff_labels, MMX_DIFF_DEFAULT, 0, NULL},
     {MENU_ITEM_HEADER, "Melhorias", NULL, NULL, NULL, 0, 0, NULL},
     {MENU_ITEM_CHOICE, "Widescreen", "mmx5.widescreen", k_off_on, k_no_yes, 0, 0, NULL},
     {MENU_ITEM_CHOICE, "120 fps", "video.interpolation", k_off_on, k_no_yes, 0, 0, NULL},
@@ -38,6 +42,7 @@ static void init(Psx *p, const Options *o) {
   xps_view_after_load(p, NULL);
   xps_view_set_bars(options_get_bool(o, "mmx5.widescreen.bars", true));
   set_hud(o);
+  xps_diff_set(options_get(o, "mmx5.difficulty", "normal"));
 }
 
 /* De volta ao hub: a próxima partida começa do zero. */
@@ -60,6 +65,7 @@ static void apply_option(const Options *o, const char *key) {
   const char *k = key + 5; /* depois de "mmx5." */
   if (strcmp(k, "widescreen.bars") == 0) xps_view_set_bars(options_get_bool(o, key, true));
   if (strcmp(k, "widescreen.hud") == 0) set_hud(o);
+  if (strcmp(k, "difficulty") == 0) xps_diff_set(options_get(o, key, "normal"));
 }
 
 static void set_view(Psx *p, int margin, bool mid, bool marks) {

@@ -20,6 +20,7 @@
 #include "mmx4_wheel_view.h"
 #include "mmx_diff.h"
 #include "video/glow_fx.h"
+#include "xps_diff.h"
 
 #ifdef MMX4_HAS_GEN
 extern const PsxGenCode mmx4_gen_code;
@@ -69,7 +70,7 @@ static void init(Psx *p, const Options *o) {
   xps_view_after_load(p, NULL);
   xps_view_set_bars(options_get_bool(o, "mmx4.widescreen.bars", true));
   set_hud(o);
-  mmx4_diff_set(options_get(o, "mmx4.difficulty", "normal"));
+  xps_diff_set(options_get(o, "mmx4.difficulty", "normal"));
   mmx4_wheel_reset();
   mmx4_wheel_set_enabled(options_get_bool(o, "mmx4.weapon_wheel", false));
 }
@@ -101,7 +102,7 @@ static void apply_option(const Options *o, const char *key) {
   if (strcmp(k, "widescreen.bars") == 0) xps_view_set_bars(options_get_bool(o, key, true));
   if (strcmp(k, "widescreen.hud") == 0) set_hud(o);
   if (strcmp(k, "weapon_wheel") == 0) mmx4_wheel_set_enabled(options_get_bool(o, key, false));
-  if (strcmp(k, "difficulty") == 0) mmx4_diff_set(options_get(o, key, "normal"));
+  if (strcmp(k, "difficulty") == 0) xps_diff_set(options_get(o, key, "normal"));
 }
 
 static void set_view(Psx *p, int margin, bool mid, bool marks) {

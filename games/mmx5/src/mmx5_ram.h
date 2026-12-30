@@ -11,8 +11,14 @@
 #define X5_AREA (X5_ENGINE + XPS_AREA)
 #define X5_PLAYING 0x0A /* valor de X5_ENGINE com a fase em andamento */
 
+#define X5_GAME_LEVEL 0xA0u /* dificuldade do menu do jogo: 0 fácil, 1 normal, 2 difícil */
+
 #define X5_PLAYER 0x8009A0A0u
-#define X5_RIDE 0x800D1E70u
+#define X5_PLAYER_RIDE 0xD5u /* veículo em que o jogador está; >= 0: nenhum */
+#define X5_RIDE_BIKE (-1)
+#define X5_RIDE_ARMOR (-2)
+#define X5_BIKE 0x800D1DC0u /* a moto e a armadura de combate: vida em +0x5C */
+#define X5_ARMOR 0x800D1E70u
 #define X5_MAIN_OBJECTS 0x80092090u /* inimigos e chefes */
 #define X5_MAIN_COUNT 48u
 #define X5_MAIN_SIZE 0x9Cu
