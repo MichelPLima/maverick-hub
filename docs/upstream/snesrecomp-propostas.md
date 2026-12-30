@@ -99,3 +99,13 @@ Cada item traz o problema, o que o projeto faz hoje para contornar e um texto cu
 **Proposta.** Guardar o resultado do getenv num `static`, como `recomp_tick` já faz no mesmo arquivo.
 
 > bus_write8 calls getenv("SMK_DMASETUP_DEBUG") on every byte written. On Windows getenv scans the whole environment, and this path is only taken by recompiled code (and its interpreter fallback), so in our profiles it cost 17-22% of the frame and made recompiled code slower than the timed interpreter. Proposal: cache the lookup in a static, as recomp_tick in the same file already does.
+
+## 11. PPU e relógio do LakeSnes: o mesmo trabalho repetido por pixel e por ciclo
+
+**Problema.** No modo temporizado, a PPU e o relógio levam de 75 a 80% de cada quadro. `ppu_getPixel` lê o tilemap e os planos de bits de novo para cada pixel, em cada prioridade do modo e nas duas telas, e `snes_runCycle` confere todos os eventos da linha a cada 2 ciclos (uns 179 mil passos por quadro).
+
+**Contorno no projeto.** Dois forks em backends/snes/lakesnes. No ppu.c, cada plano de fundo é decodificado uma vez por linha e as telas são montadas por plano (modos 0, 1 e 3; os outros seguem pelo caminho original). No snes.c, `snes_runCycles` salta até o próximo ponto da linha em que alguma coisa acontece. Os dois resultados são iguais aos do original, bit a bit, e tests/snes/test_ppu.c e test_clock.c comparam os caminhos.
+
+**Proposta.** Oferecer os dois. O do relógio é pequeno e independente do nosso fork da PPU.
+
+> In timed mode the PPU and the master clock take 75-80% of each frame. ppu_getPixel re-reads the tilemap and bitplanes for every pixel, priority and screen, and snes_runCycle re-checks every line event each 2 master cycles (~179k steps per frame). We render backgrounds once per line and composite by layer (modes 0, 1 and 3, no hi-res or direct color), and let snes_runCycles jump to the next event on the line. Results are bit-identical, including apuCatchupCycles (one addition per step is kept, since multiplying rounds differently). The clock change is small and self-contained; happy to send either.

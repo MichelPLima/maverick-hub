@@ -126,11 +126,13 @@ if(MMX_BUILD_GAMES)
   get_target_property(MMX_LAKESNES_SOURCES lakesnes_hw SOURCES)
   # O cart.c também é um fork: acrescenta o cartucho com Cx4 (X2 e X3), que
   # fica em backends/snes/cx4.
+  # O snes.c anda o relógio até o próximo evento da linha, e não de 2 em 2 ciclos.
   # O statehandler.c copia as memórias de uma vez (o rebobinar tira 30 estados
   # por segundo).
-  list(FILTER MMX_LAKESNES_SOURCES EXCLUDE REGEX "/(ppu|cart|statehandler)\\.c$")
+  list(FILTER MMX_LAKESNES_SOURCES EXCLUDE REGEX "/(ppu|cart|statehandler|snes)\\.c$")
   list(APPEND MMX_LAKESNES_SOURCES
     ${CMAKE_SOURCE_DIR}/backends/snes/lakesnes/ppu.c
+    ${CMAKE_SOURCE_DIR}/backends/snes/lakesnes/snes.c
     ${CMAKE_SOURCE_DIR}/backends/snes/lakesnes/cart.c
     ${CMAKE_SOURCE_DIR}/backends/snes/lakesnes/statehandler.c
     ${CMAKE_SOURCE_DIR}/backends/snes/cx4/cx4.c)
@@ -298,6 +300,14 @@ if(MMX_BUILD_TESTS)
     target_link_libraries(test_cx4 PRIVATE mmx_core snesrecomp)
     target_compile_options(test_cx4 PRIVATE ${MMX_WARNINGS})
     add_test(NAME cx4 COMMAND test_cx4)
+
+    # O desenho por linha e o relógio aos saltos contra os caminhos originais.
+    foreach(name ppu clock)
+      add_executable(test_${name} tests/snes/test_${name}.c)
+      target_link_libraries(test_${name} PRIVATE mmx_core snesrecomp)
+      target_compile_options(test_${name} PRIVATE ${MMX_WARNINGS})
+      add_test(NAME ${name} COMMAND test_${name})
+    endforeach()
 
     # O console é de mentira (o teste define as três funções que ele usa).
     add_executable(test_rewind tests/snes/test_rewind.c backends/snes/snes_rewind.c)
