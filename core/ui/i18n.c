@@ -194,6 +194,8 @@ static const TrEntry k_tr[] = {
     {"Forte", "Strong", "Fuerte"},
     {"Grava o progresso ao pegar um item e ao vencer um chefe.", "Saves your progress when you get an item and when you beat a boss.",
      "Guarda el progreso al recoger un objeto y al vencer a un jefe."},
+    {"Grava o progresso ao pegar um item e ao terminar uma fase.", "Saves your progress when you get an item and when you finish a stage.",
+     "Guarda el progreso al recoger un objeto y al terminar una fase."},
     /* lugares dos save states */
     {"Este lugar está vazio.", "This slot is empty.", "Este espacio está vacío."},
     {"Já tem um estado aqui. Confirme de novo para trocar.", "This slot is in use. Confirm again to replace it.",
