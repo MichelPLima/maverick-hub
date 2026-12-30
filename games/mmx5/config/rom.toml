@@ -1,0 +1,12 @@
+# Disco base do Mega Man X5 (X5).
+# O disco não vai para o repositório: o usuário o fornece e o hub confere o hash.
+
+[rom]
+title = "Mega Man X5 (USA)"
+region = "USA"
+revision = 0
+format = "bin"     # setores crus de 2352 bytes, uma faixa
+size = 582954960   # bytes (247.855 setores)
+sha256 = "be731bc4b9d3211b9267a34b8a68c769199a15479b14004ff25b67cdfebe8af4"
+head_sha256 = "6b212f8f7222b9794166af175fa1e482d1a5d8cb66e7b24e62ff725018c5eab3" # primeiro MiB
+serial = "SLUS-01334"

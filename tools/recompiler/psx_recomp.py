@@ -1,20 +1,27 @@
-"""Recompila o executável de um jogo de PlayStation para C.
+"""Recompila o código de um jogo de PlayStation para C.
 
 Uso:
-    python tools/recompiler/psx_recomp.py games/mmx4/config/recomp.toml \
-        --disc "roms/Mega Man X4 (USA).cue" --out games/mmx4/gen [--coverage arquivo ...]
+    python tools/recompiler/psx_recomp.py games/mmx5/config/recomp.toml \
+        --disc "roms/Mega Man X5 (USA).cue" [--mod tweaks="roms/....xdelta"] \
+        --out games/mmx5/gen [--coverage arquivo ...]
 
 O resultado (<prefixo>_gen_NN.c e <prefixo>_gen_table.c) é derivado do disco e
 nunca vai para o repositório.
 
 Como funciona:
-  - O código fica no intervalo text da configuração. As rotinas vêm da entrada,
-    dos alvos de jal, dos ponteiros guardados nos dados e do que sobra entre uma
-    rotina e outra; os casos de cada switch, da tabela lida antes do jr. Os
-    endereços de --coverage (blocos vistos pelo interpretador) só conferem.
+  - Cada versão do disco tem um executável e, em alguns jogos, overlays:
+    pedaços de código que o jogo carrega por cima uns dos outros. Uma versão
+    modificada (--mod) pode ser um disco pronto ou um .xdelta do original.
+  - As rotinas vêm da entrada, dos alvos de jal, dos ponteiros guardados nos
+    dados e do que sobra entre uma rotina e outra; os casos de cada switch, da
+    tabela lida antes do jr. Os endereços de --coverage (blocos vistos pelo
+    interpretador) só conferem.
   - Cada rotina vira uma função C que entra pelo bloco em p->pc. Desvios dentro
     dela viram goto; chamadas, retornos e saltos por registrador põem o próximo
     endereço em p->pc e voltam ao laço de psx_run_frame.
+  - Rotinas iguais em mais de uma versão ou overlay saem uma vez só. Cada uma
+    leva o CRC-32 do que traduz, e backends/psx/psx_gen.c escolhe em tempo de
+    execução a que bate com a RAM.
   - As regras de bloco, atraso de carga e ciclos são as de
     backends/psx/psx_cpu.c, para o estado ficar igual ao do interpretador.
 """
@@ -26,7 +33,9 @@ import sys
 import tomllib
 import zlib
 
-RAM = 0x80000000
+import vcdiff
+
+FORMAT = 2  # PSX_GEN_FORMAT (backends/psx/psx_gen.h)
 S16 = lambda v: v - 0x10000 if v & 0x8000 else v
 
 GTE_CYCLES = {0x01: 15, 0x06: 8, 0x0C: 6, 0x10: 8, 0x11: 8, 0x12: 8, 0x13: 19, 0x14: 13, 0x16: 44, 0x1B: 17,
@@ -58,7 +67,7 @@ class Disc:
             with open(path, encoding='utf-8', errors='replace') as f:
                 name = f.read().split('"')[1]
             path = os.path.join(os.path.dirname(path), name)
-        self.f = open(path, 'rb')
+        self.path, self.f = path, open(path, 'rb')
 
     def sector(self, lba):
         self.f.seek(lba * 2352 + 24)
@@ -68,6 +77,10 @@ class Disc:
         return b''.join(self.sector(lba + i) for i in range((size + 2047) // 2048))[:size]
 
     def find(self, name):
+        return self.locate(name)[1]
+
+    def locate(self, name):
+        """(primeiro setor, conteúdo) de um arquivo da raiz."""
         pvd = self.sector(16)
         lba, size = struct.unpack_from('<I', pvd, 158)[0], struct.unpack_from('<I', pvd, 166)[0]
         d = self.read(lba, size)
@@ -78,62 +91,72 @@ class Disc:
                 o = (o // 2048 + 1) * 2048
                 continue
             if d[o + 33:o + 33 + d[o + 32]].split(b';')[0].decode('ascii', 'replace') == name:
-                return self.read(struct.unpack_from('<I', d, o + 2)[0], struct.unpack_from('<I', d, o + 10)[0])
+                at, n = struct.unpack_from('<I', d, o + 2)[0], struct.unpack_from('<I', d, o + 10)[0]
+                return at, self.read(at, n)
             o += n
         raise SystemExit(f'{name}: não está no disco')
 
 
 class Program:
-    def __init__(self, exe, text):
-        if exe[:8] != b'PS-X EXE':
-            raise SystemExit('não é um PS-X EXE')
-        self.entry, _, self.base, self.size = struct.unpack_from('<4I', exe, 0x10)
-        self.words = struct.unpack_from(f'<{self.size // 4}I', exe, 0x800)
-        self.start, self.end = text
+    """Um trecho de código com endereço fixo: o executável ou um overlay."""
+
+    def __init__(self, name, base, data, text=None, entry=None):
+        self.name, self.base, self.entry = name, base, entry
+        self.words = struct.unpack(f'<{len(data) // 4}I', data[:len(data) & ~3])
+        self.start, self.end = base, base + 4 * len(self.words)
+        self.text = text  # onde o código com certeza está; None: não se sabe
         self.tables = {}  # jr -> casos do switch
+        self.pointers = {self.base + i * 4: v for i, v in enumerate(self.words) if self.has(v)}
+        self.cases = self.find_tables(self.pointers)
+
+    @classmethod
+    def from_exe(cls, name, exe, text):
+        if exe[:8] != b'PS-X EXE':
+            raise SystemExit(f'{name}: não é um PS-X EXE')
+        entry, _, base, size = struct.unpack_from('<4I', exe, 0x10)
+        return cls(name, base, exe[0x800:0x800 + size], text, entry)
 
     def has(self, a):
-        """a é um endereço de código."""
+        """a é um endereço daqui."""
         return self.start <= a < self.end and not a & 3
 
-    def data_pointers(self):
-        """Ponteiros para o código guardados fora dele: {onde: alvo}."""
-        out = {}
-        for i, v in enumerate(self.words):
-            a = self.base + i * 4
-            if not self.start <= a < self.end and self.has(v):
-                out[a] = v
-        return out
+    def in_text(self, a):
+        return self.text is not None and self.text[0] <= a < self.text[1] and not a & 3
 
     def find_tables(self, pointers):
-        """Casa cada jr de switch com a sua tabela:
-        lui at, alto; addu at, at, índice; lw r, baixo(at); nop; jr r"""
+        """Casa cada jr de switch com a sua tabela. O compilador faz de dois jeitos:
+        lui at, alto; addu at, at, índice; lw r, baixo(at); nop; jr r
+        lui b, alto; addiu b, b, baixo; addu i, i, b; lw r, 0(i); nop; jr r"""
         where = {}
         self.unresolved = []
-        for a in range(self.start, self.end, 4):
+        first, last = self.text or (self.start, self.end)
+        for a in range(first, last, 4):
             op = self.op(a)
             reg = (op >> 21) & 31
-            if op >> 26 or op & 63 != 8 or reg == 31:
+            if op >> 26 or op & 63 != 8 or reg == 31 or op & 0x1FFFC0:
                 continue
-            low = base = None
-            for b in range(a - 4, max(self.start, a - 64) - 4, -4):
+            parts = None  # registradores que somam a base da tabela -> o que falta somar
+            for b in range(a - 4, max(first, a - 64) - 4, -4):
                 q = self.op(b)
-                if low is None:
-                    if q >> 26 == 0x23 and (q >> 16) & 31 == reg:
-                        low, base = S16(q & 0xFFFF), (q >> 21) & 31
-                elif q >> 26 == 0x0F and (q >> 16) & 31 == base:
-                    where[a] = (((q & 0xFFFF) << 16) + low) & 0xFFFFFFFF
-                    break
-            if a not in where or where[a] not in pointers:
-                where.pop(a, None)
+                code, rs, rt, rd = q >> 26, (q >> 21) & 31, (q >> 16) & 31, (q >> 11) & 31
+                if parts is None:
+                    if code == 0x23 and rt == reg:
+                        parts = {rs: S16(q & 0xFFFF)}
+                elif code == 0 and q & 63 == 0x21 and rd in parts:
+                    low = parts.pop(rd)
+                    parts[rs] = parts[rt] = low
+                elif code == 9 and rt in parts and rs == rt:
+                    parts[rt] += S16(q & 0xFFFF)
+                elif code == 0x0F and rt in parts:
+                    t = (((q & 0xFFFF) << 16) + parts[rt]) & 0xFFFFFFFF
+                    if t in pointers:
+                        where[a] = t
+                        break
+            if a not in where:
                 self.unresolved.append(a)
         starts = set(where.values())
         for a, t in where.items():
-            cases, p = [], t
-            while p in pointers and (p == t or p not in starts):
-                cases.append(pointers[p])
-                p += 4
-            self.tables[a] = cases
+            self.tables[a] = [pointers[p] for p in self._span(t, starts, pointers)]
         return {p for t in starts for p in self._span(t, starts, pointers)}
 
     @staticmethod
@@ -230,6 +253,8 @@ class Function:
     def __init__(self, prog, entry, stop):
         self.entry = entry
         self.blocks = {}
+        self.broken = False  # caiu em algo que não é código
+        self.leaves = False  # tem por onde sair
         todo = [entry]
         seen = {entry}
         while todo:
@@ -251,8 +276,10 @@ class Function:
                         nexts = [a + 8]
                     elif code == 0:
                         nexts = prog.tables.get(a, [])
+                        self.leaves = True
                     elif code == 2:
                         nexts = [] if t in stop else [t]
+                        self.leaves = self.leaves or t in stop or not prog.has(t)
                     elif op >> 16 == 0x1000:  # b: sempre
                         nexts = [t]
                     else:
@@ -266,6 +293,7 @@ class Function:
                     nexts = [a]
                     break
             if ops is None:
+                self.broken = True
                 continue
             self.blocks[start] = ops
             for n in nexts:
@@ -514,7 +542,7 @@ class Emitter:
         o.append('}')
         return o
 
-    def function(self):
+    def function(self, name):
         good, body = [], []
         bodies = {s: self.block(s) for s in sorted(self.fn.blocks)}
         # Um bloco recusado sai, e quem dependia dele por goto também muda.
@@ -530,16 +558,14 @@ class Emitter:
             body += b
         if not good:
             return [], []
-        o = [f'static void f_{self.fn.entry:08X}(Psx *p) {{', '  switch (p->pc) {']
+        o = [f'void {name}(Psx *p) {{', '  switch (p->pc) {']
         o += [f'    case 0x{s:08X}u: goto L_{s:08X};' for s in good]
         o += ['    default: psx_interp_block(p); return;', '  }']
         return good, o + body + ['}', '']
 
 
 def spans(prog, words):
-    """Os trechos de uma rotina, com o CRC-32: (endereço, crc, palavras, se a
-    rotina continua no próximo). É como o programa sabe, num disco com patch,
-    quais rotinas ainda valem."""
+    """Os trechos de uma rotina: [(endereço, crc, palavras)]."""
     out = []
     for a in sorted(w for w in words if prog.has(w)):
         if out and a == out[-1][0] + 4 * out[-1][1]:
@@ -547,7 +573,180 @@ def spans(prog, words):
         else:
             out.append([a, 1])
     crc = lambda a, n: zlib.crc32(struct.pack(f'<{n}I', *(prog.op(a + 4 * i) for i in range(n))))
-    return [(a, crc(a, n), n, int(i + 1 < len(out))) for i, (a, n) in enumerate(out)]
+    return tuple((a, crc(a, n), n) for a, n in out)
+
+
+# --- que rotinas há em cada trecho -----------------------------------------------
+
+
+def jumps_of(prog, fn):
+    """Alvos de jal, e de j para fora do trecho."""
+    for ops in fn.blocks.values():
+        for a in ops + [ops[-1] + 4]:
+            op = prog.op(a) if prog.has(a) else 0
+            if op >> 26 == 3 or (op >> 26 == 2 and not prog.has(branch_target(a, op))):
+                yield branch_target(a, op)
+
+
+def built_pointers(prog, fn):
+    """Endereços montados com lui e addiu (ou ori): rotinas passadas adiante."""
+    for ops in fn.blocks.values():
+        high = {}
+        for a in ops + [ops[-1] + 4]:
+            op = prog.op(a) if prog.has(a) else 0
+            code, rs, rt = op >> 26, (op >> 21) & 31, (op >> 16) & 31
+            if code == 0x0F:
+                high[rt] = (op & 0xFFFF) << 16
+            elif code in (9, 0x0D) and rs in high:
+                yield (high[rs] + (S16(op & 0xFFFF) if code == 9 else op & 0xFFFF)) & 0xFFFFFFFF
+
+
+class Analysis:
+    """As rotinas de um trecho. sure: endereços que com certeza são rotinas;
+    maybe: os que só valem se o que há lá for mesmo código; jumped: os que são
+    alvo de um salto direto, e por isso podem começar com um nop."""
+
+    def __init__(self, prog, sure=(), maybe=(), exclude=(), jumped=()):
+        self.prog, self.exclude = prog, exclude
+        self.entries, self.used, self.gaps = set(), set(), 0
+        self.outside = set()  # endereços de outros trechos citados aqui
+        self.away = set()     # desses, os alvos de salto direto
+        self.jumped = set(jumped)
+        text = prog.text
+        if text:
+            self.outside.update(v for a, v in zip(range(prog.start, prog.end, 4), prog.words)
+                                if not prog.in_text(a) and v >> 21 == 0x400 and not prog.has(v) and not v & 3)
+        sure, maybe = set(sure), set(maybe)
+        for a, v in prog.pointers.items():
+            if a not in prog.cases:
+                (sure if prog.in_text(v) and not prog.in_text(a) else maybe).add(v)
+        if text:
+            sure.add(prog.entry)
+            for a in range(text[0], text[1], 4):
+                if prog.op(a) >> 26 == 3:
+                    sure.add(branch_target(a, prog.op(a)))
+        for e in sorted(sure):
+            self.explore(e, trusted=prog.in_text(e))
+        for e in sorted(maybe):
+            if e in self.jumped or self.after_end(e):
+                self.explore(e)
+        # Vãos: depois do fim de uma rotina começa outra (as que só são chamadas
+        # por um ponteiro montado no código).
+        first, last = text or (prog.start, max(self.used, default=prog.start))
+        for a in range(first, last, 4):
+            if a not in self.used and prog.op(a) and self.explore(a, trusted=text is not None):
+                self.gaps += 1
+        self.functions = {}
+        for e in sorted(self.entries):
+            fn = Function(prog, e, self.entries - {e})
+            if fn.blocks:
+                self.functions[e] = fn
+
+    def after_end(self, a):
+        """O que vem antes de a termina ali: um salto e a instrução de atraso, ou
+        algo que não é código. Um ponteiro para o meio de uma rotina é de outro
+        overlay, dos que dividem o mesmo endereço."""
+        prog = self.prog
+        b = a - 4
+        while prog.has(b) and prog.op(b) == 0:
+            b -= 4
+        if not prog.has(b) or not prog.has(b - 4) or not valid(prog.op(b)):
+            return True
+        for c in (b, b - 4):  # o nop pulado pode ser o de atraso
+            op = prog.op(c)
+            if (op >> 26 == 0 and op & 63 == 8) or op >> 26 == 2 or op >> 16 == 0x1000 or not valid(op):
+                return True
+        return False
+
+    def explore(self, entry, trusted=False):
+        todo, found = [(entry, trusted)], False
+        while todo:
+            e, sure = todo.pop()
+            if e in self.entries or e in self.exclude or not self.prog.has(e):
+                continue
+            fn = Function(self.prog, e, self.entries)
+            blank = self.prog.op(e) == 0 and e not in self.jumped
+            if not fn.blocks or (not sure and (fn.broken or not fn.leaves or blank)):
+                continue
+            found = True
+            self.entries.add(e)
+            for ops in fn.blocks.values():
+                self.used.update(ops)
+                self.used.add(ops[-1] + 4 if is_branch(self.prog.op(ops[-1])) else ops[-1])
+            for t in jumps_of(self.prog, fn):
+                if self.prog.has(t):
+                    todo.append((t, self.prog.in_text(t)))
+                else:
+                    self.outside.add(t)
+                    self.away.add(t)
+            for t in built_pointers(self.prog, fn):
+                if not self.prog.has(t):
+                    self.outside.add(t)
+                elif not self.prog.in_text(t):
+                    todo.append((t, False))
+        return found
+
+
+# --- discos ------------------------------------------------------------------------
+
+
+def overlays_of(cfg, exe, disc):
+    """[(nome, endereço, dados)] de uma versão. A tabela dá o setor e o tamanho de
+    cada overlay: no começo do próprio arquivo, com setores contados dele, ou
+    dentro do executável, com setores do disco."""
+    out = []
+    for o in cfg.get('overlays', []):
+        lba, data = disc.locate(o['file'])
+        if 'table' in o:
+            at, table, origin = int(o['table'], 16) - exe.base, struct.pack(f'<{len(exe.words)}I', *exe.words), lba
+        else:
+            at, table, origin = 0, data, 0
+        for i in range(o['count']):
+            sector, size = struct.unpack_from('<2I', table, at + i * 8)
+            begin = (sector - origin) * 2048
+            size = (size + 3) & ~3
+            index = o.get('first', 0) + i
+            for base in o['bases'][max(k for k in range(len(o['bases'])) if o['bases'][k][0] <= index)][1]:
+                out.append((f'{index:02X}', int(base, 16), data[begin:begin + size]))
+    return out
+
+
+class Version:
+    def __init__(self, cfg, disc, exclude):
+        self.name = cfg.get('name', '')
+        exe = disc.find(cfg['exe'])
+        sha = hashlib.sha256(exe).hexdigest()
+        if sha != cfg['exe_sha256']:
+            if not cfg.get('mod'):
+                raise SystemExit(f'{cfg["exe"]}: SHA-256 {sha}, esperado {cfg["exe_sha256"]}')
+            print(f'{self.name}: {cfg["exe"]} é de outra versão do mod (SHA-256 {sha}); seguindo assim mesmo')
+        text = [int(v, 16) for v in cfg['text']]
+        self.exe = Program.from_exe(cfg['exe'], exe, text)
+        overlays = [Program(n, base, data) for n, base, data in overlays_of(cfg, self.exe, disc)]
+        main = Analysis(self.exe, exclude=exclude)
+        parts = [Analysis(o, maybe=main.outside, exclude=exclude, jumped=main.away) for o in overlays]
+        # Segunda volta: o que um overlay chama no executável (código que o mod
+        # pôs no meio dos dados, ou a volta de um desvio dele para o meio de uma
+        # rotina) e em overlays de outro lugar da memória.
+        called = set().union(*(a.outside for a in parts)) if parts else set()
+        if called:
+            back = {t for t in called if self.exe.in_text(t)}
+            main = Analysis(self.exe, sure=back, maybe=called - back, exclude=exclude,
+                            jumped=set().union(*(a.away for a in parts)))
+            again = []
+            for o, a in zip(overlays, parts):
+                refs = set().union(*(b.outside for b in parts if b.prog.start != o.start)) | main.outside
+                more = {t for t in refs if o.has(t)} - a.entries
+                again.append(Analysis(o, maybe=main.outside | more, exclude=exclude, jumped=main.away) if more else a)
+            parts = again
+        self.parts = [main] + parts
+
+
+def parse_mod(text):
+    name, _, path = text.partition('=')
+    if not path:
+        raise SystemExit(f'--mod {text}: use nome=arquivo')
+    return name, path
 
 
 def main():
@@ -555,136 +754,120 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('config')
     ap.add_argument('--disc', required=True)
+    ap.add_argument('--mod', action='append', default=[], help='nome=disco modificado ou .xdelta do original')
     ap.add_argument('--out', required=True)
     ap.add_argument('--coverage', nargs='*', default=[])
     args = ap.parse_args()
     with open(args.config, 'rb') as f:
         cfg = tomllib.load(f)['recomp']
     prefix = cfg['prefix']
-    exe = Disc(args.disc).find(cfg['exe'])
-    sha = hashlib.sha256(exe).hexdigest()
-    if sha != cfg['exe_sha256']:
-        raise SystemExit(f'{cfg["exe"]}: SHA-256 {sha}, esperado {cfg["exe_sha256"]}')
-    prog = Program(exe, [int(v, 16) for v in cfg['text']])
     exclude = {int(h, 16) for h in cfg.get('exclude', [])}
+    os.makedirs(args.out, exist_ok=True)
+    mods = dict(parse_mod(m) for m in args.mod)
+    versions = []
+    for v in cfg.get('version', [cfg]):
+        if not v.get('mod'):
+            versions.append(Version(v, Disc(args.disc), exclude))
+        elif v['name'] in mods:
+            path = mods.pop(v['name'])
+            if path.lower().endswith('.xdelta'):
+                made = os.path.join(args.out, v['name'] + '.disc.tmp')
+                try:
+                    vcdiff.apply(Disc(args.disc).path, path, made)
+                    disc = Disc(made)
+                    versions.append(Version(v, disc, exclude))
+                    disc.f.close()
+                finally:
+                    if os.path.exists(made):
+                        os.remove(made)
+            else:
+                versions.append(Version(v, Disc(path), exclude))
+        else:
+            print(f'{v["name"]}: sem --mod {v["name"]}=arquivo, fica de fora')
+    if mods:
+        raise SystemExit(f'--mod: a configuração não tem {", ".join(mods)}')
+
+    # Uma rotina por conteúdo: endereço, trechos e por onde se entra.
+    made, order = {}, []
+    for v in versions:
+        count = 0
+        for part in v.parts:
+            for e, fn in part.functions.items():
+                emitter = Emitter(part.prog, fn)
+                good, text = emitter.function('@NAME@')
+                if not good:
+                    continue
+                ranges = spans(part.prog, emitter.words)
+                key = (e, ranges)
+                if key not in made:
+                    made[key] = [good, text, sum(len(fn.blocks[s]) for s in good)]
+                    order.append(key)
+                    count += 1
+                elif len(good) > len(made[key][0]):
+                    made[key][:2] = good, text
+        main_part = v.parts[0]
+        text = main_part.prog.text
+        skipped = [a for a in range(text[0], text[1], 4) if a not in main_part.used and main_part.prog.op(a)]
+        jrs = sorted({a for p in v.parts for a in p.prog.unresolved if a in p.used})
+        show = lambda x: ' '.join(f'{i:08X}' for i in x[:12]) + (' ...' if len(x) > 12 else '')
+        print(f'{v.name or "disco"}: {sum(len(p.functions) for p in v.parts)} rotinas em {len(v.parts)} trechos, {count} novas')
+        print(f'  jr sem tabela: {len(jrs)} {show(jrs)}')
+        print(f'  palavras do código do executável não traduzidas: {len(skipped)} {show(skipped)}')
+
+    for old in os.listdir(args.out):
+        if old.startswith(prefix + '_gen') and old.endswith('.c'):
+            os.remove(os.path.join(args.out, old))
+    order.sort(key=lambda k: (k[0], k[1]))
+    total = sum(made[k][2] for k in order)
+    nfiles = cfg.get('files', 16)
+    names, taken = [], {}
+    idx, size, lines = 0, 0, []
+
+    def flush():
+        nonlocal idx, size, lines
+        if not lines:
+            return
+        head = ['/* Gerado por tools/recompiler/psx_recomp.py. Derivado do disco: não versionar. */', '#include "psx.h"', '']
+        with open(os.path.join(args.out, f'{prefix}_gen_{idx:02d}.c'), 'w', encoding='utf-8', newline='\n') as f:
+            f.write('\n'.join(head + lines))
+        idx, size, lines = idx + 1, 0, []
+
+    for key in order:
+        good, text, n = made[key]
+        k = taken[key[0]] = taken.get(key[0], -1) + 1
+        name = f'{prefix}_f_{key[0]:08X}' + (f'_{k}' if k else '')
+        names.append(name)
+        lines += [f'void {name}(Psx *p);', text[0].replace('@NAME@', name)] + text[1:]
+        size += n
+        if size >= total / nfiles:
+            flush()
+    flush()
+
+    with open(os.path.join(args.out, f'{prefix}_gen_table.c'), 'w', encoding='utf-8', newline='\n') as f:
+        f.write('/* Gerado por tools/recompiler/psx_recomp.py. Derivado do disco: não versionar. */\n#include "psx_gen.h"\n\n')
+        f.write(f'#if PSX_GEN_FORMAT != {FORMAT}\n#error "código gerado de outra versão: rode tools/recompiler/psx_recomp.py de novo"\n#endif\n\n')
+        f.writelines(f'void {n}(Psx *p);\n' for n in names)
+        f.write(f'extern const PsxGenCode {prefix}_gen_code;\n\nstatic const PsxGenRange k_ranges[] = {{\n')
+        f.writelines(f'    {{0x{a:08X}u, 0x{crc:08X}u, {n}}},\n' for key in order for a, crc, n in key[1])
+        f.write('};\nstatic const uint32_t k_blocks[] = {\n')
+        for key in order:
+            f.write('    ' + ' '.join(f'0x{b:08X}u,' for b in made[key][0]) + '\n')
+        f.write('};\nstatic const PsxGenFn k_fns[] = {\n')
+        r = b = 0
+        for name, key in zip(names, order):
+            f.write(f'    {{{name}, {r}, {b}, {len(key[1])}, {len(made[key][0])}}},\n')
+            r += len(key[1])
+            b += len(made[key][0])
+        f.write(f'}};\nconst PsxGenCode {prefix}_gen_code = {{k_ranges, k_blocks, k_fns, {len(order)}}};\n')
+    print(f'{len(order)} rotinas, {total} instruções em {idx} arquivos')
     covered = set()
     for path in args.coverage:
         with open(path) as f:
             covered |= {int(line, 16) for line in f if line.strip()}
-    covered = {a for a in covered if prog.has(a)}
-
-    pointers = prog.data_pointers()
-    cases = prog.find_tables(pointers)
-    entries = {prog.entry} | {v for a, v in pointers.items() if a not in cases}
-    for a in range(prog.start, prog.end, 4):
-        if prog.op(a) >> 26 == 3 and prog.has(branch_target(a, prog.op(a))):
-            entries.add(branch_target(a, prog.op(a)))
-    owner, functions = {}, {}
-
-    def add(entry):
-        if entry in functions or entry in exclude or not prog.has(entry):
-            return
-        fn = Function(prog, entry, entries - {entry})
-        if fn.blocks:
-            functions[entry] = fn
-            for s in fn.blocks:
-                owner.setdefault(s, entry)
-
-    for e in sorted(entries):
-        add(e)
-    # Vãos: depois do fim de uma rotina começa outra (as que só são chamadas
-    # por um ponteiro montado no código).
-    used = set()
-
-    def mark(fn):
-        for ops in fn.blocks.values():
-            used.update(ops)
-            used.add(ops[-1] + 4 if is_branch(prog.op(ops[-1])) else ops[-1])
-
-    for fn in functions.values():
-        mark(fn)
-    gaps = []
-    for a in range(prog.start, prog.end, 4):
-        if a in used or prog.op(a) == 0:
-            continue
-        add(a)
-        if a in functions:
-            entries.add(a)
-            mark(functions[a])
-            gaps.append(a)
-    skipped = [a for a in range(prog.start, prog.end, 4) if a not in used and prog.op(a)]
-    late = 0
-    for c in sorted(covered):
-        if c not in owner:
-            entries.add(c)
-            add(c)
-            late += 1
-
-    os.makedirs(args.out, exist_ok=True)
-    for old in os.listdir(args.out):
-        if old.startswith(prefix + '_gen') and old.endswith('.c'):
-            os.remove(os.path.join(args.out, old))
-    nfiles = cfg.get('files', 16)
-    order = sorted(functions)
-    total = sum(sum(len(o) for o in functions[e].blocks.values()) for e in order)
-    table, size, idx, instrs = {}, 0, 0, 0
-    lines, names, ranges = [], [], []
-
-    def flush():
-        nonlocal lines, idx, size
-        if not lines:
-            return
-        path = os.path.join(args.out, f'{prefix}_gen_{idx:02d}.c')
-        head = ['/* Gerado por tools/recompiler/psx_recomp.py. Derivado do disco: não versionar. */', '#include "psx.h"', '']
-        head += [f'void {prefix}_gen_part_{idx:02d}(PsxBlockFn *t);', '']
-        reg = [f'void {prefix}_gen_part_{idx:02d}(PsxBlockFn *t) {{']
-        reg += [f'  t[0x{(s & 0x1FFFFF) >> 2:X}] = f_{e:08X};' for s, e in names]
-        with open(path, 'w', encoding='utf-8', newline='\n') as f:
-            f.write('\n'.join(head + lines + reg + ['}', '']))
-        lines, size = [], 0
-        names.clear()
-        idx += 1
-
-    blocks = 0
-    for e in order:
-        fn = functions[e]
-        emitter = Emitter(prog, fn)
-        good, text = emitter.function()
-        mine = [s for s in good if s not in table]
-        if not mine:
-            continue
-        for s in mine:
-            table[s] = e
-            names.append((s, e))
-        ranges += spans(prog, emitter.words)
-        lines += text
-        n = sum(len(fn.blocks[s]) for s in good)
-        size += n
-        instrs += n
-        blocks += len(good)
-        if size >= total / nfiles:
-            flush()
-    flush()
-    with open(os.path.join(args.out, f'{prefix}_gen_table.c'), 'w', encoding='utf-8', newline='\n') as f:
-        f.write('/* Gerado por tools/recompiler/psx_recomp.py. Derivado do disco: não versionar. */\n#include "psx_gen.h"\n\n')
-        for i in range(idx):
-            f.write(f'void {prefix}_gen_part_{i:02d}(PsxBlockFn *t);\n')
-        f.write(f'void {prefix}_gen_register(PsxBlockFn *t);\nextern const PsxGenCode {prefix}_gen_code;\n\n')
-        f.write('static const PsxGenRange k_ranges[] = {\n')
-        f.writelines(f'    {{0x{a:08X}u, 0x{crc:08X}u, {n}, {more}}},\n' for a, crc, n, more in ranges)
-        f.write(f'}};\nconst PsxGenCode {prefix}_gen_code = {{k_ranges, {len(ranges)}}};\n\n')
-        f.write(f'void {prefix}_gen_register(PsxBlockFn *t) {{\n')
-        for i in range(idx):
-            f.write(f'  {prefix}_gen_part_{i:02d}(t);\n')
-        f.write('}\n')
-    missing = [c for c in covered if c not in table]
-    print(f'{len(order)} rotinas ({len(gaps)} achadas nos vãos, {late} só pela cobertura), {blocks} blocos, '
-          f'{instrs} instruções em {idx} arquivos; {len(prog.tables)} switches')
-    show = lambda v: ' '.join(f'{x:08X}' for x in v[:12]) + (' ...' if len(v) > 12 else '')
-    print(f'jr sem tabela: {len(prog.unresolved)} {show(prog.unresolved)}')
-    print(f'palavras do código não traduzidas: {len(skipped)} {show(skipped)}')
     if covered:
-        print(f'cobertura: {len(covered)} blocos vistos, {len(missing)} sem código gerado {show(sorted(missing))}')
+        have = {b for key in order for b in made[key][0]}
+        missing = sorted(covered - have)
+        print(f'cobertura: {len(covered)} blocos vistos, {len(missing)} sem código gerado ' + ' '.join(f'{x:08X}' for x in missing[:20]))
 
 
 if __name__ == '__main__':

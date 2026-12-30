@@ -34,6 +34,8 @@ add_library(mmx_core STATIC
   core/util/state_ring.c
   core/mods/patch.c
   core/mods/ppf.c
+  core/mods/lzma2.c
+  core/mods/vcdiff.c
   core/mods/mods.c
   core/launcher/rom_verify.c
   core/fiber/fiber.c
@@ -62,6 +64,7 @@ add_library(mmx_psx STATIC
   backends/psx/psx_bus.c
   backends/psx/psx_cd.c
   backends/psx/psx_cpu.c
+  backends/psx/psx_delta.c
   backends/psx/psx_disc.c
   backends/psx/psx_gen.c
   backends/psx/psx_gpu.c
@@ -86,20 +89,23 @@ endif()
 
 # Código gerado do disco (tools/recompiler/psx_recomp.py). Fica fora do git;
 # sem ele o jogo roda no interpretador.
-file(GLOB MMX4_GEN CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/games/mmx4/gen/mmx4_gen_*.c")
-if(MMX4_GEN)
-  add_library(mmx4_gen STATIC ${MMX4_GEN})
-  target_link_libraries(mmx4_gen PUBLIC mmx_psx)
-  target_compile_definitions(mmx4_gen INTERFACE MMX4_HAS_GEN=1)
-  # O C gerado não segue o /W4 do projeto.
-  target_compile_options(mmx4_gen PRIVATE $<IF:$<C_COMPILER_ID:MSVC>,/W1;/MP,-w>)
-  if(TARGET psx-run)
-    target_link_libraries(psx-run PRIVATE mmx4_gen)
+foreach(game mmx4 mmx5)
+  string(TOUPPER "${game}" game_upper)
+  file(GLOB gen CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/games/${game}/gen/${game}_gen_*.c")
+  if(gen)
+    add_library(${game}_gen STATIC ${gen})
+    target_link_libraries(${game}_gen PUBLIC mmx_psx)
+    target_compile_definitions(${game}_gen INTERFACE ${game_upper}_HAS_GEN=1)
+    # O C gerado não segue o /W4 do projeto.
+    target_compile_options(${game}_gen PRIVATE $<IF:$<C_COMPILER_ID:MSVC>,/W1;/MP,-w>)
+    if(TARGET psx-run)
+      target_link_libraries(psx-run PRIVATE ${game}_gen)
+    endif()
+    message(STATUS "${game}: usando código gerado em games/${game}/gen")
+  else()
+    message(STATUS "${game}: sem código gerado; só o interpretador")
   endif()
-  message(STATUS "mmx4: usando código gerado em games/mmx4/gen")
-else()
-  message(STATUS "mmx4: sem código gerado; só o interpretador")
-endif()
+endforeach()
 
 # --- backend SNES e jogos ----------------------------------------------------
 
@@ -199,7 +205,8 @@ if(MMX_BUILD_GAMES)
     backends/psx/app/psx_app.c backends/psx/app/psx_glow.c backends/psx/app/psx_training.c
     games/mmx4/src/mmx4_game.c games/mmx4/src/mmx4_rumble.c games/mmx4/src/mmx4_save.c
     games/mmx4/src/mmx4_start.c games/mmx4/src/mmx4_training.c games/mmx4/src/mmx4_wheel_view.c
-    ${MMX4_HOOK_SOURCES})
+    ${MMX4_HOOK_SOURCES}
+    games/mmx5/src/mmx5_game.c)
   if(ANDROID)
     # O SDLActivity carrega libmain.so e chama SDL_main.
     add_library(maverick-hub SHARED ${MMX_APP_SOURCES})
@@ -209,14 +216,16 @@ if(MMX_BUILD_GAMES)
     add_executable(maverick-hub ${MMX_APP_SOURCES})
     target_link_libraries(maverick-hub PRIVATE mmx_core mmx_frontend mmx_snes mmx_psx snesrecomp SDL2::SDL2main)
   endif()
-  if(TARGET mmx4_gen)
-    target_link_libraries(maverick-hub PRIVATE mmx4_gen)
-  endif()
+  foreach(game mmx4 mmx5)
+    if(TARGET ${game}_gen)
+      target_link_libraries(maverick-hub PRIVATE ${game}_gen)
+    endif()
+  endforeach()
   target_compile_options(maverick-hub PRIVATE ${MMX_WARNINGS})
   target_include_directories(maverick-hub PRIVATE
-    "${CMAKE_BINARY_DIR}/generated" games/common games/mmx1/src games/mmx2/src games/mmx3/src games/mmx4/src)
+    "${CMAKE_BINARY_DIR}/generated" games/common games/mmx1/src games/mmx2/src games/mmx3/src games/mmx4/src games/mmx5/src)
 
-  foreach(game mmx1 mmx2 mmx3 mmx4)
+  foreach(game mmx1 mmx2 mmx3 mmx4 mmx5)
     # O rom.toml vai embutido no executável (o Android não tem o código-fonte).
     set(rom_toml "${CMAKE_SOURCE_DIR}/games/${game}/config/rom.toml")
     set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${rom_toml}")
@@ -229,7 +238,7 @@ if(MMX_BUILD_GAMES)
       "/* Gerado pelo CMake a partir de games/${game}/config/rom.toml. */\n"
       "static const char k_${game}_rom_toml[] =\n  \"${rom_toml_text}\";\n")
 
-    if(game STREQUAL "mmx4") # o do disco já é a biblioteca mmx4_gen
+    if(game MATCHES "^mmx[45]$") # o dos discos já são as bibliotecas mmx4_gen e mmx5_gen
       continue()
     endif()
     # Código gerado da ROM (tools/recompiler/build_gen.py). Fica fora do git;
@@ -308,7 +317,8 @@ if(MMX_BUILD_TESTS)
   set(MMX2_ROM "${MMX_ROM_DIR}/Mega Man X2 (USA).sfc")
   set(MMX3_ROM "${MMX_ROM_DIR}/Mega Man X3 (USA).sfc")
   set(MMX4_ROM "${MMX_ROM_DIR}/Mega Man X4 (USA).cue")
-  foreach(game mmx1 mmx2 mmx3 mmx4)
+  set(MMX5_ROM "${MMX_ROM_DIR}/Mega Man X5 (USA).cue")
+  foreach(game mmx1 mmx2 mmx3 mmx4 mmx5)
     string(TOUPPER "${game}" game_upper)
     if(MMX_BUILD_TOOLS AND EXISTS "${${game_upper}_ROM}")
       add_test(NAME rom_${game} COMMAND rom-verify

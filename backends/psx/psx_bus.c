@@ -211,6 +211,7 @@ static void dma_run(Psx *p, int ch) {
       break;
     case 3:
       for (uint32_t i = 0; i < words; i++, a += step) ram32_set(p, a, psx_cd_dma_word(p));
+      if (p->host.code_changed && words) p->host.code_changed(p, step == 4 ? a - words * 4 : a + 4, words * 4);
       cost = words * 24;
       break;
     case 4: {

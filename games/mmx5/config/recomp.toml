@@ -1,0 +1,47 @@
+# Regras da recompilação do X5 (tools/recompiler/psx_recomp.py).
+
+[recomp]
+prefix = "mmx5"
+files = 48          # em quantos arquivos dividir o C gerado
+
+# Rotinas que ficam no interpretador.
+exclude = []
+
+[[recomp.version]]
+name = "usa"
+exe = "SLUS_013.34"
+exe_sha256 = "f61827043c9a4f4100154cf0489a11a1cd1aa056284551fd8b1c24a613a6769b"
+# Onde fica o código. Antes dele estão as tabelas dos switches e depois os dados.
+text = ["80011DC8", "8006FAB8"]
+
+# Código que o jogo troca com a partida andando. No começo do arquivo há uma
+# tabela com o setor (contado do próprio arquivo) e o tamanho de cada um.
+[[recomp.version.overlays]]
+file = "ROCK_X5.BIN"
+count = 0x3B
+# A partir de qual overlay, em que endereço
+bases = [[0x00, ["800EE970"]],   # fases e telas
+         [0x28, ["800FA000"]]]   # o que muda com o ponto da história (fase 0xB)
+
+# Mega Man X5 Tweaks, do acediez. Uma versão do mod que não seja esta também
+# roda: o que mudou de uma para a outra vai para o interpretador até o código
+# ser gerado de novo.
+[[recomp.version]]
+name = "tweaks"
+mod = true
+exe = "SLUS_013.34"
+exe_sha256 = "642a416d04bc71b81b5f596a1f4fdc506150685b06b055fb7220cfb06c76cad7"      # 1.0 RC3, 26/12/2026
+text = ["80011DC8", "8006FAB8"]
+
+[[recomp.version.overlays]]
+file = "ROCK_X5.BIN"
+count = 0x3B
+bases = [[0x00, ["800EE970"]], [0x28, ["800FA000"]]]
+
+# Os do mod: a tabela dele fica no executável, com setores do disco.
+[[recomp.version.overlays]]
+file = "ROCK_X5T.BIN"
+table = "80011900"
+first = 0x3B
+count = 8
+bases = [[0x3B, ["801FA800"]], [0x3C, ["801F8400"]], [0x3F, ["801FA000"]]]

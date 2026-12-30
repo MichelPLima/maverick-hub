@@ -36,6 +36,7 @@ PatchFormat patch_detect(const uint8_t *data, size_t size) {
   if (size >= 4 + 3 + 12 && memcmp(data, "BPS1", 4) == 0) return PATCH_FORMAT_BPS;
   if (size >= 5 && memcmp(data, "PPF", 3) == 0 && data[3] >= '1' && data[3] <= '3' && data[4] == '0')
     return PATCH_FORMAT_PPF;
+  if (size >= 5 && memcmp(data, "\xD6\xC3\xC4", 4) == 0) return PATCH_FORMAT_XDELTA;
   return PATCH_FORMAT_NONE;
 }
 
@@ -204,7 +205,8 @@ const char *patch_status_text(PatchStatus s) {
   case PATCH_BAD_FORMAT: return "patch inválido ou corrompido";
   case PATCH_WRONG_SOURCE: return "patch feito para outra versão da ROM";
   case PATCH_TOO_BIG: return "ROM resultante grande demais";
-  case PATCH_NO_MEMORY: return "sem memória";
+  case PATCH_NO_MEMORY: return "sem memória ou sem espaço para gravar";
+  case PATCH_CANCELLED: return "cancelado";
   }
   return "?";
 }

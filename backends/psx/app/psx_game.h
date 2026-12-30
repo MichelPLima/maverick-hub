@@ -29,9 +29,7 @@ extern "C" {
 typedef struct PsxGame {
   const char *id;    /* "mmx4" */
   const char *title; /* "Mega Man X4" */
-  /* Código gerado (tools/recompiler/psx_recomp.py) e de que trechos do
-   * executável ele veio. NULL: tudo no interpretador. */
-  void (*gen_register)(PsxBlockFn *table);
+  /* Código gerado (tools/recompiler/psx_recomp.py). NULL: tudo no interpretador. */
   const PsxGenCode *gen_code;
   /* Põe os ganchos das melhorias na tabela de blocos, por cima do código
    * gerado (ou da tabela vazia, no interpretador). */
@@ -79,8 +77,9 @@ typedef struct PsxGame {
 /* Roda o jogo até sair ou voltar ao hub. */
 AppResult psx_app_run(const PsxGame *game, const AppRun *run);
 
-/* A tradução serve para este disco? (SnesGame.check_patch) */
-PatchStatus psx_app_check_patch(const char *rom_path, const char *patch_path);
+/* SnesGame.check_patch */
+PatchStatus psx_app_check_patch(const char *rom_path, const char *patch_path, const char *cache,
+                                PatchProgress progress, void *user);
 
 #ifdef __cplusplus
 }

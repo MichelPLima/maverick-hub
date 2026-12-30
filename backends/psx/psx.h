@@ -227,6 +227,9 @@ typedef struct PsxHost {
   void *user;
   uint32_t sectors;
   const PsxBlockFn *native; /* uma entrada por palavra da RAM, ou NULL */
+  /* O CD escreveu na RAM ou, com len 0, o jogo limpou o cache de instruções:
+   * pode haver código novo (psx_gen.c). NULL: ninguém quer saber. */
+  void (*code_changed)(struct Psx *p, uint32_t addr, uint32_t len);
   void (*tty)(const char *text);
   void (*card_changed)(int slot); /* um cartão foi gravado */
   /* Som do quadro */

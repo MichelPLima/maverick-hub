@@ -9,15 +9,17 @@
 #include "mods/ppf.h"
 #include "util/fs.h"
 
-#define SECTOR 2352
+#define SECTOR PSX_SECTOR
 #define CACHE 32 /* setores lidos de uma vez */
 
 struct PsxDisc {
   FILE *f;
+  char path[1024]; /* do .bin */
   uint32_t sectors;
   uint32_t first, count; /* o que está em cache */
   uint8_t *patch_data;
   PpfPatch *patch;
+  PsxDelta *delta;
   uint8_t cache[CACHE * SECTOR];
 };
 
@@ -51,6 +53,7 @@ PsxDisc *psx_disc_open(const char *path) {
     return NULL;
   }
   d->f = f;
+  snprintf(d->path, sizeof(d->path), "%s", path);
   d->sectors = (uint32_t)(tell64(f) / SECTOR);
   return d;
 }
@@ -58,12 +61,38 @@ PsxDisc *psx_disc_open(const char *path) {
 void psx_disc_close(PsxDisc *d) {
   if (!d) return;
   fclose(d->f);
+  psx_delta_close(d->delta);
   ppf_free(d->patch);
   free(d->patch_data);
   free(d);
 }
 
-PatchStatus psx_disc_patch(PsxDisc *d, const char *path) {
+static PatchStatus use_delta(PsxDisc *d, const char *path, const char *cache, PatchProgress progress, void *user) {
+  if (!cache) return PATCH_BAD_FORMAT;
+  PsxDelta *delta = psx_delta_open(cache, d->sectors, path);
+  if (!delta) {
+    PatchStatus st = psx_delta_build(d->path, path, cache, progress, user);
+    if (st != PATCH_OK) return st;
+    delta = psx_delta_open(cache, d->sectors, path);
+    if (!delta) return PATCH_NO_MEMORY;
+  }
+  psx_delta_close(d->delta);
+  d->delta = delta;
+  d->count = 0;
+  return PATCH_OK;
+}
+
+static bool is_xdelta(const char *path) {
+  FILE *f = fs_fopen(path, "rb");
+  uint8_t head[8];
+  bool yes = f && fread(head, 1, sizeof(head), f) == sizeof(head) &&
+             patch_detect(head, sizeof(head)) == PATCH_FORMAT_XDELTA;
+  if (f) fclose(f);
+  return yes;
+}
+
+PatchStatus psx_disc_patch(PsxDisc *d, const char *path, const char *cache, PatchProgress progress, void *user) {
+  if (is_xdelta(path)) return use_delta(d, path, cache, progress, user);
   size_t size = 0;
   uint8_t *data = fs_read_all(path, &size, 256u << 20);
   PpfPatch *patch = data ? ppf_open(data, size) : NULL;
@@ -90,16 +119,21 @@ PatchStatus psx_disc_patch(PsxDisc *d, const char *path) {
   return PATCH_OK;
 }
 
-uint32_t psx_disc_sectors(const PsxDisc *d) { return d->sectors; }
+uint32_t psx_disc_sectors(const PsxDisc *d) { return d->delta ? psx_delta_sectors(d->delta) : d->sectors; }
 
 bool psx_disc_read(void *user, uint32_t lba, uint8_t *out) {
   PsxDisc *d = (PsxDisc *)user;
-  if (!d || lba >= d->sectors) return false;
+  if (!d || lba >= psx_disc_sectors(d)) return false;
   if (lba < d->first || lba >= d->first + d->count) {
-    uint32_t n = d->sectors - lba < CACHE ? d->sectors - lba : CACHE;
+    uint32_t n = CACHE;
     d->count = 0;
-    if (seek64(d->f, (int64_t)lba * SECTOR, SEEK_SET) != 0) return false;
-    n = (uint32_t)(fread(d->cache, SECTOR, n, d->f));
+    if (d->delta) {
+      n = psx_delta_read(d->delta, d->f, lba, n, d->cache);
+    } else {
+      if (n > d->sectors - lba) n = d->sectors - lba;
+      if (seek64(d->f, (int64_t)lba * SECTOR, SEEK_SET) != 0) return false;
+      n = (uint32_t)(fread(d->cache, SECTOR, n, d->f));
+    }
     if (!n) return false;
     if (d->patch) ppf_apply(d->patch, (uint64_t)lba * SECTOR, d->cache, (size_t)n * SECTOR);
     d->first = lba;

@@ -629,7 +629,9 @@ static void call_a0(Psx *p, uint32_t fn) {
       break;
     }
     case 0x3F: guest_printf(p); break;
-    case 0x44: break; /* FlushCache */
+    case 0x44: /* FlushCache */
+      if (p->host.code_changed) p->host.code_changed(p, 0, 0);
+      break;
     case 0x49: psx_gpu_gp0(p, A0R); break;
     case 0x70: V0R = 0; break; /* _bu_init */
     case 0x71: V0R = 1; break; /* _96_init */

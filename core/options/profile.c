@@ -18,6 +18,7 @@ static const struct {
     {".widescreen", "off", "on"},
     {".widescreen.items", NULL, "on"},
     {".fast_load", "off", "on", "mmx4"},
+    {".fast_load", "off", "on", "mmx5"},
     {".autosave", "off", "on"},
     {".weapon_wheel", "off", "on"},
     {".visual.glow", "off", "normal"},

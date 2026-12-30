@@ -17,7 +17,8 @@ static bool ends_with_ci(const char *s, const char *suffix) {
 }
 
 static bool is_patch_name(const char *name, bool disc) {
-  return disc ? ends_with_ci(name, ".ppf") : ends_with_ci(name, ".ips") || ends_with_ci(name, ".bps");
+  if (disc) return ends_with_ci(name, ".ppf") || ends_with_ci(name, ".xdelta") || ends_with_ci(name, ".xdelta3");
+  return ends_with_ci(name, ".ips") || ends_with_ci(name, ".bps");
 }
 
 /* Confere o começo do arquivo. */
@@ -28,7 +29,8 @@ static bool is_patch_file(const char *path, bool disc) {
   size_t n = fread(head, 1, sizeof(head), f);
   fclose(f);
   PatchFormat kind = patch_detect(head, n);
-  return disc ? kind == PATCH_FORMAT_PPF : kind == PATCH_FORMAT_IPS || kind == PATCH_FORMAT_BPS;
+  if (disc) return kind == PATCH_FORMAT_PPF || kind == PATCH_FORMAT_XDELTA;
+  return kind == PATCH_FORMAT_IPS || kind == PATCH_FORMAT_BPS;
 }
 
 /* --- faixas ----------------------------------------------------------------- */

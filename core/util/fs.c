@@ -10,6 +10,8 @@
 #else
 #include <dirent.h>
 #include <errno.h>
+#include <fcntl.h>
+#include <sys/mman.h>
 #include <sys/stat.h>
 #include <unistd.h>
 #define FS_SEP '/'
@@ -218,6 +220,47 @@ bool fs_remove_tree(const char *path) {
   return dir ? RemoveDirectoryW(wp) != 0 : DeleteFileW(wp) != 0;
 #else
   return dir ? rmdir(path) == 0 : unlink(path) == 0;
+#endif
+}
+
+const uint8_t *fs_map(const char *path, size_t *size) {
+  const uint8_t *data = NULL;
+#ifdef _WIN32
+  wchar_t wp[WPATH];
+  if (!widen(path, wp, WPATH)) return NULL;
+  HANDLE f = CreateFileW(wp, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, 0, NULL);
+  if (f == INVALID_HANDLE_VALUE) return NULL;
+  LARGE_INTEGER n;
+  if (GetFileSizeEx(f, &n) && n.QuadPart > 0 && (uint64_t)n.QuadPart <= SIZE_MAX) {
+    HANDLE m = CreateFileMappingW(f, NULL, PAGE_READONLY, 0, 0, NULL);
+    if (m) {
+      data = (const uint8_t *)MapViewOfFile(m, FILE_MAP_READ, 0, 0, 0);
+      CloseHandle(m); /* a vista segura o arquivo */
+    }
+    *size = (size_t)n.QuadPart;
+  }
+  CloseHandle(f);
+#else
+  int f = open(path, O_RDONLY);
+  if (f < 0) return NULL;
+  struct stat st;
+  if (fstat(f, &st) == 0 && st.st_size > 0) {
+    void *p = mmap(NULL, (size_t)st.st_size, PROT_READ, MAP_PRIVATE, f, 0);
+    if (p != MAP_FAILED) data = (const uint8_t *)p;
+    *size = (size_t)st.st_size;
+  }
+  close(f);
+#endif
+  return data;
+}
+
+void fs_unmap(const uint8_t *data, size_t size) {
+  if (!data) return;
+#ifdef _WIN32
+  (void)size;
+  UnmapViewOfFile(data);
+#else
+  munmap((void *)(uintptr_t)data, size);
 #endif
 }
 

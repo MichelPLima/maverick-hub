@@ -9,6 +9,7 @@
 #include <stdint.h>
 
 #include "mods/patch.h"
+#include "psx_delta.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -18,9 +19,12 @@ typedef struct PsxDisc PsxDisc;
 
 PsxDisc *psx_disc_open(const char *path);
 void psx_disc_close(PsxDisc *d);
-/* Tradução ou hack em PPF: vale para tudo que for lido daqui em diante, sem
- * mexer na imagem. Recusa o que não é PPF ou foi feito para outra imagem. */
-PatchStatus psx_disc_patch(PsxDisc *d, const char *path);
+/* Tradução, hack ou mod em PPF ou xdelta: vale para tudo que for lido daqui em
+ * diante, sem mexer na imagem. Recusa outros formatos e o que foi feito para
+ * outra imagem. Um xdelta é aplicado uma vez só, no arquivo cache (dezenas de
+ * MB, segundos), que serve às partidas seguintes e é refeito se o patch muda;
+ * progress (pode ser NULL) acompanha. */
+PatchStatus psx_disc_patch(PsxDisc *d, const char *path, const char *cache, PatchProgress progress, void *user);
 uint32_t psx_disc_sectors(const PsxDisc *d);
 /* No formato de PsxHost.read_sector (user é o PsxDisc). */
 bool psx_disc_read(void *user, uint32_t lba, uint8_t *out);

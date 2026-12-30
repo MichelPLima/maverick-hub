@@ -22,7 +22,6 @@
 #include "video/glow_fx.h"
 
 #ifdef MMX4_HAS_GEN
-void mmx4_gen_register(PsxBlockFn *t);
 extern const PsxGenCode mmx4_gen_code;
 #endif
 
@@ -143,7 +142,6 @@ static PsxGame s_game = {
 
 static AppResult run(const AppRun *r) {
 #ifdef MMX4_HAS_GEN
-  s_game.gen_register = mmx4_gen_register;
   s_game.gen_code = &mmx4_gen_code;
 #endif
   s_game.side_size = mmx4_view_side_size();

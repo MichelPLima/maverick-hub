@@ -7,7 +7,7 @@
  *   - Patch (tradução, hack): um arquivo .ips ou .bps, solto na pasta de mods
  *     ou dentro da pasta do mod.
  *
- * Jogos em disco (disc = true) só têm patches, e em .ppf.
+ * Jogos em disco (disc = true) só têm patches, em .ppf ou .xdelta.
  *
  * Uma pasta com faixas e um patch vale pelos dois. O nome de cada mod é o da
  * pasta (ou do arquivo, sem a extensão); o id gravado nas opções é o caminho

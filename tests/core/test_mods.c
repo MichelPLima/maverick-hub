@@ -1,13 +1,15 @@
 /*
- * Testes de patches (IPS, BPS e PPF feitos aqui mesmo) e da leitura e instalação de
+ * Testes de patches (IPS, BPS, PPF e xdelta feitos aqui mesmo) e da leitura e instalação de
  * mods numa pasta temporária. Nenhuma ROM real envolvida.
  */
 #include <stdint.h>
 #include <stdlib.h>
 
+#include "mods/lzma2.h"
 #include "mods/mods.h"
 #include "mods/patch.h"
 #include "mods/ppf.h"
+#include "mods/vcdiff.h"
 #include "test_main.h"
 #include "util/fs.h"
 
@@ -189,6 +191,162 @@ static void test_ppf(void) {
   CHECK(ppf_open(g_buf, g_len) == NULL);
 }
 
+/* --- xdelta ------------------------------------------------------------------- */
+
+/* O texto de expected_text, num .xz. */
+static const uint8_t k_xz[] = {
+    0xFD, 0x37, 0x7A, 0x58, 0x5A, 0x00, 0x00, 0x00, 0xFF, 0x12, 0xD9, 0x41, 0x02, 0x00, 0x21, 0x01, 0x08, 0x00,
+    0x00, 0x00, 0xD8, 0x0F, 0x23, 0x13, 0xE0, 0x02, 0x36, 0x00, 0xDF, 0x5D, 0x00, 0x18, 0x08, 0x0A, 0xE6, 0xBA,
+    0x44, 0xE4, 0x22, 0xD5, 0xED, 0xF5, 0x7E, 0x8C, 0x1E, 0x70, 0x81, 0x6A, 0x5D, 0x98, 0x69, 0x88, 0x65, 0xA8,
+    0x90, 0xED, 0x21, 0x0C, 0x59, 0xE0, 0x6D, 0x60, 0x11, 0x6A, 0x84, 0x6C, 0xA4, 0x2A, 0x97, 0x08, 0xCC, 0x84,
+    0xDB, 0xE7, 0xB1, 0x78, 0xB9, 0x74, 0xD3, 0x22, 0xAA, 0x5B, 0x35, 0xE1, 0xF6, 0x97, 0x42, 0x87, 0x85, 0xD1,
+    0x06, 0xBA, 0x05, 0x82, 0x61, 0x0E, 0x36, 0x90, 0x0B, 0xB5, 0x0E, 0x77, 0xD5, 0x3E, 0x94, 0x90, 0x2F, 0x25,
+    0xD0, 0x1F, 0x97, 0xA3, 0x69, 0x89, 0xEF, 0x05, 0x07, 0x8C, 0xA5, 0x4A, 0x44, 0x30, 0x02, 0x2B, 0x83, 0x03,
+    0xA2, 0xA3, 0x3B, 0xA2, 0x56, 0x2F, 0xFB, 0x31, 0x30, 0x2C, 0xA4, 0xA2, 0x21, 0xCF, 0x21, 0xB8, 0xEE, 0x62,
+    0xA1, 0xF9, 0xE1, 0xBD, 0xFD, 0xD7, 0x88, 0x30, 0xAB, 0x38, 0x84, 0x50, 0x27, 0x8B, 0xF0, 0x70, 0x4D, 0x10,
+    0x06, 0xA3, 0x79, 0xC4, 0x32, 0x6C, 0xD2, 0x04, 0x58, 0xE0, 0x27, 0xFD, 0x88, 0x29, 0xB9, 0xA8, 0x20, 0x5F,
+    0xA7, 0x0C, 0x21, 0xC3, 0x5B, 0x4F, 0x1A, 0xDF, 0xD0, 0x1F, 0x85, 0xDA, 0x34, 0xA8, 0xED, 0xF6, 0x22, 0xB0,
+    0xC3, 0xF9, 0xD2, 0x82, 0xE9, 0x77, 0xF3, 0x95, 0x7C, 0x10, 0x2C, 0x41, 0xE0, 0x1A, 0x97, 0xC2, 0xC1, 0xCB,
+    0x87, 0xB7, 0xF6, 0xA4, 0x2A, 0x8D, 0xF8, 0xE4, 0xA4, 0x68, 0x3E, 0x89, 0x9C, 0x98, 0xDC, 0xEF, 0xBC, 0x1F,
+    0x72, 0x37, 0xA1, 0x41, 0xBE, 0x31, 0x0E, 0xC9, 0x93, 0x16, 0xC1, 0x1A, 0x49, 0x5D, 0x3D, 0xC0, 0x96, 0x29,
+    0xF1, 0x93, 0x00, 0x00, 0x00, 0x01, 0xF3, 0x01, 0xB7, 0x04, 0x00, 0x00, 0x25, 0x48, 0x9F, 0xEA, 0xA8, 0x00,
+    0x0A, 0xFC, 0x02, 0x00, 0x00, 0x00, 0x00, 0x00, 0x59, 0x5A};
+
+static size_t expected_text(uint8_t *out) {
+  size_t n = 0;
+  for (int i = 0; i < 40; i++) n += (size_t)sprintf((char *)out + n, "%d setor %d; ", i, i * i % 97);
+  for (int i = 0; i < 64; i++) out[n++] = (uint8_t)i;
+  return n;
+}
+
+static void test_lzma2(void) {
+  uint8_t want[1024];
+  size_t n = expected_text(want), used = 0;
+  Lzma2 *z = lzma2_open_xz(k_xz, sizeof(k_xz), &used);
+  CHECK(z != NULL);
+  if (!z) return;
+  const uint8_t *got = lzma2_piece(z, k_xz + used, sizeof(k_xz) - used, n);
+  CHECK(got && memcmp(got, want, n) == 0);
+  lzma2_free(z);
+  /* Cortado, ou com outro tamanho: recusa sem ler fora. */
+  for (size_t cut = used; cut < sizeof(k_xz) - 40; cut += 7) {
+    z = lzma2_open_xz(k_xz, sizeof(k_xz), &used);
+    CHECK(z && !lzma2_piece(z, k_xz + used, cut - used, n));
+    lzma2_free(z);
+  }
+  z = lzma2_open_xz(k_xz, sizeof(k_xz), &used);
+  CHECK(z && !lzma2_piece(z, k_xz + used, sizeof(k_xz) - used, n - 1));
+  lzma2_free(z);
+  CHECK(lzma2_open_xz(k_xz + 1, sizeof(k_xz) - 1, &used) == NULL);
+}
+
+static void put_number(uint32_t v) {
+  for (int s = 28; s > 0; s -= 7)
+    if (v >> s) put8((uint8_t)(0x80 | (v >> s & 127)));
+  put8(v & 127);
+}
+
+typedef struct Target {
+  uint8_t data[2048];
+  size_t n;
+  uint32_t copies;
+} Target;
+static bool source_read(void *user, uint64_t at, uint8_t *buf, size_t n) {
+  (void)user;
+  if (at > sizeof(g_src) || n > sizeof(g_src) - at) return false;
+  memcpy(buf, g_src + at, n);
+  return true;
+}
+static void source_copied(void *user, uint64_t to, uint64_t from, size_t n) {
+  Target *t = (Target *)user;
+  t->copies += (uint32_t)(to * 10000 + from * 100 + n);
+}
+static bool window_out(void *user, uint64_t at, const uint8_t *data, size_t n) {
+  Target *t = (Target *)user;
+  CHECK(at == t->n);
+  if (t->n + n > sizeof(t->data)) return false;
+  memcpy(t->data + t->n, data, n);
+  t->n += n;
+  return true;
+}
+
+static uint32_t adler(const uint8_t *d, size_t n) {
+  uint32_t a = 1, b = 0;
+  for (size_t i = 0; i < n; i++) {
+    a = (a + d[i]) % 65521;
+    b = (b + a) % 65521;
+  }
+  return b << 16 | a;
+}
+
+/* Uma janela: segmento 0 a 63 da origem, e as três seções. */
+static void put_window(const uint8_t *want, size_t made, int packed, const uint8_t *data, size_t data_n,
+                       const uint8_t *inst, size_t inst_n, const uint8_t *addr, size_t addr_n) {
+  uint32_t sum = adler(want, made);
+  put8(5);
+  put_number(64);
+  put_number(0);
+  put_number(0); /* o tamanho do resto, que ninguém usa */
+  put_number((uint32_t)made);
+  put8((uint8_t)packed);
+  put_number((uint32_t)data_n);
+  put_number((uint32_t)inst_n);
+  put_number((uint32_t)addr_n);
+  for (int s = 24; s >= 0; s -= 8) put8((uint8_t)(sum >> s));
+  put(data, data_n);
+  put(inst, inst_n);
+  put(addr, addr_n);
+}
+
+static void test_vcdiff(void) {
+  static Target t;
+  const VcdiffIo io = {&t, source_read, source_copied, window_out};
+  /* src[0..9] ABCD src[14..63] ABCD xxxxx; e, na segunda janela, o texto. */
+  uint8_t want[128], text[1024], pack[1024];
+  size_t made = 73, text_n = expected_text(text);
+  memcpy(want, g_src, 10);
+  memcpy(want + 10, "ABCD", 4);
+  memcpy(want + 14, g_src + 14, 50);
+  memcpy(want + 64, "ABCDxxxxx", 9);
+  const uint8_t inst[] = {19 + 7, 5 /* ADD 4 */, 19, 50, 19 + 16 * 1 + 1, 0, 5};
+  const uint8_t addr[] = {0, 14, 54 /* 64 + 64 - 54 = o décimo byte feito aqui */};
+  const uint8_t text_inst[] = {1, (uint8_t)(0x80 | text_n >> 7), (uint8_t)(text_n & 127)};
+  pack[0] = (uint8_t)(0x80 | text_n >> 7);
+  pack[1] = (uint8_t)(text_n & 127);
+  memcpy(pack + 2, k_xz, sizeof(k_xz));
+  g_len = 0;
+  put("\xD6\xC3\xC4\0\x05\x02", 6); /* LZMA, com texto do programa */
+  put_number(3);
+  put("abc", 3);
+  const size_t head = g_len;
+  put_window(want, made, 0, (const uint8_t *)"ABCDx", 5, inst, sizeof(inst), addr, sizeof(addr));
+  const size_t first = g_len;
+  put_window(text, text_n, 1, pack, sizeof(k_xz) + 2, text_inst, sizeof(text_inst), addr, 0);
+  CHECK(patch_detect(g_buf, g_len) == PATCH_FORMAT_XDELTA && vcdiff_detect(g_buf, g_len));
+  CHECK(vcdiff_apply(g_buf, g_len, &io) == PATCH_OK);
+  CHECK(t.n == made + text_n && memcmp(t.data, want, made) == 0 && memcmp(t.data + made, text, text_n) == 0);
+  CHECK(t.copies == 10 + 141450);
+  /* Cortado em qualquer lugar: nunca aceita, nem lê fora. */
+  for (size_t cut = 0; cut < g_len; cut++) {
+    if (cut == first) continue; /* uma janela inteira é um patch menor */
+    t.n = 0;
+    CHECK(vcdiff_apply(g_buf, cut, &io) != PATCH_OK);
+  }
+  /* Bytes trocados: a soma ou o formato acusam. */
+  for (size_t i = head + 1; i < first; i++) {
+    t.n = 0;
+    g_buf[i] ^= 0x15;
+    PatchStatus st = vcdiff_apply(g_buf, first, &io);
+    if (i != head + 3) CHECK(st != PATCH_OK || memcmp(t.data, want, made) == 0);
+    g_buf[i] ^= 0x15;
+  }
+  /* Outra origem. */
+  g_src[20] ^= 1;
+  t.n = 0;
+  CHECK(vcdiff_apply(g_buf, g_len, &io) == PATCH_WRONG_SOURCE);
+  g_src[20] ^= 1;
+}
+
 static void write_path(const char *rel, const void *data, size_t n) {
   char p[1024];
   fs_join(p, sizeof(p), g_tmp, rel);
@@ -272,7 +430,7 @@ static void test_scan_install(void) {
   CHECK(m && m->tracks == 1 && strcmp(m->prefix, "mmx") == 0);
   CHECK(find_kind(&l, MOD_PATCH, "novo.ips") != NULL);
 
-  /* Num jogo em disco, só os .ppf contam. */
+  /* Num jogo em disco, só .ppf e .xdelta contam. */
   ppf_head(1, NULL, false);
   ppf_record(1, 0, "a", false);
   write_path("entrada/disco.ppf", g_buf, g_len);
@@ -281,8 +439,13 @@ static void test_scan_install(void) {
   CHECK(mods_install(root, true, p, false, name, sizeof(name)) == MOD_INSTALL_OK);
   fs_join(p, sizeof(p), src_dir, "Pacote");
   CHECK(!mods_is_candidate(p, true));
+  mkdir_rel("mods/Mod");
+  write_path("mods/Mod/leia.txt", "oi", 2);
+  write_path("mods/Mod/Mod v1.xdelta", "\xD6\xC3\xC4\0\0", 5);
   mods_scan(root, true, &l);
-  CHECK(l.count == 1 && find_kind(&l, MOD_PATCH, "disco.ppf") != NULL);
+  CHECK(l.count == 2 && find_kind(&l, MOD_PATCH, "disco.ppf") != NULL);
+  m = find_kind(&l, MOD_PATCH, "Mod/Mod v1.xdelta");
+  CHECK(m && strcmp(m->name, "Mod") == 0);
   mods_free(&l);
   fs_remove_tree(root);
   fs_remove_tree(src_dir);
@@ -299,6 +462,8 @@ int main(int argc, char **argv) {
   test_ips();
   test_bps();
   test_ppf();
+  test_lzma2();
+  test_vcdiff();
   test_scan_install();
   return TEST_RESULT();
 }

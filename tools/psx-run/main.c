@@ -20,11 +20,15 @@
  *                          do mesmo jeito para a mesma semente
  *     --coverage arquivo   endereços dos blocos que rodaram
  *     --hash N             resumo do estado a cada N quadros
- *     --native 1           usa o código gerado (games/mmx4/gen)
+ *     --native 1           usa o código gerado (games/<jogo>/gen)
  *     --compare 1          roda também no interpretador e para na primeira
  *                          diferença de estado (sai com 3)
  *     --compare-from N     o mesmo, comparando só do quadro N em diante
- *     --patch arquivo      tradução em PPF, aplicada ao disco
+ *     --audit 1            a cada quadro, confere que as rotinas geradas em uso
+ *                          ainda são as que estão na RAM (sai com 4)
+ *     --patch arquivo      tradução ou mod em PPF ou xdelta, aplicado ao disco
+ *     --patch-cache arquivo  onde guardar o disco feito do xdelta
+ *     --disc-hash 1        só escreve o SHA-256 do disco como o jogo o lê
  *     --wide N             margem de widescreen de N pixels (só o X4)
  *     --wide-objects 0     com --wide, objetos nascem e somem como no original
  *     --mid 1              desenha também o quadro do meio; --shot grava os dois
@@ -55,6 +59,7 @@
 #include "psx_scene.h"
 #include "util/fs.h"
 #include "util/png.h"
+#include "util/sha256.h"
 
 static const char *const k_names[PSX_BUTTON_COUNT] = {"SELECT", "L3", "R3", "START", "UP", "RIGHT", "DOWN", "LEFT",
                                                       "L2", "R2", "L1", "R1", "TRIANGLE", "CIRCLE", "CROSS", "SQUARE"};
@@ -68,7 +73,7 @@ static At s_shot[MAX_AT], s_vram[MAX_AT], s_save[MAX_AT], s_ram[MAX_AT], s_poke[
     s_mid_check[MAX_AT];
 static int s_wide;
 static bool s_wide_objects = true;
-static bool s_mid, s_marks;
+static bool s_mid, s_marks, s_audit;
 static const char *s_objects; /* prefixo */
 static int n_shot, n_vram, n_save, n_ram, n_poke, n_monkey, n_mid_check;
 
@@ -392,10 +397,23 @@ static void wav_header(void) {
   fwrite(h, 1, 44, s_wav);
 }
 
+/* Os jogos conhecidos, pelo executável do disco. */
 #ifdef MMX4_HAS_GEN
-void mmx4_gen_register(PsxBlockFn *t);
 extern const PsxGenCode mmx4_gen_code;
+#define MMX4_CODE &mmx4_gen_code
+#else
+#define MMX4_CODE NULL
 #endif
+#ifdef MMX5_HAS_GEN
+extern const PsxGenCode mmx5_gen_code;
+#define MMX5_CODE &mmx5_gen_code
+#else
+#define MMX5_CODE NULL
+#endif
+static const struct {
+  const char *exe;
+  const PsxGenCode *code;
+} k_games[] = {{"SLUS_005.61", MMX4_CODE}, {"SLUS_013.34", MMX5_CODE}};
 
 /* --- comparador: código gerado × interpretador --------------------------------- */
 
@@ -492,10 +510,25 @@ static void card_changed(int slot) {
   if (slot == 0) s_card_dirty = true;
 }
 
+static void hash_disc(PsxDisc *d) {
+  uint8_t sector[PSX_SECTOR], digest[SHA256_DIGEST_SIZE];
+  char hex[SHA256_HEX_SIZE];
+  Sha256 h;
+  sha256_init(&h);
+  uint32_t n = 0;
+  while (psx_disc_read(d, n, sector)) {
+    sha256_update(&h, sector, sizeof(sector));
+    n++;
+  }
+  sha256_final(&h, digest);
+  sha256_to_hex(digest, hex);
+  printf("%u de %u setores: %s\n", n, psx_disc_sectors(d), hex);
+}
+
 int main(int argc, char **argv) {
-  const char *disc_path = NULL, *patch = NULL, *load = NULL, *coverage = NULL;
+  const char *disc_path = NULL, *patch = NULL, *patch_cache = NULL, *load = NULL, *coverage = NULL;
   long frames = 600, hash_every = 0, compare_from = 0, compared = 0;
-  bool native = false, compare = false;
+  bool native = false, compare = false, disc_hash = false;
   int result = 0;
   Psx *p = (Psx *)calloc(1, sizeof(Psx));
   if (!p) return 1;
@@ -525,6 +558,9 @@ int main(int argc, char **argv) {
     else if (!strcmp(a, "--compare")) native = compare = atoi(v) != 0;
     else if (!strcmp(a, "--compare-from")) native = compare = true, compare_from = atol(v);
     else if (!strcmp(a, "--patch")) patch = v;
+    else if (!strcmp(a, "--patch-cache")) patch_cache = v;
+    else if (!strcmp(a, "--disc-hash")) disc_hash = atoi(v) != 0;
+    else if (!strcmp(a, "--audit")) s_audit = atoi(v) != 0;
     else if (!strcmp(a, "--wide")) s_wide = atoi(v);
     else if (!strcmp(a, "--wide-objects")) s_wide_objects = atoi(v) != 0;
     else if (!strcmp(a, "--mid")) s_mid = atoi(v) != 0;
@@ -561,21 +597,25 @@ int main(int argc, char **argv) {
   }
   psx_reset(p);
   PsxDisc *disc = psx_disc_open(disc_path);
+  char exe_name[64] = "";
   if (disc) {
-    char exe[64];
-    PatchStatus st = patch ? psx_disc_patch(disc, patch) : PATCH_OK;
+    PatchStatus st = patch ? psx_disc_patch(disc, patch, patch_cache, NULL, NULL) : PATCH_OK;
     if (st != PATCH_OK) {
       fprintf(stderr, "%s: %s\n", patch, patch_status_text(st));
       return 1;
     }
+    if (disc_hash) {
+      hash_disc(disc);
+      return 0;
+    }
     p->host.read_sector = psx_disc_read;
     p->host.user = disc;
     p->host.sectors = psx_disc_sectors(disc);
-    if (!psx_boot_disc(p, exe, sizeof(exe))) {
+    if (!psx_boot_disc(p, exe_name, sizeof(exe_name))) {
       fprintf(stderr, "o disco não tem um executável\n");
       return 1;
     }
-    printf("%s: pc %08X\n", exe, p->pc);
+    printf("%s: pc %08X\n", exe_name, p->pc);
   } else {
     size_t n;
     uint8_t *exe = fs_read_all(disc_path, &n, PSX_RAM_SIZE + 0x800);
@@ -585,6 +625,7 @@ int main(int argc, char **argv) {
     }
     free(exe);
   }
+  const bool x4 = !strcmp(exe_name, k_games[0].exe);
   if (load) {
     size_t n;
     uint8_t *s = fs_read_all(load, &n, PSX_SAVE_BYTES);
@@ -596,26 +637,22 @@ int main(int argc, char **argv) {
   }
   if (coverage) p->host.coverage = (uint8_t *)calloc(1, PSX_RAM_SIZE / 4);
   if (s_wav) wav_header();
-  PsxBlockFn *table = (PsxBlockFn *)calloc(PSX_RAM_SIZE / 4, sizeof(PsxBlockFn));
-  if (!table) return 1;
-  if (native) {
-#ifdef MMX4_HAS_GEN
-    mmx4_gen_register(table);
-    p->host.native = table;
-    mmx4_install(table);
-    int changed = psx_gen_check(p, &mmx4_gen_code, table);
-    if (changed) fprintf(stderr, "%d rotinas mudadas ficam no interpretador\n", changed);
-    if (s_wide_objects) mmx4_wide_set(s_wide);
-#else
-    fprintf(stderr, "sem código gerado neste build\n");
+  const PsxGenCode *code = NULL;
+  for (size_t i = 0; native && i < sizeof(k_games) / sizeof(k_games[0]); i++)
+    if (!strcmp(exe_name, k_games[i].exe)) code = k_games[i].code;
+  if (native && !code) {
+    fprintf(stderr, "sem código gerado de %s neste build\n", exe_name);
     return 2;
-#endif
   }
-  if (n_trace) {
-    p->host.native = table;
-    install_trace(table);
+  if ((native || n_trace) && !psx_gen_attach(p, code)) return 1;
+  if (native && x4) {
+    mmx4_install(psx_gen_table());
+    int dropped = psx_gen_drop_hooks(p);
+    if (dropped) fprintf(stderr, "%d ganchos em rotinas mudadas ficam desligados\n", dropped);
+    if (s_wide_objects) mmx4_wide_set(s_wide);
   }
-  if (s_wide || s_mid || s_marks) mmx4_view_set(p, s_wide, s_mid, s_marks);
+  if (n_trace) install_trace(psx_gen_table());
+  if (x4 && (s_wide || s_mid || s_marks)) mmx4_view_set(p, s_wide, s_mid, s_marks);
   long tiles = 0, tiles_wrong = 0, off_pixels = 0, off_frames = 0, off_first = 0;
   Psx *ref = NULL;
   uint8_t *before = NULL;
@@ -635,6 +672,7 @@ int main(int argc, char **argv) {
       ref->host.scene = NULL;
       ref->host.tty = NULL;
       ref->host.card_changed = NULL;
+      ref->host.code_changed = NULL;
     }
     for (int i = 0; i < n_poke; i++)
       if (hits(&s_poke[i], next) && (!poke(p, s_poke[i].path) || (check && !poke(ref, s_poke[i].path)))) {
@@ -657,7 +695,16 @@ int main(int argc, char **argv) {
       result = 3;
       break;
     }
-    if (s_wide) {
+    if (s_audit) {
+      uint32_t at = 0;
+      int stale = psx_gen_stale(p, &at);
+      if (stale) {
+        printf("quadro %ld: %d rotinas geradas em uso já não batem com a RAM (a primeira em %08X)\n", f, stale, at);
+        result = 4;
+        break;
+      }
+    }
+    if (s_wide && x4) {
       mmx4_view_check(p, &tiles, &tiles_wrong);
       long n = wide_diff(p);
       off_pixels += n;

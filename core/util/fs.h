@@ -36,6 +36,10 @@ bool fs_remove_tree(const char *path);
 /* Lê o arquivo inteiro (até max bytes; maior que isso falha). Liberar com
  * free. */
 uint8_t *fs_read_all(const char *path, size_t *size, size_t max);
+/* O arquivo à vista na memória, só para ler: serve a arquivos grandes lidos aos
+ * saltos. Desfazer com fs_unmap. */
+const uint8_t *fs_map(const char *path, size_t *size);
+void fs_unmap(const uint8_t *data, size_t size);
 bool fs_write_all(const char *path, const void *data, size_t size);
 
 /* Último componente do caminho ("a/b/c.ips" -> "c.ips"), sem a barra final. */

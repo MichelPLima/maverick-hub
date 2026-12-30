@@ -426,8 +426,9 @@ static char g_music_help[160], g_patch_help[160];
 static char g_music_key[96], g_patch_key[96]; /* "<id>.mods.music" e "<id>.mods.patch" */
 static char g_patched_rom[1200]; /* ROM com o patch aplicado, pronta para carregar */
 static char g_disc_patch[1024];  /* patch de disco, já conferido: aplicado na leitura */
+static char g_disc_cache[1200];  /* o disco feito de um xdelta (um por jogo) */
 
-/* Os jogos em disco só têm patches, e em .ppf. */
+/* Os jogos em disco só têm patches, em .ppf ou .xdelta. */
 static bool on_disc(void) { return g_game->check_patch != NULL; }
 
 static void mods_refresh(void) {
@@ -463,7 +464,7 @@ static void mods_refresh(void) {
   else snprintf(g_music_help, sizeof(g_music_help), "%s", tr("Nenhum pacote MSU-1. Instale pela engrenagem do jogo no hub."));
   snprintf(g_patch_help, sizeof(g_patch_help), "%s",
            tr(!patch_n    ? "Nenhuma tradução. Instale pela engrenagem do jogo no hub."
-              : on_disc() ? "Patch .ppf no disco. Vale ao abrir o jogo."
+              : on_disc() ? "Tradução ou mod no disco. Vale ao abrir o jogo."
                           : "Patch .ips/.bps na ROM. Vale ao abrir o jogo."));
 }
 
@@ -526,6 +527,25 @@ static size_t ips_header_skip(const char *name) {
   return 512;
 }
 
+/* Um mod grande está sendo aplicado: a barra, umas dez vezes por segundo. Voltar
+ * ou fechar a janela desiste. */
+static bool patch_progress(void *user, float done) {
+  static Uint64 drawn;
+  if (host_is_headless() || SDL_GetTicks64() - drawn < 100) return true;
+  InputAction actions[32];
+  int n = host_poll(actions, 32);
+  for (int i = 0; i < n; i++)
+    if (actions[i] == INPUT_ACTION_QUIT || actions[i] == INPUT_ACTION_BACK || actions[i] == INPUT_ACTION_MENU) return false;
+  int fw, fh;
+  host_drawable_size(&fw, &fh);
+  video_begin(fw, fh);
+  training_ui_progress(fw, fh, (const char *)user, tr("Preparando o mod. Só na primeira vez..."), done);
+  video_end();
+  host_present();
+  drawn = SDL_GetTicks64();
+  return true;
+}
+
 /* Tradução escolhida: aplica o patch na ROM (já conferida) e grava o
  * resultado na pasta de dados, em g_patched_rom. O de um disco só é conferido:
  * fica em g_disc_patch. 0 = sem patch, 1 = pronto, -1 = erro (mensagem em
@@ -540,7 +560,12 @@ static int prepare_patched_rom(const Options *o, const char *rom_path, char *err
     return -1;
   }
   if (on_disc()) {
-    PatchStatus st = g_game->check_patch(rom_path, m->path);
+    snprintf(g_disc_cache, sizeof(g_disc_cache), "%scache", host_pref_path());
+    fs_mkdirs(g_disc_cache);
+    snprintf(g_disc_cache, sizeof(g_disc_cache), "%scache/%s.disc", host_pref_path(), g_game->id);
+    char title[64];
+    snprintf(title, sizeof(title), "%.*s", MOD_LABEL_MAX, m->name);
+    PatchStatus st = g_game->check_patch(rom_path, m->path, g_disc_cache, patch_progress, title);
     if (st != PATCH_OK) {
       snprintf(err, err_n, "%s: %s.", m->name, tr(patch_status_text(st)));
       return -1;
@@ -1044,6 +1069,11 @@ static int all_menu_items(MenuItem *out) {
   for (int i = 0; i < g_game->menu_count && n < MENU_ITEM_MAX / 2; i++) out[n++] = g_game->menu[i];
   for (size_t i = 0; i < sizeof(k_menu_tail) / sizeof(k_menu_tail[0]); i++) {
     if (k_menu_tail[i].key == g_music_key && !g_game->msu_set_enabled) continue;
+    if (k_menu_tail[i].key == g_patch_key && on_disc()) {
+      out[n] = k_menu_tail[i];
+      out[n++].label = "Tradução ou mod";
+      continue;
+    }
     if (k_menu_tail[i].action == ACTION_LOAD_SAVE && !g_game->save_load && !g_game->has_save) continue;
     if (k_menu_tail[i].action == ACTION_TRAINING &&
         (!training_info() || (!g_game->run && (g_recomp_mode != RECOMP_OFF || g_compare))))
@@ -1054,7 +1084,7 @@ static int all_menu_items(MenuItem *out) {
 }
 
 static const char *drop_mod_text(void) {
-  return on_disc() ? "Arraste a pasta do mod ou o .ppf para a janela."
+  return on_disc() ? "Arraste a pasta do mod, o .ppf ou o .xdelta para a janela."
                    : "Arraste a pasta do mod, o .ips ou o .bps para a janela.";
 }
 
@@ -1072,7 +1102,7 @@ static int hub_menu_items(void) {
     if (all[i].key == g_patch_key) {
       MenuItem install = {MENU_ITEM_ACTION, "Instalar mod", NULL, NULL, NULL, 0, ACTION_INSTALL_MOD, NULL,
 #ifdef __ANDROID__
-                          on_disc() ? "Escolha um .zip com a tradução ou o .ppf."
+                          on_disc() ? "Escolha um .zip, um .ppf ou um .xdelta."
                                     : "Escolha um .zip (pacote MSU-1 ou tradução), .ips ou .bps."
 #else
                           drop_mod_text()
@@ -1082,13 +1112,13 @@ static int hub_menu_items(void) {
 #ifdef __ANDROID__
       MenuItem folder = {MENU_ITEM_ACTION, "Instalar mod de uma pasta", NULL, NULL, NULL, 0,
                          ACTION_INSTALL_MOD_FOLDER, NULL,
-                         on_disc() ? "Escolha a pasta com o patch (.ppf)."
+                         on_disc() ? "Escolha a pasta com o patch (.ppf ou .xdelta)."
                                    : "Escolha a pasta com os .pcm (MSU-1) ou o patch (.ips/.bps)."};
       k_hub_menu_items[n++] = folder;
 #endif
 #ifndef __ANDROID__
       MenuItem open = {MENU_ITEM_ACTION, "Abrir pasta de mods", NULL, NULL, NULL, 0, ACTION_OPEN_MODS, NULL,
-                       on_disc() ? "Cada pasta ali dentro é um mod; .ppf soltos também."
+                       on_disc() ? "Cada pasta ali dentro é um mod; .ppf e .xdelta soltos também."
                                  : "Cada pasta ali dentro é um mod; .ips e .bps soltos também."};
       k_hub_menu_items[n++] = open;
 #endif
@@ -1148,7 +1178,7 @@ static bool install_mod(Frontend *fe, const char *path) {
   if (r != MOD_INSTALL_OK) {
     snprintf(g_mod_msg, sizeof(g_mod_msg), "%s",
              tr(r != MOD_INSTALL_NOT_MOD ? "Não foi possível copiar o mod."
-                : on_disc()              ? "Nenhum patch (.ppf) ali."
+                : on_disc()              ? "Nenhum patch (.ppf ou .xdelta) ali."
                                          : "Nada de MSU-1 (.pcm) ou patch (.ips/.bps) ali."));
     return false;
   }
@@ -1648,6 +1678,7 @@ back_to_hub:
     run.draw_hub = from_hub ? hub_behind : NULL;
     run.rom_path = rom_path;
     run.patch_path = g_disc_patch[0] ? g_disc_patch : NULL;
+    run.patch_cache = g_disc_cache;
     run.headless = headless;
     run.pad_path = pad_path;
     run.option_at = g_option_at;

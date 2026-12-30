@@ -111,6 +111,7 @@ static bool state_load(const uint8_t *data, size_t size) {
   if (memcmp(h.magic, STATE_MAGIC, 4) != 0 || h.size > size || h.side > size || size != sizeof(h) + h.size + h.side ||
       !psx_state_import(s_psx, h.version, data + sizeof(h), h.size))
     return false;
+  psx_gen_reset(s_psx);
   bool side = h.side && h.side == s_game->side_size;
   after_load(side ? data + sizeof(h) + h.size : NULL);
   s_hold = !s_psx->host.scene ? 0 : side ? 1 : 2;
@@ -196,6 +197,7 @@ static void rewind_push(void) {
 static bool rewind_pop(void) {
   const uint8_t *b = s_ring ? state_ring_top(s_ring, NULL, NULL) : NULL;
   if (!b) return false;
+  psx_gen_before_restore(s_psx, b + offsetof(Psx, ram));
   memcpy(s_psx, b, PSX_SAVE_BYTES);
   after_load(s_game->side_size ? b + PSX_SAVE_BYTES : NULL);
   state_ring_drop(s_ring);
@@ -223,13 +225,13 @@ static uint16_t pad_buttons(void) {
 /* --- partida --------------------------------------------------------------------------------- */
 
 static PsxDisc *s_disc;
-static PsxBlockFn *s_table;
 
 static void tty(const char *text) { fputs(text, stderr); }
 
-PatchStatus psx_app_check_patch(const char *rom_path, const char *patch_path) {
+PatchStatus psx_app_check_patch(const char *rom_path, const char *patch_path, const char *cache,
+                                PatchProgress progress, void *user) {
   PsxDisc *d = psx_disc_open(rom_path);
-  PatchStatus st = d ? psx_disc_patch(d, patch_path) : PATCH_BAD_FORMAT;
+  PatchStatus st = d ? psx_disc_patch(d, patch_path, cache, progress, user) : PATCH_BAD_FORMAT;
   psx_disc_close(d);
   return st;
 }
@@ -247,7 +249,7 @@ static bool boot(const AppRun *run) {
     LOG("não foi possível abrir o disco %s\n", run->rom_path);
     return false;
   }
-  if (run->patch_path && psx_disc_patch(s_disc, run->patch_path) != PATCH_OK) {
+  if (run->patch_path && psx_disc_patch(s_disc, run->patch_path, run->patch_cache, NULL, NULL) != PATCH_OK) {
     LOG("patch recusado: %s\n", run->patch_path);
     return false;
   }
@@ -259,16 +261,11 @@ static bool boot(const AppRun *run) {
     LOG("o disco não tem um executável\n");
     return false;
   }
-  bool native = s_game->gen_register && !run->interpreted;
-  const size_t table_size = PSX_RAM_SIZE / 4 * sizeof(PsxBlockFn);
-  if (!s_table) s_table = (PsxBlockFn *)malloc(table_size);
-  if (!s_table) return false;
-  memset(s_table, 0, table_size);
-  if (native) s_game->gen_register(s_table);
-  if (s_game->install) s_game->install(s_table);
-  int changed = s_game->gen_code ? psx_gen_check(s_psx, s_game->gen_code, s_table) : 0;
-  if (changed) LOG("%d rotinas mudadas pelo patch ficam no interpretador\n", changed);
-  s_psx->host.native = s_table;
+  bool native = s_game->gen_code && !run->interpreted;
+  if (!psx_gen_attach(s_psx, native ? s_game->gen_code : NULL)) return false;
+  if (s_game->install) s_game->install(psx_gen_table());
+  int dropped = psx_gen_drop_hooks(s_psx);
+  if (dropped) LOG("%d ganchos em rotinas mudadas pelo patch ficam desligados\n", dropped);
   LOG("%s, %s\n", exe, native ? "código recompilado" : "interpretado");
   return true;
 }
@@ -277,6 +274,7 @@ static bool boot(const AppRun *run) {
 static bool reboot(void) {
   psx_reset(s_psx);
   if (!psx_boot_disc(s_psx, NULL, 0)) return false;
+  psx_gen_reset(s_psx);
   after_load(NULL);
   s_hold = 0;
   rewind_clear();
@@ -1014,6 +1012,7 @@ AppResult psx_app_run(const PsxGame *game, const AppRun *run) {
   remap_set_psx(false);
   touch_set_psx(false);
   video_set_pixel_aspect(1.0f, 8.0f / 7.0f);
+  psx_gen_detach(s_psx);
   psx_disc_close(s_disc);
   s_disc = NULL;
   return l.result;
