@@ -170,6 +170,21 @@ Emulação em ms por quadro, no interpretador, sem janela e sem som (média de 6
   | Dark Dizzy, 1º trecho | 6,1 | 9,1 |
 
   O emulador divide a máquina com outros programas, e o primeiro bloco inclui a abertura. Não é a velocidade de um aparelho.
-- Não testado: o Odin, o som, o controle e os 120 fps numa tela de 120 Hz.
+
+### No Odin 2 Portal (30/12/2026)
+
+- APK das 10:49, da `feat/mmx5` já com a emulação nova do SNES (SHA-256 `2152d6f7…e121f4`), instalado às 10:50 por cima do 0.10.0 anterior. Os 53 arquivos de dados ficaram iguais, e o hub abriu com os cinco jogos e as opções de antes. O disco do X5 e o `.xdelta` do Tweaks estão na pasta Download.
+- X5 com o Tweaks, sem janela e sem som: as 12 imagens das três fases são iguais byte a byte às do PC.
+- Emulação em ms por quadro (média de 600 quadros, o maior dos dois blocos):
+
+  | Fase | Código gerado, original | Código gerado, tudo ligado | Interpretador, tudo ligado |
+  |---|---|---|---|
+  | Mattrex, 2º trecho | 2,1 | 3,5 | 5,9 |
+  | Zero Space 4 | 1,8 | 3,0 | 5,4 |
+  | Dark Dizzy, 1º trecho | 2,4 | 4,1 | 6,7 |
+
+  Não inclui o desenho na tela.
+- Numa pasta de teste, não use `chmod -R 770`: tira o setgid, e o `adb` deixa de ler o que o app grava. Use `chmod 2770`.
+- Falta ver a imagem na tela, o som, o controle e os 120 fps.
 
 O ícone do app sai de `tools/art/app_icon.py` (desenho próprio com a fonte pesada do core), que grava os `res/mipmap-*/ic_launcher.png`.

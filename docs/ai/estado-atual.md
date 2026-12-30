@@ -1,6 +1,6 @@
 # Estado atual
 
-**30/12/2026: o X5 entrou no hub, com e sem o mod Mega Man X5 Tweaks** (branch `feat/mmx5`, que sai da `feat/mmx4`; commits locais, sem push). Roda no desktop com as mesmas melhorias do X4, no disco original e com a 1.0 RC3 do mod. Ninguém o jogou do começo ao fim. O resumo está em "X5 no hub", no fim de "Feito"; o motor e o que o mod muda, em docs/context/mmx5-motor.md. O trabalho foi feito num worktree, em scratch/x5/wt, porque havia outra sessão na pasta principal.
+**30/12/2026: o X5 entrou no hub, com e sem o mod Mega Man X5 Tweaks** (branch `feat/mmx5`, que sai da `feat/mmx4`; commits locais, sem push). Roda no desktop e no Android com as mesmas melhorias do X4, no disco original e com a 1.0 RC3 do mod. Ninguém o jogou do começo ao fim. O resumo está em "X5 no hub", no fim de "Feito"; o motor e o que o mod muda, em docs/context/mmx5-motor.md. O trabalho foi feito num worktree, em scratch/x5/wt, porque havia outra sessão na pasta principal.
 
 **29/12/2026: o X4 entrou no hub** (branch `feat/mmx4`, commits locais, sem push). É o primeiro jogo de PlayStation: console e recompilador próprios, sem BIOS, com as melhorias dos outros jogos que se aplicam a ele. Roda no desktop, no emulador do Android e no Odin (testado sem janela); ainda não foi jogado nele nem até o fim. O resumo está em "X4 no hub", no fim de "Feito"; o motor, em docs/context/mmx4-motor.md. O APK com os quatro jogos (29/12, 20:12) foi instalado no Odin às 20:15, com o aval do usuário, e o disco está na pasta Download de lá.
 
@@ -265,7 +265,8 @@ O trabalho da V1 até o segundo retorno do Odin está commitado (e3c8afd e os do
   - **games/common/xps_\***: widescreen, 120 fps, dificuldade, roda, brilho e vibração saíram do X4 e servem aos dois, com uma tabela de endereços por jogo.
   - **Melhorias**, todas desligadas no começo: as do X4. O treino usa as salas de revanche.
   - **Conferido**: a comparação do código gerado com o interpretador, 0 divergências nos dois discos (tabela em mmx5-motor.md); X4 com 1.152 imagens iguais às de antes da mudança para `xps_*`; testes de hardware do ps1-tests com o mesmo resultado de 29/12; widescreen em todas as fases; roda, dificuldade, vibração, salvamento automático e treino nos dois discos; ctest 13/13.
-  - **Android**: no emulador, com o disco e o `.xdelta` escolhidos pelo seletor; 12 imagens iguais byte a byte às do PC (docs/android.md, "Resultados do X5"). Não instalado no Odin.
+  - **Android**: no emulador, com o disco e o `.xdelta` escolhidos pelo seletor; 12 imagens iguais byte a byte às do PC (docs/android.md, "Resultados do X5").
+  - **No Odin (30/12, 10:50)**: com o aval do usuário, APK SHA-256 `2152d6f7…e121f4`, já com a `fix/snes-codigo-gerado-lento` junto (X1 a X3 com 60 de 60 telas e estados iguais aos dela; ctest 15/15). Dados do aparelho iguais depois; a cópia deles e o APK de antes estão em scratch/x5/odin_x5. X5 com o Tweaks e tudo ligado: até 4,1 ms por quadro sem janela, com as imagens iguais às do PC. O disco e o `.xdelta` estão na pasta Download de lá.
   - **Achado no fim e corrigido**: os estados do X4 salvos pela versão de 29/12 eram recusados (tamanho mal calculado na importação). Agora abrem, e há um teste para isso.
 
 ## Resultado atual
@@ -362,7 +363,7 @@ Em 24/12/2026 o usuário decidiu que os três jogos rodam sempre sem a lentidão
 
 ## Próximo passo
 
-0. **X5 (30/12/2026)**: juntar antes a `fix/snes-codigo-gerado-lento`. O APK dela, com o SNES mais rápido, está no Odin desde 30/12, 09:39, e o da `feat/mmx5` sozinho desfaria isso (os dois têm o versionCode 3). A junção só tem conflito em docs/ai/estado-atual.md e docs/android.md. Depois, com o aval do usuário, instalar no Odin e pôr lá o disco do X5 e o `.xdelta`. Jogar o X5 até o fim com o Tweaks, com o X e com o Zero, e anotar o que quebrar.
+0. **X5 (30/12/2026)**: o usuário escolhe no hub do Odin o `Mega Man X5 (USA).bin` e instala o `.xdelta` do Tweaks (Opções do jogo > Mods > Instalar mod), os dois na pasta Download, e confere imagem, som, controle, 120 fps e vibração. Depois da cópia, os dois arquivos podem ser apagados de lá. Jogar o X5 até o fim com o Tweaks, com o X e com o Zero, e anotar o que quebrar.
 0. **Juntar as branches**: `feat/mmx5` sai da `feat/mmx4`. O formato do C gerado mudou: na pasta principal, rodar o recompilador do X4 de novo e o do X5 (docs/build.md, seção 6). A `feat/mmx6`, de outra sessão, partiu do commit fb1dd85 desta branch.
 0. **X4 (29/12/2026)**: o usuário escolhe no hub do Odin o `Mega Man X4 (USA).bin` da pasta Download (depois da cópia, esse arquivo pode ser apagado) e confere som, 120 fps, o controle embutido e a imagem. O hub dele está com as melhorias recomendadas ligadas, então o X4 já abre com elas. Depois, jogar o X4 até o fim com o X e com o Zero e anotar o que quebrar. O X5 veio em seguida (abaixo).
 0. **Emulação de SNES nova (30/12/2026)**: o usuário joga X1, X2 e X3 no Odin com o APK 0.10.0 e confere imagem, som e 120 fps. O custo do quadro do meio dos 120 fps e o gasto de bateria ainda não foram medidos. A `fix/snes-codigo-gerado-lento` já está na `feat/mmx5`.
