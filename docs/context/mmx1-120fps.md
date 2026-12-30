@@ -149,7 +149,20 @@ contas em pixels do jogo usam a imagem comum, a da passada para baixo.
 **Custo no PC.** No SNES, montar a imagem do meio leva de 2,2 a 2,6 vezes o tempo de
 uma passada (3,8 a 4,7 ms, contra 1,6 a 2,1). No X4 o desenho das imagens à parte
 ficou no mesmo tempo de antes, porque cada figura passou a ser calculada uma vez só.
-Falta medir no Odin: cabe uma atualização da tela, 8,3 ms.
+
+**No Odin 2 Portal** (30/12/2026, em janela, com as opções do usuário, 10 s de cada,
+interpretado; uma atualização da tela tem 8,3 ms):
+
+| | Quadro do meio, antes | Agora | Emulação, antes | Agora | Imagens por segundo |
+|---|---|---|---|---|---|
+| X1 | 1,4 e 1,9 ms | 2,4 e 2,7 ms | 3,7 e 5,1 ms | 3,1 e 4,8 ms | 118,7 |
+| X2 | 2,0 e 2,5 ms | 3,4 e 3,6 ms | 4,4 e 6,1 ms | 3,6 e 5,4 ms | 118,7 |
+| X3 | 1,7 ms | 2,4 e 3,3 ms | 4,9 e 5,1 ms | 4,3 e 4,6 ms | 118,7 |
+| X4 | junto da emulação | | 7,6 e 8,0 ms | 8,2 ms | 118,7 |
+
+Cada imagem ficou na tela exatamente uma atualização, nenhuma perdida. 24 imagens do
+meio geradas no aparelho são iguais às do PC. Para comparar o X1, desligue o pacote de
+músicas nos dois lados: ele muda o tempo de carga e atrasa o clarear da tela.
 
 `MMX_HALF_OFF=1` volta ao quadro do meio em pixels inteiros (teste). A direção do
 arredondamento não é a de antes: o código antigo levava a metade para o lado do quadro

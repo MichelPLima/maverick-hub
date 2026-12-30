@@ -188,3 +188,8 @@ Emulação em ms por quadro, no interpretador, sem janela e sem som (média de 6
 - Falta ver a imagem na tela, o som, o controle e os 120 fps.
 
 O ícone do app sai de `tools/art/app_icon.py` (desenho próprio com a fonte pesada do core), que grava os `res/mipmap-*/ic_launcher.png`.
+
+### 120 fps em meios pixels (30/12/2026)
+
+- APK das 12:31, dos seis jogos (SHA-256 `d54cbdee…0ac5fb71`, 132,5 MB com o código gerado do X1 ao X6, em duas ABIs), instalado por cima do das 10:50 com o aval do usuário. Os 53 arquivos de dados ficaram iguais.
+- X1 a X4 em janela, com as opções dele e o som mudo: 118,7 imagens por segundo, nenhuma perdida. As medidas estão em docs/context/mmx1-120fps.md, "Meio pixel".
