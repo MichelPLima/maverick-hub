@@ -137,6 +137,13 @@ if(MMX_BUILD_GAMES)
   set_target_properties(lakesnes_hw PROPERTIES SOURCES "${MMX_LAKESNES_SOURCES}")
   target_include_directories(lakesnes_hw PUBLIC ${CMAKE_SOURCE_DIR}/backends/snes/lakesnes ${CMAKE_SOURCE_DIR}/backends/snes)
 
+  # O bus.c do snesrecomp também é um fork: o original chama getenv a cada byte
+  # escrito pelo código gerado.
+  get_target_property(MMX_SNESRECOMP_SOURCES snesrecomp SOURCES)
+  list(FILTER MMX_SNESRECOMP_SOURCES EXCLUDE REGEX "(^|/)bus\\.c$")
+  list(APPEND MMX_SNESRECOMP_SOURCES ${CMAKE_SOURCE_DIR}/backends/snes/snesrecomp/bus.c)
+  set_target_properties(snesrecomp PROPERTIES SOURCES "${MMX_SNESRECOMP_SOURCES}")
+
   # Apresentação do hub (janela, OpenGL, áudio, entrada), comum a todos os jogos.
   add_library(mmx_frontend STATIC
     core/host/host.c

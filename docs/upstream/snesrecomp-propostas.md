@@ -89,3 +89,13 @@ Cada item traz o problema, o que o projeto faz hoje para contornar e um texto cu
 **Proposta.** Um modo do fallback sem sentinela para chamadas vindas do código gerado, com o critério de fim acima.
 
 > Generated code pushes the return address on the emulated stack before func_table_call_jsr/func_table_call and pops it afterwards. When the callee has no native body, recomp_interp_call pushes a second, sentinel return and interprets, so the callee runs 2-3 bytes deeper than on hardware with a fake return on top. This breaks routines that read inline parameters through the return address and, with a cooperative scheduler, a task that yields inside the interpreted callee saves a stack pointer that doesn't match the ROM. Proposal: for calls from generated code, interpret with the stack as is and stop when an RTS/RTL/RTI (or a hooked native body's simulated return) pops above the entry SP, then hand the entry SP back to the caller. The same rule covers tail calls (JML), where the popped frame is the caller's.
+
+## 10. getenv a cada escrita do código gerado
+
+**Problema.** `bus_write8` (src/bus.c) chama `getenv("SMK_DMASETUP_DEBUG")` a cada byte escrito, só para saber se o diagnóstico está ligado. No Windows, o getenv percorre o ambiente inteiro comparando nome por nome. O interpretador temporizado não passa por `bus_write8`; o código gerado e o fallback dele passam. Medido em 29/12/2026: 17 a 22% das amostras do perfil, e o código gerado saía de 24 a 35% mais caro que o interpretador.
+
+**Contorno no projeto.** backends/snes/snesrecomp/bus.c, um fork do arquivo que lê as três variáveis de diagnóstico uma vez só. O CMakeLists.txt troca o arquivo do submódulo por ele.
+
+**Proposta.** Guardar o resultado do getenv num `static`, como `recomp_tick` já faz no mesmo arquivo.
+
+> bus_write8 calls getenv("SMK_DMASETUP_DEBUG") on every byte written. On Windows getenv scans the whole environment, and this path is only taken by recompiled code (and its interpreter fallback), so in our profiles it cost 17-22% of the frame and made recompiled code slower than the timed interpreter. Proposal: cache the lookup in a static, as recomp_tick in the same file already does.

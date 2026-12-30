@@ -99,6 +99,17 @@ static Intercept s_icpt[ICPT_SIZE];
 static int s_icpt_n;
 static uint8_t s_icpt_filter[0x10000 / 8];
 
+/* Endereços baixos em que o gancho tem algo a fazer: rotinas interceptadas,
+ * yields, saídas, início de tarefa e retomadas. O gancho roda antes de cada
+ * instrução emulada, e fora destes endereços ele só passa adiante. Um bit a
+ * mais só custa a verificação inteira, então nenhum é apagado. */
+static uint8_t s_pc_filter[0x10000 / 8];
+
+static void filter_add(uint32_t pc) {
+  uint16_t lo = (uint16_t)pc;
+  s_pc_filter[lo >> 3] |= (uint8_t)(1u << (lo & 7));
+}
+
 static uint32_t icpt_hash(uint32_t a) {
   a = ((a >> 16) ^ a) * 0x45D9F3Bu;
   a = ((a >> 16) ^ a) * 0x45D9F3Bu;
@@ -133,6 +144,7 @@ void snes_tasks_add_intercept(uint32_t addr, bool is_long, uint8_t entry_mx) {
   }
   uint16_t lo = (uint16_t)addr;
   s_icpt_filter[lo >> 3] |= (uint8_t)(1u << (lo & 7));
+  filter_add(addr);
 }
 
 /* --------------------------------------------------------------------------
@@ -290,6 +302,7 @@ static void job_suspend(Cpu *c, uint32_t target, bool is_exit) {
     uint16_t hi = bus_read8(0x00, (uint16_t)(c->sp + 2));
     j->resume_pc = (target & 0xFF0000u) | (uint16_t)((lo | (hi << 8)) + 1);
     j->resume_sp = (uint16_t)(c->sp + 2);
+    filter_add(j->resume_pc);
     j->state = JOB_SUSPENDED;
   }
   j->saved_mem = c->mem;
@@ -425,7 +438,8 @@ static Intercept *usable_intercept(Cpu *c, uint32_t pc) {
 
 static bool task_hook(Cpu *c) {
   uint32_t pc = ((uint32_t)c->k << 16) | c->pc;
-  trace_check(c, pc);
+  if (s_trap_pc != -1) trace_check(c, pc);
+  if (!(s_pc_filter[c->pc >> 3] & (1u << (c->pc & 7)))) return s_prev_hook ? s_prev_hook(c) : false;
 
   if (s_cur) {
     /* Dentro de uma fiber: quem está executando é o interpretador de fallback. */
@@ -500,12 +514,16 @@ bool snes_tasks_enable(const SnesTaskConfig *cfg) {
   int n = 0;
   for (int i = 0; i < s_cfg.yield_count; i++, n++) {
     s_points[n] = s_cfg.yield_points[i];
+    filter_add(s_points[n]);
     func_table_register(s_points[n], s_stubs[n]);
   }
   for (int i = 0; i < s_cfg.exit_count; i++, n++) {
     s_points[n] = s_cfg.exit_points[i];
+    filter_add(s_points[n]);
     func_table_register(s_points[n], s_stubs[n]);
   }
+
+  filter_add(s_cfg.task_start_pc);
 
   s_prev_hook = g_cpuRecompHook;
   g_cpuRecompHook = task_hook;
