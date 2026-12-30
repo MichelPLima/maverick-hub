@@ -29,7 +29,8 @@ sys.exit(stages.main(stages.Game(
     stages=['Opening', 'Grizzly Slash', 'Dark Dizzy', 'Duff McWhalen', 'Mattrex', 'Squid Adler', 'Izzy Glow',
             'Axle the Red', 'The Skiver', 'Dynamo 1', 'Dynamo 2', '', 'Zero Space 4', '', '', '', 'Zero Space 1',
             'Zero Space 2', 'Zero Space 3', '', '', '', 'Training'],
+    # o mod Tweaks tem um terceiro no Training, que no original é lixo
     checkpoints=[(4, 0), (5, 0), (2, 3), (7, 0), (3, 2), (5, 0), (2, 5), (8, 0), (5, 0), (1, 0), (1, 0), (0, 0),
-                 (22, 0), (0, 0), (0, 0), (0, 0), (4, 0), (4, 0), (3, 0), (0, 0), (0, 0), (0, 0), (3, 0)],
+                 (22, 0), (0, 0), (0, 0), (0, 0), (4, 0), (4, 0), (3, 0), (0, 0), (0, 0), (0, 0), (2, 0)],
     pads={'x': PADS / 'intro.pad', 'zero': PADS / 'intro.pad'},
     warp=3700, start=4950, pokes=pokes)))

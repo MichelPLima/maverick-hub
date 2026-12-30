@@ -30,11 +30,11 @@ import java.util.zip.ZipInputStream;
  * desktop. O hub confere o hash antes de usar.
  *
  * Mods (core/mods): um .zip é extraído para <pasta externa>/import/<nome>, e
- * um patch (.ips, .bps, .ppf) vai para lá com o nome original. O código nativo
+ * um patch (.ips, .bps, .ppf, .xdelta) vai para lá com o nome original. O código nativo
  * reconhece a pasta ou o patch e o move para a pasta de mods do jogo.
  *
  * Pasta de mod (pickFolder, ACTION_OPEN_DOCUMENT_TREE): os arquivos de mod
- * dela e das subpastas (.pcm, .msu, .ips, .bps, .ppf) são copiados para
+ * dela e das subpastas (as extensões de MOD_EXTENSIONS) são copiados para
  * <pasta externa>/import/<nome da pasta> e seguem o mesmo caminho do zip.
  */
 public class HubActivity extends SDLActivity {
@@ -42,7 +42,7 @@ public class HubActivity extends SDLActivity {
     private static final int REQUEST_PICK_FILE = 4201;
     private static final int REQUEST_PICK_FOLDER = 4202;
     /** Arquivos copiados de uma pasta de mod; o resto (ROM, textos) fica. */
-    private static final String[] MOD_EXTENSIONS = { ".pcm", ".msu", ".ips", ".bps", ".ppf" };
+    private static final String[] MOD_EXTENSIONS = { ".pcm", ".msu", ".ips", ".bps", ".ppf", ".xdelta", ".xdelta3" };
     /** ROMs de SNES têm poucos MiB; a imagem de um CD, até uns 900. */
     private static final long ROM_LIMIT = 1L << 30;
     /** Limite da cópia de uma pasta, como no zip: pacotes MSU-1 passam de 1 GiB. */
@@ -170,7 +170,9 @@ public class HubActivity extends SDLActivity {
                         toast(msg("Extraindo o mod...", "Extracting the mod...", "Extrayendo el mod..."));
                         dropped = new File(importRoot(), safeName(stem(name), "mod"));
                         extractZip(in, dropped);
-                    } else if (kind.equals("PATCH") || kind.startsWith("BPS1") || kind.matches("PPF[123]0")) {
+                    } else if (kind.equals("PATCH") || kind.startsWith("BPS1") || kind.matches("PPF[123]0")
+                            || got >= 3 && (head[0] & 0xFF) == 0xD6 && (head[1] & 0xFF) == 0xC3
+                                    && (head[2] & 0xFF) == 0xC4) { // xdelta: "VCD" com o bit 7 ligado
                         dropped = new File(importRoot(), safeName(name, "mod.ips"));
                         copy(in, dropped, 256L << 20);
                     } else {

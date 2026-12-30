@@ -1,9 +1,9 @@
-# Treino de chefes (X1 a X4)
+# Treino de chefes (X1 a X5)
 
 Pedido do usuário em 24/12/2026: escolher o chefe e a arma e ir direto para a
 luta. Código em backends/snes/app/snes_training.c (a máquina de estados) e em
 core/app/training_ui.c (as telas); o que muda por jogo está em `k_training`, em
-`mmxN_game.c`. O X4 usa as mesmas telas e outra máquina: ver "X4", no fim.
+`mmxN_game.c`. O X4 e o X5 usam as mesmas telas e outra máquina: ver o fim.
 
 ## Uso
 
@@ -65,9 +65,9 @@ enquanto dura. F5 e F8 também.
 
 ## X4 (29/12/2026)
 
-games/mmx4/src/mmx4_training.c, sobre backends/psx/app/psx_training.c. Os oito
-chefes das fases, e uma escolha a mais: o X ou o Zero. O Zero não escolhe arma:
-entra com as técnicas.
+games/mmx4/src/mmx4_training.c, sobre backends/psx/app/psx_training.c, que serve
+também ao X5. Os oito chefes das fases, e uma escolha a mais: o X ou o Zero. O Zero não
+escolhe arma: entra com as técnicas.
 
 O caminho é outro. mmx4_start leva o console do liga à fase pelo "Continue" do
 próprio jogo (docs/context/mmx4-motor.md, "Do liga até uma fase"), no último ponto
@@ -79,6 +79,24 @@ Conferido: as 16 lutas (oito chefes, X e Zero) começam e o chefe ataca; vitóri
 derrota, rebobinar na luta, sair para a partida e para o hub. Nenhuma foi jogada à
 mão até o fim.
 
+## X5 (30/12/2026)
+
+games/mmx5/src/mmx5_training.c. Os oito chefes das fases, com o X ou o Zero, no disco
+original e no Tweaks. As lutas são as salas de revanche do fim do jogo, onde a luta
+começa sozinha; os motivos e os endereços estão em docs/context/mmx5-motor.md, "Treino
+de chefes".
+
+- `full`: Fourth Armor (só o X), vida máxima, todas as armas e o chefe da revanche.
+- `none`: sem armadura nem corações, com as armas, e o chefe no nível 1, como para
+  quem o escolhe primeiro.
+
+O estado é guardado quando a barra do chefe começa a encher. O Zero não escolhe arma.
+
+Conferido: os oito chefes no original (X sem itens, Zero completo) e no Tweaks (X
+completo com a Tri-Thunder, Zero sem itens) começam e atacam. Vitória, derrota, nova
+tentativa e arma escolhida, com o Squid Adler nos dois discos e o Duff McWhalen no
+Tweaks. Nenhuma foi jogada à mão até o fim.
+
 Testes: `MMX_TRAINING="quadro:chefe:arma:full|none"` começa nesse quadro
-(chefe e arma pelo nome; no X4, `:X` ou `:Zero` no fim) e `MMX_TRAINING_SHOT=arquivo` captura a tela de
+(chefe e arma pelo nome; no X4 e no X5, `:X` ou `:Zero` no fim) e `MMX_TRAINING_SHOT=arquivo` captura a tela de
 preparação.

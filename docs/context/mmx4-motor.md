@@ -1,9 +1,11 @@
 # X4: console, motor e ganchos das melhorias
 
-Estado em 29/12/2026. Disco base: Mega Man X4 (USA), SLUS-00561,
+Estado em 30/12/2026. Disco base: Mega Man X4 (USA), SLUS-00561,
 games/mmx4/config/rom.toml. É o primeiro jogo de PlayStation do hub: nada do
-motor dos jogos do SNES vale aqui, e o módulo não usa games/common, a não ser a
-tabela de níveis de dificuldade.
+motor dos jogos do SNES vale aqui. O X5 usa o mesmo motor do X4 em outros
+endereços (docs/context/mmx5-motor.md), e o que serve aos dois está em
+`games/common/xps*`; em `games/mmx4/src` ficam os endereços, as tabelas e o que é
+só dele.
 
 Os endereços foram achados com o psx-run (RAM, capturas, trajetos) e conferidos
 com os nomes da decompilação sozud/mmx4 (AGPL-3.0) e do RetroPortingToolKit
@@ -34,16 +36,16 @@ delas.
 
 ## Ganchos
 
-`x4_hook(tabela, endereço, função, &original)` (mmx4_ram.h) troca a entrada de uma
-rotina. O gancho termina com `x4_original`, ou chama a rotina inteira com
-`x4_call` e continua depois. Duas regras:
+`xps_hook(tabela, endereço, função, &original)` (games/common/xps.h) troca a entrada
+de uma rotina. O gancho termina com `xps_original`, ou chama a rotina inteira com
+`xps_call` e continua depois. Duas regras:
 
 - a rotina gerada olha `p->pc` para saber por onde entrar: ele tem que ser o
   endereço dela;
-- depois de um `x4_call`, a0 a a3 já foram mexidos: refaça antes de chamar outra.
+- depois de um `xps_call`, a0 a a3 já foram mexidos: refaça antes de chamar outra.
 
 O que não muda o jogo (observar o quadro, desenhar as margens) fica em
-mmx4_view.c e roda sempre que há imagem à parte. O que muda fica nos outros
+xps_view.c e roda sempre que há imagem à parte. O que muda fica nos outros
 arquivos e só age com a opção ligada.
 
 ## Variáveis
@@ -144,11 +146,11 @@ fps), se é HUD (widescreen) e que código leva no mapa (aprimoramentos visuais)
 
 ## Widescreen
 
-- **Imagem** (mmx4_view.c): o jogo desenha 21 x 16 quadrados de 16 pixels por
+- **Imagem** (xps_view.c): o jogo desenha 21 x 16 quadrados de 16 pixels por
   camada. Os que faltam nas margens são lidos do mapa da fase com a conta que o jogo
   faz ao rolar, e entram na lista de ordenação junto com a camada. Conferência: os
   quadrados da tela original refeitos assim são os do jogo (`psx-run --wide`).
-- **Objetos** (mmx4_wide.c): cinco rotinas respondem "está na tela?" com folgas
+- **Objetos** (xps_wide.c): cinco rotinas respondem "está na tela?" com folgas
   diferentes (0x8002B160, B1E8, B288, B318 e B3C0), mais a dos quadriláteros
   (0x800D46F4). A folga dos lados cresce com a margem.
 - **Surgimento**: 0x80028FEC varre a lista da fase e cria o que está num retângulo.
@@ -177,7 +179,7 @@ do jogo.
 
 ## Dificuldade
 
-mmx4_diff.c, com os níveis de docs/context/mmx1-dificuldade.md.
+mmx4_diff.c e xps_diff.c, com os níveis de docs/context/mmx1-dificuldade.md.
 
 | Rotina | O que faz |
 |---|---|
@@ -191,7 +193,7 @@ golpe só.
 
 ## Roda de armas
 
-mmx4_wheel.c. A troca é do próprio jogo: na rotina que lê L1 e R1 (0x80036F50), o
+xps_wheel.c, com o que é do X4 em mmx4_wheel.c. A troca é do próprio jogo: na rotina que lê L1 e R1 (0x80036F50), o
 pedido entra como "próxima arma" com só a arma pedida disponível. Os tanques repetem
 a tela de pausa, uma unidade a cada dois quadros, na rotina 0x80021340. A roda tem as
 oito armas e o X-Buster, um tanque de vida e o tanque de armas. O Zero só tem os
@@ -214,13 +216,13 @@ mais.
 
 ## Vibração
 
-mmx4_rumble.c olha a RAM depois de cada quadro: dano (também no veículo), tiro meio
+xps_rumble.c, com a tabela de mmx4_rumble.c, olha a RAM depois de cada quadro: dano (também no veículo), tiro meio
 carregado, carregado e de plasma, arma carregada, Nova Strike, morte e explosões.
 
 ## Aprimoramentos visuais
 
 As contas são as dos jogos do SNES (core/video/glow_fx) e a parte comum do PlayStation
-é backends/psx/app/psx_glow. mmx4_glow.c diz o que é cada pixel, por um código de um
+é backends/psx/app/psx_glow. xps_glow.c, com as listas de mmx4_glow.c, diz o que é cada pixel, por um código de um
 byte:
 
 | Código | O que é |
@@ -235,7 +237,7 @@ byte:
   tiros dos inimigos a lista é a dos que não brilham (lâminas, bombas, gelo, mísseis).
   Levantadas com `compare.py --view --extra "--objects pasta/{name}"`, que recorta uma
   imagem de cada tipo que aparece.
-- **Cenário que brilha**: `k_emissive`, por fase, trecho, camada e paleta (0x7900 +).
+- **Cenário que brilha**: `k_scenery`, por fase, trecho, camada e paleta (0x7900 +).
   Os quatro números são luminância mínima, saturação mínima, ganho do brilho e quanto
   ilumina em volta. Para achar uma paleta: `psx-run --vram` e um mapa das que a camada
   usa. A lava tem ganho menor, porque ocupa a tela toda.

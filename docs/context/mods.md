@@ -1,11 +1,12 @@
 # Mods: músicas MSU-1 e traduções
 
-Estado em 29/12/2026. Código comum em core/mods (patch.c: IPS e BPS; ppf.c: PPF;
-mods.c: leitura e instalação da pasta), uso em backends/snes/app/snes_app.c. O
-projeto não traz nenhum mod: o usuário instala os seus.
+Estado em 30/12/2026. Código comum em core/mods (patch.c: IPS e BPS; ppf.c: PPF;
+vcdiff.c e lzma2.c: xdelta; mods.c: leitura e instalação da pasta), uso em
+backends/snes/app/snes_app.c e backends/psx/app/psx_app.c. O projeto não traz nenhum
+mod: o usuário instala os seus.
 
-O que se segue vale para o X1, o X2 e o X3. O X4 é um disco e tem a sua parte no
-fim, "Jogos em disco".
+O que se segue vale para o X1, o X2 e o X3. O X4 e o X5 são discos e têm a sua parte
+em "Jogos em disco".
 
 ## Pasta
 
@@ -50,7 +51,7 @@ Opções do jogo > Mods:
   nativo recebe o caminho como arquivo solto, move para a pasta de mods
   (mesmo disco) e apaga `import`.
 - Android, pasta (`pickFolder`, ACTION_OPEN_DOCUMENT_TREE): os arquivos
-  `.pcm`, `.msu`, `.ips` e `.bps` da pasta e de até 3 níveis de subpastas são
+  `.pcm`, `.msu`, `.ips`, `.bps`, `.ppf` e `.xdelta` da pasta e de até 3 níveis de subpastas são
   copiados para `import/<nome da pasta>` (até 4 GiB), mantendo as subpastas, e
   seguem o caminho do zip. ROMs, textos e o resto ficam de fora. O Android não
   deixa escolher a raiz do armazenamento nem a raiz de Download, só pastas
@@ -80,37 +81,61 @@ programa sai com a mensagem.
   desligá-los ou quebrar o jogo; traduções normalmente só mudam textos e
   fontes.
 
-## Jogos em disco (X4)
+## Jogos em disco (X4 e X5)
 
-A imagem tem 565 MB: não dá para fazer uma cópia mudada dela, como nas ROMs. O
+A imagem passa de 500 MB: não dá para fazer uma cópia mudada dela, como nas ROMs. O
 patch fica por cima do que é lido do disco (`psx_disc_patch`): cada setor passa
 por ele ao entrar no cache, e o arquivo do usuário não é tocado.
 
-- **Formato**: PPF 1, 2 e 3 (core/mods/ppf.c), o usual das traduções de
-  PlayStation, solto, numa pasta ou num .zip (no Android). Os jogos em disco só
-  aceitam .ppf, e os do SNES só .ips e .bps: um arquivo do tipo errado não aparece
-  na lista. O xdelta não é lido: aplique-o no PC e gere um PPF da diferença. Um
-  .bin já mudado é recusado na conferência do disco.
+- **Formatos**: PPF 1, 2 e 3 (core/mods/ppf.c), o usual das traduções de
+  PlayStation, e xdelta (`.xdelta`, `.xdelta3`; core/mods/vcdiff.c), o dos mods
+  grandes. Solto, numa pasta ou num .zip (no Android). Os do SNES só aceitam .ips e
+  .bps: um arquivo do tipo errado não aparece na lista. Um `.7z` não é aberto:
+  extraia o xdelta de dentro dele antes. Um .bin já mudado é recusado na
+  conferência do disco; o que se instala é o patch, sobre o disco original.
+- **xdelta**: ele descreve o disco inteiro e não dá para aplicar só no setor lido.
+  Na primeira vez o hub monta o disco modificado e guarda, em
+  `<dados do usuário>/cache/<jogo>.disc`, só os setores que mudaram. O arquivo é
+  refeito quando o patch muda e pode ser apagado à vontade.
 - **Versão errada**: o PPF 2 e o 3 trazem um pedaço do disco original, e o hub o
   compara antes de abrir o jogo. O PPF 1 não traz nada; aí só o tamanho é
-  conferido.
+  conferido. O xdelta traz a soma de cada parte do resultado, e uma que não bata
+  recusa o mod.
 - **Código recompilado continua ligado.** Cada rotina gerada leva o CRC-32 dos
   trechos que traduz (`psx_gen_check`). Com o executável já na RAM, as rotinas que
   o patch mudou, e os ganchos nelas, saem da tabela e rodam no interpretador; as
-  outras 5.400 seguem nativas. Uma melhoria cujo gancho caiu não age.
-- **Músicas**: não há. A música do X4 é sequenciada, e não existem pacotes MSU-1
-  para ela.
+  outras seguem nativas. Uma melhoria cujo gancho caiu não age.
+- **Músicas**: não há pacotes MSU-1 para esses jogos.
 - `psx-run --patch arquivo` faz o mesmo fora do hub.
 
-Conferido em 29/12/2026 com patches de teste feitos na hora: certo, de outra
+Conferido no X4, em 29/12/2026, com patches de teste feitos na hora: certo, de outra
 versão, com desfazer e com rodapé; as 24 entradas de fase com um patch que muda
 duas rotinas, 0 divergências; instalação pelo seletor do Android. Falta uma
 tradução publicada de verdade.
 
+### Mega Man X5 Tweaks
+
+O mod do acediez (loja dele no Ko-fi) é o primeiro mod publicado que roda aqui, e o X5
+foi feito para funcionar com ele e sem ele. Testado com a 1.0 RC3, de 26/12/2026.
+
+1. Extraia o `.7z` do mod.
+2. Arraste o `.xdelta` para a janela do hub com o X5 escolhido, ou copie-o para
+   `mods/mmx5`. No Android, use Instalar mod.
+3. Em Opções do jogo > Mods > Tradução ou mod, escolha o arquivo (arrastado ou
+   instalado pelo app, ele já vem escolhido). O disco original
+   (*Mega Man X5 (USA)*) continua sendo o escolhido no hub.
+
+O código recompilado do X5 é gerado com o do mod junto (docs/build.md, seção 6), e todas
+as melhorias do hub foram conferidas com ele. Uma versão nova do mod roda sem gerar nada
+de novo: o que ela mudar vai para o interpretador. O que o mod muda no jogo, e o que as
+melhorias tiveram que levar em conta, está em docs/context/mmx5-motor.md.
+
+O disco montado aqui a partir do xdelta tem o mesmo SHA-256 do que o xdelta3 monta.
+
 ## Conferido
 
 - test_mods (ctest): IPS (com repetição, crescendo a ROM, com header,
-  truncado), BPS (as quatro ações, origem errada, patch corrompido), PPF, leitura
+  truncado), BPS (as quatro ações, origem errada, patch corrompido), PPF, xdelta, leitura
   da pasta e instalação.
 - Com a ROM real: um IPS e um BPS que mudam a vida máxima inicial
   (`LDA #$10; STA $1F9A` em $14FE do arquivo) para 8: `MMX_OBJ_TRACE` mostra

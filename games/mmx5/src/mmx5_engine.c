@@ -1,6 +1,7 @@
 /* Ver mmx5_engine.h. Endereços e rotinas: docs/context/mmx5-motor.md. */
 #include "mmx5_engine.h"
 
+#include "mmx5_glow.h"
 #include "mmx5_ram.h"
 #include "psx_scene.h"
 
@@ -18,6 +19,12 @@ static bool front_tiles(const Psx *p) {
   for (uint32_t i = 0; i < 16; i++)
     if (xps_u32(p, to + i * 4u) == 0x31220080u) return true;
   return false;
+}
+
+/* As cúpulas que giram nas salas de Zero Space 4: quatro telas do mapa, uma a
+ * cada dois blocos, e a cúpula que sai por um lado entra pelo outro. */
+static bool backdrop(const Psx *p, uint32_t layer, int x, int y) {
+  return layer == 2 && xps_u8(p, X5_STAGE) == 12 && y >> 8 == 9 && x >= 9 * 256 && x < 17 * 256 && (x & 0x1FF) == 0x100;
 }
 
 static const XpsGame k_engine = {
@@ -54,7 +61,9 @@ static const XpsGame k_engine = {
     .record_lists = X5_RECORD_LISTS,
     .record_end = 0x0F,
     .hud_piece_right = hud_piece_right,
+    .backdrop = backdrop,
     .front_tiles = front_tiles,
+    .glow = &g_mmx5_lights,
 };
 
 void mmx5_engine_install(PsxBlockFn *table) {

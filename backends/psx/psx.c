@@ -119,7 +119,8 @@ void psx_reset(Psx *p) {
   recompute(p);
 }
 
-/* A versão 2 não tinha a porta dos controles: um evento e uma struct a menos. */
+/* A versão 2 não tinha a porta dos controles: um evento e uma struct a menos.
+ * Ela acabava no fim do kernel, e sio0 começa no múltiplo de 8 seguinte. */
 bool psx_state_import(Psx *p, uint32_t version, const uint8_t *data, size_t size) {
   if (version == PSX_STATE_VERSION) {
     if (size != PSX_SAVE_BYTES) return false;
@@ -128,10 +129,10 @@ bool psx_state_import(Psx *p, uint32_t version, const uint8_t *data, size_t size
   }
   const size_t head = offsetof(Psx, ev_time) + PSX_EV_SIO * sizeof(uint64_t);
   const size_t rest = offsetof(Psx, frame_start), tail = offsetof(Psx, sio0) - rest;
-  if (version != 2 || size < head + tail || size - head - tail >= 8) return false;
+  if (version != 2 || size > head + tail || head + tail - size >= 8) return false;
   memcpy(p, data, head);
   p->ev_time[PSX_EV_SIO] = UINT64_MAX;
-  memcpy((uint8_t *)p + rest, data + head, tail);
+  memcpy((uint8_t *)p + rest, data + head, size - head);
   psx_sio_reset(p);
   return true;
 }

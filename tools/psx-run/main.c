@@ -53,6 +53,7 @@
 
 #include "input/pad_script.h"
 #include "mmx4_glow.h"
+#include "mmx5_glow.h"
 #include "mmx4_install.h"
 #include "mmx5_install.h"
 #include "mmx6_install.h"
@@ -232,7 +233,7 @@ typedef struct Game {
   const ObjectList *lists;
 } Game;
 static const Game k_games[] = {{"SLUS_005.61", MMX4_CODE, mmx4_install, &g_mmx4_glow, k_mmx4_lists},
-                               {"SLUS_013.34", MMX5_CODE, mmx5_install, NULL, k_mmx5_lists},
+                               {"SLUS_013.34", MMX5_CODE, mmx5_install, &g_mmx5_glow, k_mmx5_lists},
                                {"SLUS_013.95", MMX6_CODE, mmx6_install, NULL, k_mmx6_lists}};
 static const Game *s_game; /* NULL: outro disco ou um executável solto */
 
@@ -413,7 +414,7 @@ static void vram_png(const Psx *p, const char *path) {
   if (!o) return;
   for (int i = 0; i < PSX_VRAM_W * PSX_VRAM_H; i++) {
     uint16_t c = p->vram[i];
-    o[i * 4] = (uint8_t)((c & 31) << 3);
+    o[i * 4] = (uint8_t)((c & 31) << 3 | c >> 15); /* o bit 15 vai no bit baixo do vermelho */
     o[i * 4 + 1] = (uint8_t)(((c >> 5) & 31) << 3);
     o[i * 4 + 2] = (uint8_t)(((c >> 10) & 31) << 3);
     o[i * 4 + 3] = 255;

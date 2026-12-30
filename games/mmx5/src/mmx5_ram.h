@@ -10,6 +10,7 @@
 #define X5_STAGE (X5_ENGINE + XPS_STAGE)
 #define X5_AREA (X5_ENGINE + XPS_AREA)
 #define X5_CHARACTER (X5_ENGINE + 0x44u) /* 0: X, 1: Zero */
+#define X5_ARMOR_WORN (X5_ENGINE + 0x49u) /* 0 nenhuma, 1 Fourth, 2 Falcon, 3 Gaea, 4 Ultimate */
 /* Estados do jogo, o valor de X5_ENGINE. */
 #define X5_STATE_BASE 3
 #define X5_STATE_SELECT 4 /* escolha de fase */
@@ -18,6 +19,7 @@
 #define X5_STATE_SCENE 0x14 /* cenas da história; 0x13 prepara */
 
 #define X5_GAME_LEVEL 0xA0u /* dificuldade do menu do jogo: 0 fácil, 1 normal, 2 difícil */
+#define X5_BOSS_MAX_HP (X5_ENGINE + 0xA2u)
 
 #define X5_PLAYER 0x8009A0A0u
 #define X5_PLAYER_RIDE 0xD5u /* veículo em que o jogador está; >= 0: nenhum */
@@ -28,6 +30,16 @@
 #define X5_MAIN_OBJECTS 0x80092090u /* inimigos e chefes */
 #define X5_MAIN_COUNT 48u
 #define X5_MAIN_SIZE 0x9Cu
+#define X5_CHARGE_OBJECTS 0x800942A8u /* dois, de 0x50 bytes: o brilho da carga em volta do X */
+#define X5_VISUAL_OBJECTS 0x80094398u /* explosões, poeira, brilhos: não batem em nada */
+#define X5_VISUAL_COUNT 96u
+#define X5_VISUAL_SIZE 0x70u
+#define X5_SHOT_OBJECTS 0x80096D98u /* tiros dos inimigos */
+#define X5_WEAPON_OBJECTS 0x80098120u /* tiros e golpes do jogador */
+#define X5_WEAPON_COUNT 32u
+#define X5_WEAPON_SIZE 0x9Cu
+#define X5_MISC_OBJECTS 0x800D1F40u
+#define X5_QUAD_OBJECTS 0x8009F9A0u /* figuras sem textura: raios, luzes, faixas */
 #define X5_EFFECT_OBJECTS 0x8009E7A0u /* gatilhos e efeitos de fase, nunca desenhados */
 #define X5_EFFECT_COUNT 96u
 #define X5_EFFECT_SIZE 0x30u

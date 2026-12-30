@@ -112,11 +112,11 @@ typedef struct XpsGame {
   /* o que é só de cada jogo */
   bool (*hud_piece_right)(const Psx *p, uint32_t place);
   bool (*screen_only)(const Psx *p); /* o cenário é uma figura do tamanho da tela; NULL: nunca */
+  /* a camada, rolada até (x, y), é um desenho do tamanho da tela cujas beiras
+   * se encaixam: ele se repete nas margens; NULL: nunca */
+  bool (*backdrop)(const Psx *p, uint32_t layer, int x, int y);
   bool (*front_tiles)(const Psx *p); /* bit 0x80 do quadrado põe a camada 0 na frente (mod); NULL: nunca */
-  /* mapa de códigos (backends/psx/app/psx_glow.h); NULL: não há */
-  void (*glow_begin)(const Psx *p, int buf);
-  uint8_t (*glow_object)(const Psx *p, int buf, uint32_t key);
-  uint8_t (*glow_tile)(int buf, uint32_t layer, int front, uint16_t clut);
+  const struct XpsGlowGame *glow; /* o que é luz (xps_glow.h) */
 } XpsGame;
 
 #endif

@@ -50,9 +50,7 @@ static const XpsGame k_engine = {
     .record_end = 0xFF,
     .hud_piece_right = hud_piece_right,
     .screen_only = screen_only,
-    .glow_begin = mmx4_glow_begin,
-    .glow_object = mmx4_glow_object,
-    .glow_tile = mmx4_glow_tile,
+    .glow = &g_mmx4_lights,
 };
 
 /* Holofotes da fase de introdução: outra lista, com o mesmo tipo de

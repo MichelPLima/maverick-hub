@@ -37,7 +37,7 @@ O hub é dividido em quatro camadas.
 
 core: tudo que é comum a todos os jogos. Launcher, seleção e verificação de ROM, opções, renderização (escala, filtros, widescreen, overlay de HUD em resolução nativa, interpolação para 120 fps), áudio com MSU-1, input (touch e gamepad) e save.
 backends: o runtime de cada console. snes primeiro, psx depois.
-games: um módulo por jogo, mais games/common, com o que serve aos jogos do mesmo motor (X1, X2 e X3). Contém a configuração do recompilador (hash da ROM, pontos de entrada, mapa de funções, modos M/X da CPU), os hooks de melhorias e a pasta gen com o C gerado, que nunca vai para o git.
+games: um módulo por jogo, mais games/common, com o que serve aos jogos do mesmo motor (`mmx_*` para o X1, o X2 e o X3; `xps_*` para o X4 e o X5). Contém a configuração do recompilador (hash da ROM, pontos de entrada, mapa de funções, modos M/X da CPU), os hooks de melhorias e a pasta gen com o C gerado, que nunca vai para o git.
 platform: desktop para desenvolver e depurar, android para o produto final.
 
 Fluxo de execução: o usuário escolhe a ROM, o hub verifica o hash, gera ou carrega o código do jogo, o backend inicializa o hardware simulado, o código recompilado roda e o core desenha o quadro aplicando widescreen, filtros e overlay.
@@ -69,13 +69,13 @@ Modo 120 fps por interpolação.
 MSU-1 com faixas remasterizadas fornecidas pelo usuário.
 Filtros: pixel perfect, CRT, scanlines.
 HUD redesenhado em alta resolução: tentado e retirado em 15/12/2026 (sem o rosto do X, as versões ficaram genéricas; ver docs/context/mmx1-hud.md).
-Roda de armas e uso de sub-tank por atalho, sem pausar: feito nos três do SNES em 24/12/2026 e no X4 em 29/12/2026 (docs/context/roda-de-armas.md).
-Save em arquivo no lugar das senhas do X1–X3, mais save states: feito. Desde 24/12/2026, seis lugares e rebobinar (docs/context/mmx1-salvamento.md). O X4 grava o progresso num arquivo próprio e tem também o memory card.
-Treino de chefes: feito nos três do SNES em 24/12/2026 e no X4, com o X e com o Zero, em 29/12/2026 (docs/context/treino-de-chefes.md).
+Roda de armas e uso de sub-tank por atalho, sem pausar: feito nos três do SNES em 24/12/2026, no X4 em 29/12/2026 e no X5 em 30/12/2026 (docs/context/roda-de-armas.md).
+Save em arquivo no lugar das senhas do X1–X3, mais save states: feito. Desde 24/12/2026, seis lugares e rebobinar (docs/context/mmx1-salvamento.md). O X4 e o X5 gravam o progresso num arquivo próprio e têm também o memory card.
+Treino de chefes: feito nos três do SNES em 24/12/2026 e, com o X e com o Zero, no X4 em 29/12/2026 e no X5 em 30/12/2026 (docs/context/treino-de-chefes.md).
 Modo Original / Remaster no hub, remapear botões e vibração: feitos em 24/12/2026 (docs/context/modo-e-controles.md).
 Rastreador de upgrades por fase: feito no X1 em 16/12/2026, dentro do widescreen (os itens que faltam na fase aparecem na margem; docs/context/mmx1-widescreen.md, "Itens da fase"); no X2 e no X3 em 24/12/2026.
 Remoção do limite de sprites por linha (fim do flicker).
-Carregamento rápido: só no X4, onde as telas de carga vêm do disco (docs/context/mmx4-motor.md).
+Carregamento rápido: só no X4 e no X5, onde as telas de carga vêm do disco (docs/context/mmx4-motor.md).
 Remoção do slowdown: feita nos três jogos do SNES. Desde 24/12/2026 já vem ligada e fora do menu (decisão do usuário); `mmxN.slowdown = on` volta ao original.
 Controles touch personalizáveis.
 
@@ -93,4 +93,4 @@ Fica fora da V1: save em arquivo no lugar das senhas, roda de armas por atalho, 
 4. Melhorias do X1: widescreen, MSU-1, filtros, 120 fps e o hub. Com isso fecha a V1. O save em arquivo fica para depois.
 5. Cx4 e X2. (Em 24/12/2026 o X2 roda no desktop com as melhorias do X1; falta jogar no Odin. Ver docs/context/mmx2-motor.md.)
 6. X3. (Em 24/12/2026 roda no desktop com todas as melhorias do X1; falta jogar no Odin. Ver docs/context/mmx3-motor.md.)
-7. Backend PS1 e X4, X5, X6. (Em 29/12/2026 o backend existe e o X4 roda no desktop e no emulador do Android, com as melhorias; falta jogar no Odin. X5 e X6 não começaram. Ver docs/context/mmx4-motor.md.)
+7. Backend PS1 e X4, X5, X6. (Em 29/12/2026 o backend existe e o X4 roda no desktop e no emulador do Android, com as melhorias; falta jogar no Odin. Em 30/12/2026 o X5 roda no desktop com as mesmas melhorias, no disco original e com o mod Tweaks; falta jogar no Odin. Ver docs/context/mmx4-motor.md e mmx5-motor.md.)

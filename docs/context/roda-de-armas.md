@@ -1,10 +1,10 @@
-# Roda de armas (X1 a X4)
+# Roda de armas (X1 a X5)
 
 Pedido do usuário em 24/12/2026, como parte do modo Remaster. Troca de arma e
 sub-tanque sem abrir a pausa. Opção `mmxN.weapon_wheel` (padrão off; menu
 Melhorias > Roda de armas). O desenho está em core/ui/wheel.c. A lógica dos jogos
 do SNES, em games/common/mmx_wheel.c, com os endereços de cada um na tabela
-`k_wheel` de `mmxN_game.c`; a do X4, em games/mmx4/src/mmx4_wheel.c ("X4", no fim).
+`k_wheel` de `mmxN_game.c`; a do X4 e do X5, em games/common/xps_wheel.c (no fim).
 
 ## Uso
 
@@ -88,6 +88,17 @@ barra de vida, da VRAM do momento. Nenhum gráfico fica no repositório.
 - Nos veículos, na pausa, em cenas e diálogos o pedido é ignorado.
 
 Conferido com o X e o Zero, por analógico, teclas e toque, em 4:3 e em widescreen.
+
+## X5 (30/12/2026)
+
+- A lógica é a do X4 (games/common/xps_wheel.c); os endereços, os ícones e a letra no
+  lugar do buster estão em games/mmx5/src/mmx5_wheel.c.
+- O X tem as oito armas. O Zero, no disco original, tem as três dele; no Tweaks ele não
+  troca de arma, e a roda só tem os tanques.
+- **Roda do Tweaks**: o mod tem uma dele no analógico direito. Com a do hub desligada, a
+  alavanca chega ao jogo e a dele funciona. Com a do hub ligada, vale só a do hub.
+
+Conferido com o X e o Zero nos dois discos.
 
 Testes: `MMX_WHEEL_STICK="quadro-quadro:x:y,..."` empurra o analógico e
 `MMX_WHEEL_AT="quadro:vaga,..."` usa o atalho das teclas (100 = sub-tanque).
