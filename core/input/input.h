@@ -12,7 +12,8 @@
  * "righttrigger" são os gatilhos. A tela "Botões" (core/ui/remap) grava essas
  * chaves.
  *
- * O analógico direito é da roda de armas (hub_input_right_stick).
+ * O analógico direito é da roda de armas (hub_input_right_stick); com ela
+ * desligada, vai para o jogo de PlayStation que o usa.
  */
 #ifndef MMX_CORE_INPUT_H
 #define MMX_CORE_INPUT_H
@@ -87,6 +88,8 @@ bool hub_input_bind_down(int bind);
 /* Analógico direito, de -1 a 1 (y para baixo), do controle que mais o empurra
  * ou do botão da roda no controle de toque. */
 void hub_input_right_stick(float *x, float *y);
+/* O analógico direito apertado (R3), se ele não está mapeado para outra coisa. */
+bool hub_input_right_stick_click(void);
 
 /* Mapear um botão: com pad, o próximo botão de controle; sem, a próxima tecla
  * vira INPUT_ACTION_CAPTURED, com o nome para as opções em hub_input_captured.

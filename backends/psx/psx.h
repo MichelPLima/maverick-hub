@@ -239,6 +239,9 @@ typedef struct PsxHost {
   uint8_t *coverage; /* um byte por palavra da RAM: bloco começado ali pelo interpretador */
   bool log_bios, log_cd, log_irq;
   struct PsxScene *scene; /* imagens à parte (widescreen e quadro do meio), ou NULL */
+  /* Alavanca direita do controle 1, x e y (0: no meio). Só chega ao jogo que
+   * põe o controle no modo analógico. */
+  int8_t right_stick[2];
   bool frame_done;
 } PsxHost;
 

@@ -32,7 +32,9 @@ static void pad_reply(const Psx *p, PsxSio *s) {
     if (!s->analog) b |= 1u << PSX_L3 | 1u << PSX_R3;
     s->reply[0] = (uint8_t)b;
     s->reply[1] = (uint8_t)(b >> 8);
-    memset(s->reply + 2, 0x80, 4); /* alavancas no meio */
+    memset(s->reply + 2, 0x80, 4); /* a alavanca esquerda já vem como direcional */
+    s->reply[2] ^= (uint8_t)p->host.right_stick[0];
+    s->reply[3] ^= (uint8_t)p->host.right_stick[1];
   } else if (s->cmd == 0x45) {
     memcpy(s->reply, k_model, 6);
     s->reply[2] = s->analog;

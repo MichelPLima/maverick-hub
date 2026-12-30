@@ -313,6 +313,14 @@ void hub_input_right_stick(float *x, float *y) {
   }
 }
 
+bool hub_input_right_stick_click(void) {
+  for (int b = 0; b < INPUT_BIND_COUNT; b++)
+    if (I.pad[b] == SDL_CONTROLLER_BUTTON_RIGHTSTICK) return false;
+  for (int p = 0; p < MAX_PADS; p++)
+    if (I.pads[p] && SDL_GameControllerGetButton(I.pads[p], SDL_CONTROLLER_BUTTON_RIGHTSTICK)) return true;
+  return false;
+}
+
 #ifdef __ANDROID__
 /* O SDL 2 não vibra os controles do Android pelo SDL_GameControllerRumble; o
  * motor (o do controle embutido ou o do aparelho) aparece como háptico. */

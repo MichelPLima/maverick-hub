@@ -222,6 +222,8 @@ static uint16_t pad_buttons(void) {
   return out;
 }
 
+static int8_t stick_byte(float v) { return (int8_t)(v <= -1 ? -128 : v >= 1 ? 127 : (int)(v * 127)); }
+
 /* --- partida --------------------------------------------------------------------------------- */
 
 static PsxDisc *s_disc;
@@ -856,12 +858,20 @@ static void loop(Loop *l) {
     if (pad_script_count()) buttons = (uint16_t)pad_script_held((int)frame + 1);
     s_psx->buttons[0] = buttons;
     turns++;
-    if (s_game->wheel_update && !rewinding) {
+    s_psx->host.right_stick[0] = s_psx->host.right_stick[1] = 0;
+    if (!rewinding) {
       float wx = 0, wy = 0;
       if (!run->headless) hub_input_right_stick(&wx, &wy);
       int slot = wheel_test(frame, &wx, &wy);
-      if (slot >= 0) s_game->wheel_select(s_psx, slot);
-      s_game->wheel_update(s_psx, wx, wy);
+      if (s_game->wheel_update) {
+        if (slot >= 0) s_game->wheel_select(s_psx, slot);
+        s_game->wheel_update(s_psx, wx, wy);
+      }
+      if (!s_game->wheel_enabled || !s_game->wheel_enabled()) { /* a roda do hub fica com a alavanca */
+        s_psx->host.right_stick[0] = stick_byte(wx);
+        s_psx->host.right_stick[1] = stick_byte(wy);
+        if (!run->headless && hub_input_right_stick_click()) s_psx->buttons[0] |= 1u << PSX_R3;
+      }
     }
 
     Uint64 t0 = SDL_GetPerformanceCounter();
