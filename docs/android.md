@@ -11,7 +11,7 @@ O app Android é o mesmo hub do desktop (core/, backends/ e games/), compilado c
 - Android SDK com `platforms;android-36`, `build-tools;36.x`, `ndk;28.2.13676358` e `cmake;3.31.6` (o caminho vem do `ANDROID_HOME`, ou de `sdk.dir` em platform/android/local.properties, que fica fora do git).
 - JDK 17. O Gradle 8.7 não roda com o JDK 25: aponte o `JAVA_HOME` para o 17 só no comando do build.
 - Gradle 8.7 (o projeto não traz o wrapper). O plugin do Android (AGP 8.5.2) é baixado no primeiro build.
-- Fonte do SDL2 2.32.10 extraída em deps/src/SDL2-2.32.10 (o zip "SDL2-2.32.10.zip" do release no GitHub). Outro lugar: `-Pmmx.sdl2Dir=...` no Gradle.
+- Fonte do SDL2 2.32.10 extraída em deps/src/SDL2-2.32.10 (o zip "SDL2-2.32.10.zip" do release no GitHub). Outro lugar: `-Pmmx.sdl2Dir=...` no Gradle. Num worktree, que não tem a pasta deps, aponte para a da pasta principal: sem isso o Java falha com "package org.libsdl.app does not exist".
 
 ## Compilar
 
@@ -207,7 +207,13 @@ Emulação em ms por quadro, no interpretador, sem janela e sem som (média de 6
 - O mesmo APK, instalado às 12:50 por cima do das 12:31, com o aval do usuário. Os 53 arquivos de dados continuam lá, com os mesmos tamanhos e datas. O hub abre com os seis jogos e acrescentou às opções só as linhas do Remaster do X6.
 - O disco do X6 está na pasta Download, com o SHA-256 conferido, e o usuário já o escolheu no hub.
 - Dois defeitos vistos pelo usuário: o aviso da cópia ficava parado em 0% (o Android não troca o texto de um Toast que já está na tela), e o toque não funcionava no hub, porque lá `input.touch` está em `off` e isso desligava o toque também no hub e nos menus. Corrigidos e conferidos no emulador. O APK novo (SHA-256 `159a382c…a366`) foi instalado às 13:13, com o aval do usuário, e os 53 arquivos de dados continuam iguais; falta abri-lo lá.
+- O APK com o modo Reforma (SHA-256 `ff91a073…f37704`) foi instalado às 16:42, com o aval do usuário, e os 53 arquivos de dados continuam iguais. Falta abri-lo lá.
 - Falta o que depende de jogar: velocidade, som, controle e 120 fps do X6.
+
+### Modo Reforma (30/12/2026, emulador)
+
+- Amazon Area, North Pole Area, Magma Area, Central Museum, Inami Temple e Secret Lab 2, da carga da fase até 1.300 quadros, com o X andando e atirando: as 18 imagens são iguais byte a byte às do PC.
+- "O que muda: antes e agora" abre, avança, volta e fecha pelo toque.
 
 O ícone do app sai de `tools/art/app_icon.py` (desenho próprio com a fonte pesada do core), que grava os `res/mipmap-*/ic_launcher.png`.
 
