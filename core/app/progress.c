@@ -7,6 +7,8 @@
 
 #include "util/fs.h"
 
+#define MAX_TEXT 8192
+
 static void magic(const ProgressFile *f, char *text, size_t n) {
   snprintf(text, n, "maverick-hub %s progresso 1", f->id);
 }
@@ -14,9 +16,9 @@ static void magic(const ProgressFile *f, char *text, size_t n) {
 bool progress_read(const ProgressFile *f, const char *path, uint8_t *v) {
   if (!path[0]) return false;
   size_t size;
-  uint8_t *data = fs_read_all(path, &size, 4096);
+  uint8_t *data = fs_read_all(path, &size, MAX_TEXT);
   if (!data) return false;
-  char text[4097], head[64], key[40];
+  char text[MAX_TEXT + 1], head[64], key[40];
   memcpy(text, data, size);
   text[size] = 0;
   free(data);
@@ -51,7 +53,7 @@ bool progress_write(const ProgressFile *f, const char *path, const uint8_t *v) {
     snprintf(side, sizeof(side), "%s.bak", path);
     fs_copy_file(path, side);
   }
-  char text[2048];
+  char text[MAX_TEXT];
   magic(f, text, sizeof(text));
   size_t n = strlen(text);
   text[n++] = '\n';
@@ -63,7 +65,7 @@ bool progress_write(const ProgressFile *f, const char *path, const uint8_t *v) {
     return false;
   }
   fprintf(stderr, "%s: progresso gravado (", f->id);
-  for (int i = 0; i < f->count; i++) fprintf(stderr, "%s%s=%02X", i ? " " : "", f->names[i], v[i]);
-  fprintf(stderr, ")\n");
+  for (int i = 0; i < f->count && i < 48; i++) fprintf(stderr, "%s%s=%02X", i ? " " : "", f->names[i], v[i]);
+  fprintf(stderr, "%s)\n", f->count > 48 ? "..." : "");
   return true;
 }

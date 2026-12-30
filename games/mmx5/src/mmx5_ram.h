@@ -9,7 +9,13 @@
 #define X5_ENGINE 0x800D1C00u
 #define X5_STAGE (X5_ENGINE + XPS_STAGE)
 #define X5_AREA (X5_ENGINE + XPS_AREA)
-#define X5_PLAYING 0x0A /* valor de X5_ENGINE com a fase em andamento */
+#define X5_CHARACTER (X5_ENGINE + 0x44u) /* 0: X, 1: Zero */
+/* Estados do jogo, o valor de X5_ENGINE. */
+#define X5_STATE_BASE 3
+#define X5_STATE_SELECT 4 /* escolha de fase */
+#define X5_STATE_DATA 7   /* carrega os dados do personagem e segue para a fase */
+#define X5_PLAYING 0x0A   /* fase em andamento */
+#define X5_STATE_SCENE 0x14 /* cenas da história; 0x13 prepara */
 
 #define X5_GAME_LEVEL 0xA0u /* dificuldade do menu do jogo: 0 fácil, 1 normal, 2 difícil */
 

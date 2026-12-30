@@ -13,7 +13,7 @@
 extern "C" {
 #endif
 
-#define PROGRESS_MAX_FIELDS 48
+#define PROGRESS_MAX_FIELDS 352
 
 typedef struct ProgressFile {
   const char *id; /* vai na primeira linha do arquivo */

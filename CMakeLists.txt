@@ -207,7 +207,7 @@ if(MMX_BUILD_GAMES)
     games/mmx4/src/mmx4_game.c games/mmx4/src/mmx4_rumble.c games/mmx4/src/mmx4_save.c
     games/mmx4/src/mmx4_start.c games/mmx4/src/mmx4_training.c games/mmx4/src/mmx4_wheel_view.c
     ${PSX_HOOK_SOURCES}
-    games/mmx5/src/mmx5_game.c)
+    games/mmx5/src/mmx5_game.c games/mmx5/src/mmx5_save.c games/mmx5/src/mmx5_start.c)
   if(ANDROID)
     # O SDLActivity carrega libmain.so e chama SDL_main.
     add_library(maverick-hub SHARED ${MMX_APP_SOURCES})
@@ -296,6 +296,12 @@ if(MMX_BUILD_TESTS)
   target_link_libraries(test_profile PRIVATE mmx_core)
   target_compile_options(test_profile PRIVATE ${MMX_WARNINGS})
   add_test(NAME profile COMMAND test_profile)
+
+  add_executable(test_psx_cpu tests/psx/test_cpu.c)
+  target_include_directories(test_psx_cpu PRIVATE tests/core)
+  target_link_libraries(test_psx_cpu PRIVATE mmx_core mmx_psx)
+  target_compile_options(test_psx_cpu PRIVATE ${MMX_WARNINGS})
+  add_test(NAME psx_cpu COMMAND test_psx_cpu)
 
   if(MMX_BUILD_GAMES)
     add_executable(test_cx4 tests/snes/test_cx4.c)

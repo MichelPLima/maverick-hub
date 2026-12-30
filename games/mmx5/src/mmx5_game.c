@@ -12,6 +12,8 @@
 #include "mmx5_install.h"
 #include "mmx5_ram.h"
 #include "mmx5_rom_toml.h"
+#include "mmx5_save.h"
+#include "mmx5_start.h"
 #include "mmx_diff.h"
 #include "xps_diff.h"
 
@@ -30,6 +32,8 @@ static const MenuItem k_menu[] = {
     {MENU_ITEM_CHOICE, "120 fps", "video.interpolation", k_off_on, k_no_yes, 0, 0, NULL},
     {MENU_ITEM_CHOICE, "Carregamento rápido", "mmx5.fast_load", k_off_on, k_no_yes, 0, 0, NULL,
      "As telas de \"Now Loading\" passam bem mais depressa."},
+    {MENU_ITEM_CHOICE, "Salvamento automático", "mmx5.autosave", k_off_on, k_no_yes, 0, 0, NULL,
+     "Grava o progresso ao pegar um item e ao terminar uma fase."},
 };
 
 /* --- opções ------------------------------------------------------------------- */
@@ -48,7 +52,10 @@ static void init(Psx *p, const Options *o) {
 /* De volta ao hub: a próxima partida começa do zero. */
 static void leave(void) { xps_wide_set(0); }
 
-static void after_load(Psx *p, const uint8_t *side) { xps_view_after_load(p, side); }
+static void after_load(Psx *p, const uint8_t *side) {
+  xps_view_after_load(p, side);
+  mmx5_save_reset();
+}
 
 static bool place(const Psx *p, char *text, size_t n) {
   static const char *const k_stages[] = {
@@ -84,6 +91,14 @@ static PsxGame s_game = {
     .side_save = xps_view_side_save,
     .after_load = after_load,
     .place = place,
+    .save_init = mmx5_save_init,
+    .save_set_auto = mmx5_save_set_auto,
+    .save_after_frame = mmx5_save_after_frame,
+    .save_list = mmx5_save_list,
+    .save_load = mmx5_save_load,
+    .busy = mmx5_start_busy,
+    .drive = mmx5_start_drive,
+    .cancel = mmx5_start_cancel,
 };
 
 static AppResult run(const AppRun *r) {

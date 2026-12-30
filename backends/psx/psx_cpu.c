@@ -172,6 +172,37 @@ static void step(Psx *p, uint32_t pc, uint32_t op, Load *ld) {
   if (dst) r[dst] = val;
 }
 
+/* Um desvio: para onde, se vai, e o registrador do endereço de volta (0:
+ * nenhum). from: o endereço da instrução de atraso, de onde os alvos relativos
+ * contam. false: op não é um desvio. */
+static bool branch(const Psx *p, uint32_t op, uint32_t from, uint32_t *target, bool *taken, uint32_t *link) {
+  const uint32_t *r = p->r;
+  const uint32_t code = op >> 26, fn = op & 63, rs = (op >> 21) & 31, rt = (op >> 16) & 31;
+  *link = 0;
+  if (code == 0 && (fn == 0x08 || fn == 0x09)) {
+    *taken = true;
+    *target = r[rs];
+    if (fn == 0x09) *link = (op >> 11) & 31;
+    return true;
+  }
+  if (code == 2 || code == 3) {
+    *taken = true;
+    *target = (from & 0xF0000000u) | ((op & 0x3FFFFFFu) << 2);
+    if (code == 3) *link = 31;
+    return true;
+  }
+  if (code != 1 && (code < 4 || code > 7)) return false;
+  *target = from + ((uint32_t)(int32_t)(int16_t)op << 2);
+  if (code == 1) {
+    *taken = (rt & 1) ? (int32_t)r[rs] >= 0 : (int32_t)r[rs] < 0;
+    if ((rt & 0x1E) == 0x10) *link = 31;
+  } else if (code == 4) *taken = r[rs] == r[rt];
+  else if (code == 5) *taken = r[rs] != r[rt];
+  else if (code == 6) *taken = (int32_t)r[rs] <= 0;
+  else *taken = (int32_t)r[rs] > 0;
+  return true;
+}
+
 void psx_interp_block(Psx *p) {
   uint32_t *r = p->r;
   uint32_t pc = p->pc;
@@ -179,37 +210,17 @@ void psx_interp_block(Psx *p) {
   p->host.interp_blocks++;
   if (p->host.coverage && (pc & 0x1FFFFFFFu) < PSX_RAM_SIZE) p->host.coverage[(pc & 0x1FFFFFu) >> 2] = 1;
   for (;;) {
-    uint32_t op = psx_rd32(p, pc, 0);
-    uint32_t code = op >> 26, fn = op & 63;
-    uint32_t target = 0, link = 0;
-    bool taken = false;
-    const uint32_t rs = (op >> 21) & 31, rt = (op >> 16) & 31;
+    uint32_t op = psx_rd32(p, pc, 0), target, link;
+    bool taken;
     p->cycles += psx_op_cycles(op);
-    if (code == 0 && (fn == 0x08 || fn == 0x09)) {
-      taken = true;
-      target = r[rs];
-      if (fn == 0x09) link = (op >> 11) & 31;
-    } else if (code == 0 && (fn == 0x0C || fn == 0x0D)) {
+    if (op >> 26 == 0 && ((op & 63) == 0x0C || (op & 63) == 0x0D)) {
       if (ld.reg) r[ld.reg] = ld.val;
       p->pc = pc + 4;
-      if (fn == 0x0C) psx_syscall(p, pc);
+      if ((op & 63) == 0x0C) psx_syscall(p, pc);
       else psx_break(p, pc);
       return;
-    } else if (code == 1) {
-      taken = (rt & 1) ? (int32_t)r[rs] >= 0 : (int32_t)r[rs] < 0;
-      target = pc + 4 + ((uint32_t)(int32_t)(int16_t)op << 2);
-      if ((rt & 0x1E) == 0x10) link = 31;
-    } else if (code == 2 || code == 3) {
-      taken = true;
-      target = ((pc + 4) & 0xF0000000u) | ((op & 0x3FFFFFFu) << 2);
-      if (code == 3) link = 31;
-    } else if (code >= 4 && code <= 7) {
-      target = pc + 4 + ((uint32_t)(int32_t)(int16_t)op << 2);
-      if (code == 4) taken = r[rs] == r[rt];
-      else if (code == 5) taken = r[rs] != r[rt];
-      else if (code == 6) taken = (int32_t)r[rs] <= 0;
-      else taken = (int32_t)r[rs] > 0;
-    } else {
+    }
+    if (!branch(p, op, pc + 4, &target, &taken, &link)) {
       step(p, pc, op, &ld);
       pc += 4;
       continue;
@@ -219,11 +230,21 @@ void psx_interp_block(Psx *p) {
     if (ld.reg) r[ld.reg] = ld.val;
     ld.reg = 0;
     if (link) r[link] = pc + 8;
-    op = psx_rd32(p, pc + 4, 0);
+    uint32_t slot = pc + 4, next = taken ? target : pc + 8;
+    op = psx_rd32(p, slot, 0);
     p->cycles += psx_op_cycles(op);
-    step(p, pc + 4, op, &ld);
+    if (branch(p, op, next, &target, &taken, &link)) {
+      /* Um desvio no lugar da instrução de atraso: a de atraso dele é a
+       * primeira do destino do anterior. */
+      if (link) r[link] = next + 4;
+      slot = next;
+      next = taken ? target : next + 4;
+      op = psx_rd32(p, slot, 0);
+      p->cycles += psx_op_cycles(op);
+    }
+    step(p, slot, op, &ld);
     if (ld.reg) r[ld.reg] = ld.val;
-    p->pc = taken ? target : pc + 8;
+    p->pc = next;
     return;
   }
 }
