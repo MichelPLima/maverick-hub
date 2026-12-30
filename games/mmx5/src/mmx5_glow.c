@@ -8,7 +8,7 @@
 #define END XPS_GLOW_END
 
 /* Tipos que são luz (levantados com psx-run --objects). */
-static const XpsGlowType k_weapon_dark[] = {{7, ALL}, {56, ALL}, {57, ALL}, END}; /* Spike Ball e pedaços */
+static const XpsGlowType k_weapon_dark[] = {{7, ALL}, END}; /* Spike Ball */
 static const XpsGlowType k_shot_dark[] = { /* os tiros são luz, menos estes: mísseis, bombas, pedras, lâminas */
     {4, 1u << 0 | 1u << 2}, {5, ALL}, {7, ALL}, {8, ALL}, {9, ALL}, {23, 0xFFFF}, {28, ALL}, {34, ALL}, END};
 static const XpsGlowType k_visual_lit[] = {
