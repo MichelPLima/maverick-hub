@@ -38,7 +38,7 @@ cmake --build --preset windows-debug      (ou windows-release)
 ctest --preset windows-debug
 ```
 
-Os testes `rom_mmx1`, `rom_mmx2`, `rom_mmx3` e `rom_mmx4` só são registrados se a ROM de cada jogo estiver em `roms/` (no X4, o `.cue` com o `.bin` ao lado).
+Os testes `rom_mmx1` a `rom_mmx5` só são registrados se a ROM de cada jogo estiver em `roms/` (no X4 e no X5, o `.cue` com o `.bin` ao lado).
 
 ## 4. Rodar
 
@@ -49,9 +49,10 @@ build\windows-msvc\Release\maverick-hub.exe "roms\Mega Man X (USA) (Rev 1).sfc"
 build\windows-msvc\Release\maverick-hub.exe "roms\Mega Man X2 (USA).sfc"
 build\windows-msvc\Release\maverick-hub.exe "roms\Mega Man X3 (USA).sfc"
 build\windows-msvc\Release\maverick-hub.exe "roms\Mega Man X4 (USA).cue"
+build\windows-msvc\Release\maverick-hub.exe "roms\Mega Man X5 (USA).cue"
 ```
 
-O jogo é descoberto pelo SHA-256 da ROM, conferido contra os `games/*/config/rom.toml`; `--game mmx1`, `mmx2`, `mmx3` ou `mmx4` escolhe sem depender dela. No X4 serve o `.cue` ou o `.bin`. Sem o caminho da ROM (e sem `--headless`), abre o hub: a ROM pode ser arrastada para a janela e fica guardada nas opções.
+O jogo é descoberto pelo SHA-256 da ROM, conferido contra os `games/*/config/rom.toml`; `--game mmx1` a `mmx5` escolhe sem depender dela. No X4 e no X5 serve o `.cue` ou o `.bin`. Sem o caminho da ROM (e sem `--headless`), abre o hub: a ROM pode ser arrastada para a janela e fica guardada nas opções.
 
 A janela, o vídeo, o áudio e a entrada são do core do hub (core/host, core/video, core/audio, core/input); o snesrecomp roda sempre headless por baixo. No hub, Tab (Y no controle, ou a engrenagem de cada jogo no toque) abre as opções do jogo antes de jogar. No jogo: Esc ou F1 abre o menu de opções (pausa), F2 troca o filtro, F3 a proporção, F11 tela cheia, F12 grava uma captura na pasta de dados do usuário, F5 salva o estado e F8 carrega (no último lugar usado; o menu mostra os seis). Com as opções ligadas: segurar R (L2 no controle) rebobina; as teclas de 0 a 9 trocam de arma, T usa o sub-tanque e o analógico direito abre a roda de armas. No hub, M (X no controle) troca entre Original e Remaster.
 
@@ -59,7 +60,7 @@ A janela, o vídeo, o áudio e a entrada são do core do hub (core/host, core/vi
 
 O arquivo fica na pasta de dados do usuário (`%APPDATA%\maverick-hub\maverick-hub.cfg` no Windows; na primeira vez, o `%APPDATA%\mmx-hub\mmx-hub.cfg` do nome antigo é copiado para lá) e é gravado pelo menu a cada mudança. `--options arquivo` usa outro arquivo; `--set chave=valor` muda uma opção só nesta execução (pode repetir, não grava). Toda melhoria vem desligada, menos uma: os três jogos do SNES rodam sem a lentidão do console (ver `mmx1.slowdown`).
 
-As opções `mmx1.*` da tabela valem para os outros jogos com o nome deles no começo (`mmx2.widescreen`, `mmx3.difficulty`...). As opções são as mesmas nos três jogos do SNES; o que muda no X4 está logo depois da tabela. As faixas do MSU-1 no X2 e no X3 são a música $XX − $11 (de $12 a $31).
+As opções `mmx1.*` da tabela valem para os outros jogos com o nome deles no começo (`mmx2.widescreen`, `mmx3.difficulty`...). As opções são as mesmas nos três jogos do SNES; o que muda no X4 e no X5 está logo depois da tabela. As faixas do MSU-1 no X2 e no X3 são a música $XX − $11 (de $12 a $31).
 
 | Chave | Valores (padrão primeiro) | O que faz |
 |---|---|---|
@@ -109,18 +110,18 @@ As opções `mmx1.*` da tabela valem para os outros jogos com o nome deles no co
 | `custom.*` | | as escolhas do modo Personalizado, guardadas ao trocar para Original ou Remaster (ver `docs/context/modo-e-controles.md`) |
 | `input.touch` | auto, on, off | controle na tela (auto: aparece no Android ou depois de um toque; some com controle ou teclado) |
 | `video.perf_hud` | on, off | painel de desempenho: quadros do jogo por segundo, imagens diferentes por segundo (120 com o 120 fps funcionando), tempo da emulação, taxa da tela |
-| `rom.mmx1` a `rom.mmx4` | | caminho da ROM ou do disco escolhido no hub |
+| `rom.mmx1` a `rom.mmx5` | | caminho da ROM ou do disco escolhido no hub |
 
-No X4 (`mmx4.*`):
+No X4 e no X5 (`mmx4.*`, `mmx5.*`):
 
-- Iguais às do SNES: `widescreen` (com `.extra`, `.bars` e `.hud`), `difficulty`, `autosave`, `weapon_wheel`, `visual.glow`, `.glow_world`, `.charge_aura`, `.scene_light`, `.glow_scenery`, `.depth` e `.x_shadow`, `mods.patch` (só .ppf) e `mods.dir`, `state_slot` e `training.*`, que ganha `.character` (x ou zero).
-- Só dele: `mmx4.fast_load` (off, on) adianta os quadros das telas de carga; menu Melhorias.
-- Não existem nele: `widescreen.items`, `visual.dash_trail`, `slowdown`, `mods.music`, `msu1` e `video.sprite_unlimited`, que são do SNES.
+- Iguais às do SNES: `widescreen` (com `.extra`, `.bars` e `.hud`), `difficulty`, `autosave`, `weapon_wheel`, `visual.glow`, `.glow_world`, `.charge_aura`, `.scene_light`, `.glow_scenery`, `.depth` e `.x_shadow`, `mods.patch` (.ppf ou .xdelta) e `mods.dir`, `state_slot` e `training.*`, que ganha `.character` (x ou zero).
+- Só deles: `fast_load` (off, on) adianta os quadros das telas de carga; menu Melhorias.
+- Não existem neles: `widescreen.items`, `visual.dash_trail`, `slowdown`, `mods.music`, `msu1` e `video.sprite_unlimited`, que são do SNES.
 - `input.kb.*` e `input.pad.*` têm também L2 e R2. Os outros botões usam os nomes do SNES pela posição: B é ✕, A é ○, Y é □ e X é △ (ver `docs/context/modo-e-controles.md`).
 
 Opções:
 
-- `--game mmx1|mmx2|mmx3|mmx4`: escolhe o jogo (sem ela, a ROM diz qual é).
+- `--game mmx1|mmx2|mmx3|mmx4|mmx5`: escolhe o jogo (sem ela, a ROM diz qual é).
 - `--headless`: roda sem janela e sem áudio.
 - `--profile N`: ao sair, lista as N rotinas mais chamadas.
 - `--recomp off|validate|on`: escolhe o uso do código gerado (ver abaixo).
@@ -138,9 +139,9 @@ Opções:
 - `--option-at "quadro:chave=valor[,...]"` (ou `MMX_OPTION_AT`): muda uma opção no quadro dado, pelo mesmo caminho do menu, só nesta execução (não grava no arquivo de opções do usuário; até 17/12/2026 gravava). Cada item leva o próprio quadro: `5600:a=off,5600:b=off`. Testes de ligar e desligar no meio do jogo; funciona no Android pelos argumentos do `am start`.
 - `--options arquivo` e `--set chave=valor`: ver "Opções".
 
-No X4 valem `--headless`, `--pad` (com os nomes dos botões do PlayStation: CROSS, CIRCLE, SQUARE, TRIANGLE, L1, L2, R1, R2...), `--exit-frame`, `--save-state`, `--load-state`, `--shot`, `--window-shot`, `--interp-shot`, `--perf`, `--option-at`, `--options` e `--set`. O código recompilado já vem ligado; `--recomp off` usa o interpretador. `--fibers`, `--profile`, `--compare` e `--recomp-only` são do SNES: a comparação do X4 é feita pelo `psx-run` (seção 6).
+No X4 e no X5 valem `--headless`, `--pad` (com os nomes dos botões do PlayStation: CROSS, CIRCLE, SQUARE, TRIANGLE, L1, L2, R1, R2...), `--exit-frame`, `--save-state`, `--load-state`, `--shot`, `--window-shot`, `--interp-shot`, `--perf`, `--option-at`, `--options` e `--set`. O código recompilado já vem ligado; `--recomp off` usa o interpretador. `--fibers`, `--profile`, `--compare` e `--recomp-only` são do SNES: a comparação deles é feita pelo `psx-run` (seção 6).
 
-Variáveis de depuração (os endereços dos exemplos são do X1; os dos outros estão em docs/context/mmx2-motor.md, mmx3-motor.md e mmx4-motor.md). No X4 valem `MMX_RAM_POKE` e `MMX_RAM_HOLD` (endereço na RAM do PlayStation, em hexa), `MMX_STATE_AT`, `MMX_STATE_DIR`, `MMX_SAVE_PATH`, `MMX_REWIND_AT`, `MMX_WHEEL_*`, `MMX_TRAINING` e `MMX_TRAINING_SHOT`, `MMX_RUMBLE_TRACE`, `MMX_TO_HUB_AT` e as do hub e do menu:
+Variáveis de depuração (os endereços dos exemplos são do X1; os dos outros estão em docs/context/mmx2-motor.md, mmx3-motor.md, mmx4-motor.md e mmx5-motor.md). No X4 e no X5 valem `MMX_RAM_POKE` e `MMX_RAM_HOLD` (endereço na RAM do PlayStation, em hexa), `MMX_STATE_AT`, `MMX_STATE_DIR`, `MMX_SAVE_PATH`, `MMX_REWIND_AT`, `MMX_WHEEL_*`, `MMX_TRAINING` e `MMX_TRAINING_SHOT`, `MMX_RUMBLE_TRACE`, `MMX_TO_HUB_AT` e as do hub e do menu:
 
 - `MMX_SOUND_TRACE=1`: lista os comandos da fila de som e as trocas de música ($7EFFFD).
 - `MMX_VOICE_TRACE=1`: amostra, ganho e volume de cada voz do DSP por quadro.
@@ -151,7 +152,7 @@ Variáveis de depuração (os endereços dos exemplos são do X1; os dos outros 
 - `MMX_PPU_INFO=quadro`: mostra o modo e os registradores dos planos de fundo e dos sprites. Com `MMX_PPU_DUMP=arquivo`, grava nesse quadro a VRAM, a CGRAM, o OAM e o OAM alto, crus. Com a luz no cenário ou o cenário que brilha ligados, grava também `arquivo.maps`: largura e altura (16 bits cada), o mapa das camadas da imagem (0 fundo, 1 a 4 BG1 a BG4, mais 0x40 nos tiles com prioridade, 0x80 | entrada do OAM, 5 tarja) e o índice da CGRAM de cada pixel.
 - `MMX_AUDIO_CAPTURE=arquivo.wav`: no headless, grava o áudio mixado.
 - `MMX_HUB_TEST=arquivo.png` e `MMX_MENU_TEST=1`: capturas do hub e do menu para testes (`MMX_MENU_TEST=N` põe o cursor no item N do menu do jogo; negativo conta do fim). `MMX_HUB_OPTIONS_TEST=N` abre as opções do jogo no hub com o cursor no item N; `MMX_HUB_NOTICE="texto"` põe um recado no rodapé delas.
-- `MMX_HUB_AUTOPLAY=N`: o hub começa o jogo sozinho N vezes (com a ROM já guardada nas opções); `MMX_TO_HUB_AT=quadro` faz "Voltar ao hub" nesse quadro. Juntos testam a ida e a volta. `MMX_HUB_SELECT="0,1"` escolhe o jogo de cada visita (0 é o X1, 1 o X2, 2 o X3, 3 o X4).
+- `MMX_HUB_AUTOPLAY=N`: o hub começa o jogo sozinho N vezes (com a ROM já guardada nas opções); `MMX_TO_HUB_AT=quadro` faz "Voltar ao hub" nesse quadro. Juntos testam a ida e a volta. `MMX_HUB_SELECT="0,1"` escolhe o jogo de cada visita (0 é o X1, 1 o X2, 2 o X3, 3 o X4, 4 o X5).
 - `MMX_OVERCLOCK=N`: com a lentidão desligada (`mmx1.slowdown = off`), troca o fator do overclock (testes).
 - Trajetos gravados em janela: passe `--set mmx1.slowdown=on`. Sem isso as telas carregam mais cedo e o trajeto se perde.
 - `MMX_SAVE_PATH=arquivo` e `MMX_STATE_DIR=pasta/`: lugar do salvamento automático e do save state (testes). Em headless, sem elas, os dois ficam desligados, para não mexer nos do usuário. `MMX_SAVE_LOAD=1` (headless) carrega o salvamento no boot. `MMX_STATE_AT="s:N,l:M,g:K"` salva o estado depois do quadro N, carrega depois do M e carrega o jogo salvo depois do K.
@@ -165,8 +166,8 @@ Variáveis de depuração (os endereços dos exemplos são do X1; os dos outros 
 - `MMX_MENU_SHOT="N:arquivo.png"`: captura a janela na N-ésima volta com o menu aberto e sai. `MMX_HUB_TEST_AT=N`: a captura do `MMX_HUB_TEST` espera N voltas do hub.
 - `MMX_REWIND_AT="a-b,..."`: segura o rebobinar nas voltas a a b (com `game.rewind=on`). `MMX_STATE_AT` aceita o lugar no fim: `s:N:lugar`.
 - `MMX_WHEEL_STICK="quadro-quadro:x:y,..."` e `MMX_WHEEL_AT="quadro:vaga,..."`: roda de armas pelo analógico e pelos atalhos (100 = sub-tanque).
-- `MMX_CARD=arquivo` (X4): lugar do memory card.
-- `MMX_TRAINING="quadro:chefe:arma:full|none"` (no X4, com `:X` ou `:Zero` no fim): começa o treino nesse quadro; `MMX_TRAINING_SHOT=arquivo.png` captura a tela de preparação.
+- `MMX_CARD=arquivo` (X4 e X5): lugar do memory card.
+- `MMX_TRAINING="quadro:chefe:arma:full|none"` (no X4 e no X5, com `:X` ou `:Zero` no fim): começa o treino nesse quadro; `MMX_TRAINING_SHOT=arquivo.png` captura a tela de preparação.
 - `MMX_RUMBLE_TRACE=1`: escreve cada vibração pedida.
 - `MMX_RAM_WATCH="D1,1F7A,..."`: escreve cada mudança desses bytes da WRAM e o PC de quem escreveu (deixa a emulação mais lenta).
 - `MMX_OBJ_TRACE=arquivo`: registra o nascimento e o fim dos objetos (posição em relação à câmera e id) e as mudanças de vida do X (`vidaX`) e dos inimigos (`vidaI`).
@@ -303,16 +304,21 @@ Observações:
 - O validador aceita no máximo 256 rotinas por execução. Acima disso, use `--recomp-range a:b` em execuções separadas.
 - Se o modo `on` travar, faça bisseção com `--recomp-range` para achar a rotina. Se o stderr mostrar `recomp_interp: $XXXXXX exceeded ... pc=80:8097`, a execução saiu dos trilhos e caiu num BRK ou COP: $808097 é a armadilha desses vetores, não o escalonador (ver docs/context/mmx1-escalonador.md). Exclua a rotina no `recomp.toml` (em `yield`, se os chamadores também precisarem sair, ou em `[recomp.exclude]`) e investigue a causa.
 
-## 6. PlayStation (X4)
+## 6. PlayStation (X4 e X5)
 
-O recompilador lê o executável de dentro do disco e traduz todas as rotinas de uma vez: não há profile nem bisseção. O motor e o console estão em `docs/context/mmx4-motor.md`.
+O recompilador lê o executável de dentro do disco e traduz todas as rotinas de uma vez: não há profile nem bisseção. O console e o motor estão em `docs/context/mmx4-motor.md`; o que é só do X5, em `docs/context/mmx5-motor.md`.
 
 ```
 python tools/recompiler/psx_recomp.py games/mmx4/config/recomp.toml --disc "roms/Mega Man X4 (USA).cue" --out games/mmx4/gen
+python tools/recompiler/psx_recomp.py games/mmx5/config/recomp.toml --disc "roms/Mega Man X5 (USA).cue" --mod tweaks="Mega Man X5 Tweaks.xdelta" --out games/mmx5/gen
 cmake --preset windows-msvc && cmake --build --preset windows-release
 ```
 
-Sem `games/mmx4/gen`, o X4 roda no interpretador.
+Sem a pasta `gen` de um jogo, ele roda no interpretador.
+
+O X5 traz código em overlays e tem o mod Tweaks; o recomp.toml dele diz onde está cada um. `--mod nome=arquivo` acrescenta uma versão modificada do disco, a partir do `.xdelta` ou de uma imagem já pronta. As rotinas iguais nos dois saem uma vez só. Sem `--mod` o jogo original fica todo nativo, e com o mod só o que ele não mudou.
+
+**Versão nova do Tweaks**: troque o `.xdelta` no comando. O recompilador avisa que o executável do mod é de outra versão, com o SHA-256 dele, e segue. Se deu certo, ponha esse SHA-256 em `exe_sha256`, em `games/mmx5/config/recomp.toml`; se a tabela de overlays do mod mudou de lugar, os endereços ficam no mesmo arquivo. Depois rode a comparação de todas as fases com `--patch`.
 
 ### psx-run
 
@@ -327,14 +333,24 @@ Com `--load`, a contagem continua do quadro do estado: o segundo exemplo roda 60
 
 `--compare 1` roda cada quadro no interpretador e no código gerado e para na primeira diferença de estado (sai com 3).
 
+Outras que ajudam a estudar um jogo ou um mod:
+
+- `--patch arquivo` aplica um PPF ou xdelta; com `--patch-cache arquivo`, o disco feito do xdelta é guardado e a próxima rodada abre na hora.
+- `--disc-hash 1` escreve o SHA-256 do disco como o jogo o lê, para conferir o patch contra outra ferramenta.
+- `--watch endereço` escreve os bytes a cada mudança, e `--trace endereço`, cada chamada de uma rotina.
+- `--audit 1` confere a cada quadro que as rotinas geradas em uso são as que estão na RAM: serve aos jogos com overlays.
+- `--objects prefixo` recorta cada tipo de objeto que aparece, para o catálogo do brilho.
+
 ### Comparação de todas as fases
 
 ```
 python games/mmx4/scripts/compare.py --who x
 python games/mmx4/scripts/compare.py --who zero
+python games/mmx5/scripts/compare.py --who x
+python games/mmx5/scripts/compare.py --who x --patch "Mega Man X5 Tweaks.xdelta" --cache scratch/tweaks.disc
 ```
 
-Cada caso começa num trecho de uma fase e aperta botões sozinho por 1.500 quadros, com a comparação ligada: 24 casos por personagem, uns 45 segundos cada rodada com 8 em paralelo. Sai com 1 se algum divergir. `--checkpoints all` passa por todos os pontos de retorno; `--view --shots pasta` só grava as telas; `--extra "--wide 53 --mid 1"` liga melhorias.
+Cada caso começa num trecho de uma fase e aperta botões sozinho por 1.500 quadros, com a comparação ligada: 24 casos por personagem no X4, uns 45 segundos cada rodada com 8 em paralelo, e 19 no X5. O que é comum aos dois está em `tools/psx-run/stages.py`. Sai com 1 se algum divergir. `--checkpoints all` passa por todos os pontos de retorno; `--view --shots pasta` só grava as telas; `--extra "--wide 53 --mid 1"` liga melhorias; `--jobs` e `--frames` mudam a carga. Um caso que estoura o tempo numa máquina ocupada conta como falha: repita só ele, com `--only` e menos `--jobs`.
 
 A comparação prova que o código gerado faz o mesmo que o interpretador daqui. Quem confere o console em si são os testes de hardware abaixo.
 

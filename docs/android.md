@@ -2,9 +2,9 @@
 
 O app Android é o mesmo hub do desktop (core/, backends/ e games/), compilado como biblioteca nativa (`libmain.so`) dentro de um projeto Gradle em platform/android. O SDL2 é compilado da fonte (licença zlib) pelo mesmo CMakeLists.txt da raiz.
 
-**O APK leva o código gerado das ROMs** (games/mmx1/gen a games/mmx4/gen, quando existem). Ele serve para uso pessoal, no aparelho de quem tem a ROM, e não pode ser distribuído. Sem o gen de um jogo, ele roda só no interpretador.
+**O APK leva o código gerado das ROMs** (games/mmx1/gen a games/mmx5/gen, quando existem). Ele serve para uso pessoal, no aparelho de quem tem a ROM, e não pode ser distribuído. Sem o gen de um jogo, ele roda só no interpretador.
 
-**APK público (Releases):** compile num clone limpo do repositório, sem nenhuma pasta games/*/gen (o log do CMake tem que dizer "sem código gerado" nos quatro jogos), e suba `versionCode` e `versionName` em platform/android/app/build.gradle.
+**APK público (Releases):** compile num clone limpo do repositório, sem nenhuma pasta games/*/gen (o log do CMake tem que dizer "sem código gerado" nos cinco jogos), e suba `versionCode` e `versionName` em platform/android/app/build.gradle.
 
 ## Pré-requisitos
 
@@ -39,7 +39,8 @@ O identificador do app é `org.maverickhub.app`. Até a v0.1 do Android ele era 
 
 - **Tela**: sempre deitada e em tela cheia. GLES 3.0; os shaders usam `precision highp`.
 - **Escolha da ROM**: tocar no X1 sem ROM abre o seletor de arquivos do sistema (`HubActivity.pickFile`, chamado do C por JNI em `host_request_file`). O arquivo é copiado para a pasta interna do app como `escolhido.tmp` e entregue ao hub como um arquivo arrastado. Se o SHA-256 confere, a cópia passa a se chamar `rom-mmx1.bin` (`host_adopt_file`) e o caminho fica nas opções. Um arquivo errado não apaga a ROM boa escolhida antes, e a cópia recusada é apagada. Um arquivo de outro jogo do hub vai para o jogo dele.
-- **Disco do X4**: escolha o `.bin` (o `.cue` é recusado com um aviso, porque sozinho ele não tem o jogo). A cópia tem 565 MB e fica em `rom-mmx4.bin`; um aviso mostra a porcentagem e depois a conferência. É preciso ter esse espaço livre no aparelho.
+- **Discos do X4 e do X5**: escolha o `.bin` (o `.cue` é recusado com um aviso, porque sozinho ele não tem o jogo). A cópia tem mais de 500 MB e fica em `rom-mmx4.bin` ou `rom-mmx5.bin`; um aviso mostra a porcentagem e depois a conferência. É preciso ter esse espaço livre no aparelho.
+- **Mod do X5 (Tweaks)**: em Instalar mod, escolha o `.xdelta` (extraído do `.7z`) ou um `.zip` com ele. Na primeira vez que o jogo abre com o mod, o disco modificado é montado e ocupa mais 145 MB (docs/context/mods.md).
 - **Pasta de dados**: a pasta externa do app, `Android/data/org.maverickhub.app/files/` (abre pelo USB). Lá ficam o maverick-hub.cfg, as capturas e o MSU-1 (`msu1/mmx1/`). Arquivo posto ali com `adb push` fica do usuário `shell` com permissão 644, e o app (do grupo `ext_data_rw`) não consegue gravar por cima: depois do push, `adb shell chmod 660 <arquivo>`. Foi o que fez o save state falhar ("Não deu pra salvar o estado") em 21/12/2026, com o `mmx1-estado.sav` trocado por adb.
 - **Opções**: gravadas a cada mudança, porque o sistema costuma encerrar o app sem passar pelo fim do main.
 - **Fundo**: ao sair do app, o menu do jogo abre (o jogo já fica parado enquanto o app está no fundo).
@@ -51,7 +52,7 @@ O identificador do app é `org.maverickhub.app`. Até a v0.1 do Android ele era 
 - Direcional à esquerda (8 direções; o dedo que começa nele continua nele até soltar).
 - A, B, X e Y à direita, na posição do controle do SNES. Um toque entre dois botões aperta os dois.
 - L e R nos cantos de cima, Select e Start embaixo no meio, MENU em cima no meio.
-- No X4, os quatro botões trazem os símbolos do PlayStation (✕ ○ □ △) e aparecem também L2 e R2.
+- No X4 e no X5, os quatro botões trazem os símbolos do PlayStation (✕ ○ □ △) e aparecem também L2 e R2.
 - Na tela inicial não há controle: toque num jogo para escolher e toque de novo para jogar.
 - No menu: toque num item para escolher e de novo para mudar o valor ou confirmar. O direcional e A/B também navegam.
 - Opção `input.touch`: `auto` (padrão: aparece no Android, some quando um controle ou teclado é usado e volta no próximo toque), `on` ou `off`. No menu: Controle > Controle na tela.
