@@ -31,7 +31,47 @@ static const XpsGlowPool k_pools[] = {
     {X5_MISC_OBJECTS, 128, 0x60, GLOW_FX, false, k_misc_lit},
 };
 
-static const uint8_t k_near[1][2] = {{0, 0}};
+static const XpsGlowScenery k_scenery[] = {
+    /* Opening: painéis */
+    {0, 0, 0, 0x05, 0x05, {150, 90, 160, 80}},
+    /* Grizzly Slash: lâmpadas e os raios do comboio */
+    {1, 0, 0, 0x01, 0x02, {130, 90, 180, 110}},
+    {1, 0, 0, 0x03, 0x03, {130, 40, 200, 140}},
+    /* Dark Dizzy: lâmpadas, letreiros e estrelas */
+    {2, 0, 0, 0x04, 0x04, {150, 110, 190, 120}},
+    {2, 0, 1, 0x01, 0x02, {120, 70, 130, 0}},
+    {2, 1, 0, 0x05, 0x05, {150, 90, 170, 100}},
+    {2, 1, 0, 0x4E, 0x4E, {150, 90, 170, 90}},
+    {2, 1, 1, 0x00, 0x00, {150, 50, 130, 50}},
+    /* Mattrex: lava e pedra em brasa */
+    {4, 0, 0, 0x80, 0x80, {170, 130, 130, 60}},
+    {4, 0, 1, 0x81, 0x81, {150, 110, 130, 100}},
+    {4, 1, 0, 0x80, 0x80, {170, 130, 130, 60}},
+    {4, 1, 0, 0x8D, 0x8D, {150, 110, 180, 110}},
+    {4, 1, 1, 0x85, 0x85, {170, 120, 120, 100}},
+    /* Squid Adler */
+    {5, 0, 0, 0xC1, 0xC1, {150, 90, 170, 90}},
+    {5, 0, 0, 0x100, 0x100, {120, 90, 180, 110}},
+    {5, 0, 2, 0x45, 0x45, {110, 60, 160, 50}},
+    /* Izzy Glow */
+    {6, 0, 0, 0x03, 0x03, {130, 110, 180, 100}},
+    /* Axle the Red */
+    {7, 0, 0, 0x08, 0x08, {130, 110, 180, 110}},
+    /* The Skiver */
+    {8, 0, 0, 0x00, 0x00, {140, 80, 190, 110}},
+    {8, 0, 0, 0x04, 0x04, {150, 110, 190, 110}},
+    {8, 0, 0, 0x08, 0x08, {190, 150, 150, 80}},
+    {8, 0, 0, 0x40, 0x40, {150, 100, 190, 110}},
+    {8, 0, 0, 0x4A, 0x4A, {190, 110, 150, 70}},
+    /* Zero Space: as linhas dos circuitos */
+    {12, 0, 0, 0x00, 0x00, {130, 60, 150, 70}},
+    {16, 0, 0, 0x00, 0x00, {130, 50, 150, 70}},
+    {17, 0, 0, 0x03, 0x03, {130, 50, 150, 80}},
+};
+
+/* Medido andando pelas fases. */
+static const uint8_t k_near[23][2] = {[2] = {2, 0},  [4] = {0, 2}, [5] = {2, 0}, [6] = {0, 2},  [7] = {2, 0},
+                                      [8] = {2, 0},  [9] = {6, 0}, [10] = {6, 0}, [22] = {6, 0}};
 
 const XpsGlowGame g_mmx5_lights = {
     .engine = X5_ENGINE,
@@ -40,9 +80,11 @@ const XpsGlowGame g_mmx5_lights = {
     .ride = {X5_BIKE, X5_ARMOR},
     .pools = k_pools,
     .pool_count = sizeof(k_pools) / sizeof(k_pools[0]),
+    .scenery = k_scenery,
+    .scenery_count = sizeof(k_scenery) / sizeof(k_scenery[0]),
     .clut = 0x7900,
     .near_layers = k_near,
-    .stages = 0,
+    .stages = 23,
 };
 
 const PsxGlowGame g_mmx5_glow = {"mmx5", xps_glow_info};

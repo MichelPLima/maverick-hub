@@ -403,7 +403,7 @@ static void vram_png(const Psx *p, const char *path) {
   if (!o) return;
   for (int i = 0; i < PSX_VRAM_W * PSX_VRAM_H; i++) {
     uint16_t c = p->vram[i];
-    o[i * 4] = (uint8_t)((c & 31) << 3);
+    o[i * 4] = (uint8_t)((c & 31) << 3 | c >> 15); /* o bit 15 vai no bit baixo do vermelho */
     o[i * 4 + 1] = (uint8_t)(((c >> 5) & 31) << 3);
     o[i * 4 + 2] = (uint8_t)(((c >> 10) & 31) << 3);
     o[i * 4 + 3] = 255;

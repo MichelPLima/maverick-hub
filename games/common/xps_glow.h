@@ -32,7 +32,7 @@ typedef struct XpsGlowPool {
 /* Paletas do cenário que são luz: lava, lâmpadas, janelas, letreiros. */
 typedef struct XpsGlowScenery {
   uint8_t stage, area, layer;
-  uint8_t clut, clut_end; /* a partir de XpsGlowGame.clut; a última também vale */
+  uint16_t clut, clut_end; /* a partir de XpsGlowGame.clut; a última também vale */
   PsxGlowScenery light;
 } XpsGlowScenery;
 
