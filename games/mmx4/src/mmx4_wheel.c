@@ -26,13 +26,13 @@ static const char *weapon_name(const Psx *p, int weapon) {
 /* O HUD mostra a arma da vez com as cores que ela dá ao X (menos a Soul
  * Body): as das outras estão no banco de paletas do jogador. */
 static XpsWheelIcon weapon_icon(const Psx *p, int weapon) {
-  if (weapon == 3) return (XpsWheelIcon){0x51, 6, 0};
-  return (XpsWheelIcon){0x4Eu + (uint32_t)weapon, 5, x4_u32(p, 0x1F800024u) + (uint32_t)weapon * 0x80};
+  if (weapon == 3) return (XpsWheelIcon){0x51, 6, 0, false};
+  return (XpsWheelIcon){0x4Eu + (uint32_t)weapon, 5, x4_u32(p, 0x1F800024u) + (uint32_t)weapon * 0x80, false};
 }
 
 static void buster_icon(const Psx *p, uint32_t *icon) { /* o X no pé da barra de vida */
   static uint32_t canvas[XPS_WHEEL_CANVAS * XPS_WHEEL_CANVAS];
-  xps_wheel_hud_piece(p, (XpsWheelIcon){0x45, 0, 0}, canvas);
+  xps_wheel_hud_piece(p, (XpsWheelIcon){0x45, 0, 0, false}, canvas);
   xps_wheel_put_center(icon, canvas, 17, 58, 30, 63);
 }
 

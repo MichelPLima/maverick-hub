@@ -33,26 +33,12 @@ static const char *weapon_name(const Psx *p, int weapon) {
 
 static XpsWheelIcon weapon_icon(const Psx *p, int weapon) {
   uint32_t row = xps_u8(p, X5_PLAYER + 2) ? 8 : 0;
-  return (XpsWheelIcon){xps_u8(p, HUD_ICONS + row + (uint32_t)weapon - 1), ICON_PLACE, 0};
+  return (XpsWheelIcon){xps_u8(p, HUD_ICONS + row + (uint32_t)weapon - 1), ICON_PLACE, 0, false};
 }
 
-/* O emblema do HUD muda de lugar com o mod: a letra é nossa, com as cores dos
- * ícones (azuis com o X, vermelhas com o Zero). */
+/* O emblema do HUD muda de lugar com o mod: a letra é nossa. */
 static void buster_icon(const Psx *p, uint32_t *icon) {
-  static const char *const k_letters[2][10] = {
-      {"###......###", ".###....###.", "..###..###..", "...######...", "....####....", "....####....", "...######...",
-       "..###..###..", ".###....###.", "###......###"},
-      {"############", "############", ".......####.", "......####..", ".....####...", "...####.....", "..####......",
-       ".####.......", "############", "############"}};
-  const char *const *letter = k_letters[xps_u8(p, X5_PLAYER + 2) != 0];
-  uint32_t clut = xps_u16(p, X5_HUD_PLACES + ICON_PLACE * 6 + 4);
-  const uint16_t *colors = &p->vram[(clut >> 6 & 511) * PSX_VRAM_W + (clut & 63) * 16];
-  for (int y = 0; y < 10; y++)
-    for (int x = 0; x < 12; x++)
-      if (letter[y][x] == '#') {
-        uint32_t c = colors[1 + y / 4], r = c & 31, g = c >> 5 & 31, b = c >> 10 & 31;
-        icon[(y + 2) * WHEEL_ICON + x + 2] = r << 3 | g << 11 | b << 19 | 0xFF000000u;
-      }
+  xps_wheel_letter(p, ICON_PLACE, xps_u8(p, X5_PLAYER + 2) != 0, icon);
 }
 
 static const XpsWheelGame k_game = {

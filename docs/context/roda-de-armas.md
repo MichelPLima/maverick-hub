@@ -1,10 +1,10 @@
-# Roda de armas (X1 a X5)
+# Roda de armas (X1 a X6)
 
 Pedido do usuário em 24/12/2026, como parte do modo Remaster. Troca de arma e
 sub-tanque sem abrir a pausa. Opção `mmxN.weapon_wheel` (padrão off; menu
 Melhorias > Roda de armas). O desenho está em core/ui/wheel.c. A lógica dos jogos
 do SNES, em games/common/mmx_wheel.c, com os endereços de cada um na tabela
-`k_wheel` de `mmxN_game.c`; a do X4 e do X5, em games/common/xps_wheel.c (no fim).
+`k_wheel` de `mmxN_game.c`; a do X4, do X5 e do X6, em games/common/xps_wheel.c (no fim).
 
 ## Uso
 
@@ -99,6 +99,16 @@ Conferido com o X e o Zero, por analógico, teclas e toque, em 4:3 e em widescre
   alavanca chega ao jogo e a dele funciona. Com a do hub ligada, vale só a do hub.
 
 Conferido com o X e o Zero nos dois discos.
+
+## X6 (30/12/2026)
+
+- A lógica é a mesma; o que é do X6 está em games/mmx6/src/mmx6_wheel.c. A procura do
+  jogo não dá a volta, então a troca parte sempre do tiro normal.
+- O X tem as oito armas. O Zero escolhe cinco: Hyoroga, Rakukojin, Yammar Option,
+  Guard Shell e Rekkoha. As outras técnicas dele saem por comando, sem escolher.
+- O Giga Attack das armaduras tem botão próprio (R2) e por isso não está na roda.
+
+Conferido com o X e o Zero, no hub.
 
 Testes: `MMX_WHEEL_STICK="quadro-quadro:x:y,..."` empurra o analógico e
 `MMX_WHEEL_AT="quadro:vaga,..."` usa o atalho das teclas (100 = sub-tanque).

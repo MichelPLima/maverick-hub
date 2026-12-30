@@ -146,14 +146,15 @@ static uint32_t rgb15(uint32_t v) {
  * número do desenho, a paleta e a posição. */
 void xps_wheel_hud_piece(const Psx *p, XpsWheelIcon icon, uint32_t out[CANVAS * CANVAS]) {
   memset(out, 0, CANVAS * CANVAS * sizeof(uint32_t));
-  uint32_t archive = xps_u32(p, 0x1F80001Cu), list = archive + xps_u32(p, archive + 4);
+  uint32_t archive = xps_u32(p, icon.weapon_sheet ? 0x1F80003Cu : 0x1F80001Cu);
+  uint32_t list = archive + xps_u32(p, archive + (icon.weapon_sheet ? 0 : 4));
   uint32_t count = xps_u16(p, list + icon.piece * 4), at = list + xps_u16(p, list + icon.piece * 4 + 2) * 4u;
   uint32_t clut0 = xps_u16(p, G->hud_places + icon.place * 6 + 4);
   if (count > 32) return; /* o HUD não está na memória */
   for (uint32_t i = 0; i < count; i++, at += 4) {
     uint32_t flags = xps_u8(p, at), tile = xps_u8(p, at + 1) | (flags & 3) << 8;
     int dx = (int8_t)xps_u8(p, at + 2) + CANVAS / 2, dy = (int8_t)xps_u8(p, at + 3) + CANVAS / 2;
-    uint32_t v = tile / 80 * 256 + tile % 80 + 0x5B0, page = v >> 8, clut = clut0 + (flags >> 2 & 3);
+    uint32_t v = icon.weapon_sheet ? tile + 0x1E00 : tile / 80 * 256 + tile % 80 + 0x5B0, page = v >> 8, clut = clut0 + (flags >> 2 & 3);
     uint32_t px = (page & 15) * 64 + (v & 15) * 4, py = (page >> 4 & 1) * 256 + (v & 0xF0);
     const uint16_t *shown = &p->vram[(clut >> 6 & 511) * PSX_VRAM_W + (clut & 63) * 16];
     for (int y = 0; y < 16; y++)
@@ -178,6 +179,25 @@ void xps_wheel_put_center(uint32_t *out, const uint32_t *canvas, int x0, int y0,
       uint32_t c = canvas[sy * CANVAS + sx];
       if (c) out[y * WHEEL_ICON + x] = c;
     }
+}
+
+/* Um X ou um Z com as cores dos ícones desse lugar do HUD (azuis com o X,
+ * vermelhas com o Zero). */
+void xps_wheel_letter(const Psx *p, uint32_t place, bool zero, uint32_t *icon) {
+  static const char *const k_letters[2][10] = {
+      {"###......###", ".###....###.", "..###..###..", "...######...", "....####....", "....####....", "...######...",
+       "..###..###..", ".###....###.", "###......###"},
+      {"############", "############", ".......####.", "......####..", ".....####...", "...####.....", "..####......",
+       ".####.......", "############", "############"}};
+  const char *const *letter = k_letters[zero];
+  uint32_t clut = xps_u16(p, G->hud_places + place * 6 + 4);
+  const uint16_t *colors = &p->vram[(clut >> 6 & 511) * PSX_VRAM_W + (clut & 63) * 16];
+  for (int y = 0; y < 10; y++)
+    for (int x = 0; x < 12; x++)
+      if (letter[y][x] == '#') {
+        uint32_t c = colors[1 + y / 4], r = c & 31, g = c >> 5 & 31, b = c >> 10 & 31;
+        icon[(y + 2) * WHEEL_ICON + x + 2] = r << 3 | g << 11 | b << 19 | 0xFF000000u;
+      }
 }
 
 /* --- tanques ----------------------------------------------------------------------- */

@@ -1,5 +1,5 @@
 /*
- * Roda de armas do X4 e do X5: troca de arma e tanques sem pausar. A roda em
+ * Roda de armas do X4 ao X6: troca de arma e tanques sem pausar. A roda em
  * si é de core/ui/wheel.h; o desenho com os ícones do jogo, de
  * xps_wheel_view.c. O que muda de um jogo para o outro está num XpsWheelGame
  * (games/<jogo>/src/<jogo>_wheel.c).
@@ -24,6 +24,7 @@ enum {
  * das cores, ou 0 para as que estão na VRAM. */
 typedef struct XpsWheelIcon {
   uint32_t piece, place, colors;
+  bool weapon_sheet; /* X6: as peças das armas ficam num arquivo e numa página só delas */
 } XpsWheelIcon;
 
 typedef struct XpsWheelGame {
@@ -69,6 +70,8 @@ void xps_wheel_request(const Psx *p, int slot);
 #define XPS_WHEEL_CANVAS 64
 void xps_wheel_hud_piece(const Psx *p, XpsWheelIcon icon, uint32_t canvas[XPS_WHEEL_CANVAS * XPS_WHEEL_CANVAS]);
 void xps_wheel_put_center(uint32_t *icon, const uint32_t *canvas, int x0, int y0, int x1, int y1);
+/* Também para o buster_icon: um X ou um Z com as cores de um lugar do HUD. */
+void xps_wheel_letter(const Psx *p, uint32_t place, bool zero, uint32_t *icon);
 
 /* --- na tela (xps_wheel_view.c) ----------------------------------------------------- */
 

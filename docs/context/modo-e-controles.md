@@ -13,7 +13,7 @@ vez as melhorias recomendadas de todos os jogos. Também está no menu de opçõ
 - Remaster: widescreen com os itens da fase, 120 fps, sprites sem limite,
   salvamento automático, roda de armas e os aprimoramentos visuais (brilho dos
   tiros e dos inimigos, aura da carga, rastro do dash, luz no cenário, cenário
-  que brilha, profundidade e sombra do X). No X4 e no X5 entra também o
+  que brilha, profundidade e sombra do X). Do X4 ao X6 entra também o
   carregamento rápido.
 - Personalizado: aparece quando alguém muda uma dessas opções à mão. Ao trocar
   de modo, as escolhas ficam guardadas em `custom.*`, e a chave passa a ter três
@@ -36,7 +36,7 @@ linha espera a tecla ou o botão por 6 segundos; Esc cancela. Se ele já está e
 outra ação, as duas trocam. "Restaurar os padrões" vale para as duas
 colunas.
 
-No X4 e no X5 a tela mostra os nomes e os símbolos do PlayStation e mais duas linhas,
+Do X4 ao X6 a tela mostra os nomes e os símbolos do PlayStation e mais duas linhas,
 L2 e R2 (`input.kb.L2`, `input.pad.R2`...). As outras são as mesmas opções dos
 jogos do SNES, pela posição no controle: B é ✕, A é ○, Y é □ e X é △. O
 rebobinar usa o L2 do controle por padrão; quem quiser o L2 do jogo troca um dos

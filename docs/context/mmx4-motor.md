@@ -159,6 +159,12 @@ fps), se é HUD (widescreen) e que código leva no mapa (aprimoramentos visuais)
   Os holofotes da Sky Lagoon têm lista própria (0x800B6EB4).
 - **Tarja**: colunas pretas onde o mapa acaba, além dos limites da câmera e ao lado
   da torre da Bio Laboratory, que é uma figura da largura da tela original.
+- **Fundo que acaba antes** (`find_ends`): o fundo anda mais devagar que o cenário e o
+  mapa dele acaba antes. No começo de quase toda fase do X4, do X5 e do X6 as margens
+  mostravam o vazio, com até 64 pixels. Agora ele continua espelhado até a beira.
+  Condições: a camada anda em outro passo que a 0, cobre a metade da tela original desse
+  lado, o mapa da fase chega até ali e não há outro fundo atrás. No mesmo lugar da lista
+  de ordenação, a camada de número maior fica atrás.
 - **HUD** na beira da tela larga; `mmx4.widescreen.hud = center` devolve ao lugar.
 
 A janela em 16:9 pede 53 pixels de cada lado.

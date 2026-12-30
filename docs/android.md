@@ -2,9 +2,9 @@
 
 O app Android é o mesmo hub do desktop (core/, backends/ e games/), compilado como biblioteca nativa (`libmain.so`) dentro de um projeto Gradle em platform/android. O SDL2 é compilado da fonte (licença zlib) pelo mesmo CMakeLists.txt da raiz.
 
-**O APK leva o código gerado das ROMs** (games/mmx1/gen a games/mmx5/gen, quando existem). Ele serve para uso pessoal, no aparelho de quem tem a ROM, e não pode ser distribuído. Sem o gen de um jogo, ele roda só no interpretador.
+**O APK leva o código gerado das ROMs** (games/mmx1/gen a games/mmx6/gen, quando existem). Ele serve para uso pessoal, no aparelho de quem tem a ROM, e não pode ser distribuído. Sem o gen de um jogo, ele roda só no interpretador.
 
-**APK público (Releases):** compile num clone limpo do repositório, sem nenhuma pasta games/*/gen (o log do CMake tem que dizer "sem código gerado" nos cinco jogos), e suba `versionCode` e `versionName` em platform/android/app/build.gradle.
+**APK público (Releases):** compile num clone limpo do repositório, sem nenhuma pasta games/*/gen (o log do CMake tem que dizer "sem código gerado" nos seis jogos), e suba `versionCode` e `versionName` em platform/android/app/build.gradle.
 
 ## Pré-requisitos
 
@@ -39,7 +39,7 @@ O identificador do app é `org.maverickhub.app`. Até a v0.1 do Android ele era 
 
 - **Tela**: sempre deitada e em tela cheia. GLES 3.0; os shaders usam `precision highp`.
 - **Escolha da ROM**: tocar no X1 sem ROM abre o seletor de arquivos do sistema (`HubActivity.pickFile`, chamado do C por JNI em `host_request_file`). O arquivo é copiado para a pasta interna do app como `escolhido.tmp` e entregue ao hub como um arquivo arrastado. Se o SHA-256 confere, a cópia passa a se chamar `rom-mmx1.bin` (`host_adopt_file`) e o caminho fica nas opções. Um arquivo errado não apaga a ROM boa escolhida antes, e a cópia recusada é apagada. Um arquivo de outro jogo do hub vai para o jogo dele.
-- **Discos do X4 e do X5**: escolha o `.bin` (o `.cue` é recusado com um aviso, porque sozinho ele não tem o jogo). A cópia tem mais de 500 MB e fica em `rom-mmx4.bin` ou `rom-mmx5.bin`; um aviso mostra a porcentagem e depois a conferência. É preciso ter esse espaço livre no aparelho.
+- **Discos do X4, do X5 e do X6**: escolha o `.bin` (o `.cue` é recusado com um aviso, porque sozinho ele não tem o jogo). A cópia tem mais de 500 MB e fica em `rom-mmx4.bin`, `rom-mmx5.bin` ou `rom-mmx6.bin`; um aviso mostra a porcentagem e depois a conferência. É preciso ter esse espaço livre no aparelho.
 - **Mod do X5 (Tweaks)**: em Instalar mod, escolha o `.xdelta` (extraído do `.7z`) ou um `.zip` com ele. Na primeira vez que o jogo abre com o mod, o disco modificado é montado e ocupa mais 145 MB (docs/context/mods.md).
 - **Pasta de dados**: a pasta externa do app, `Android/data/org.maverickhub.app/files/` (abre pelo USB). Lá ficam o maverick-hub.cfg, as capturas e o MSU-1 (`msu1/mmx1/`). Arquivo posto ali com `adb push` fica do usuário `shell` com permissão 644, e o app (do grupo `ext_data_rw`) não consegue gravar por cima: depois do push, `adb shell chmod 660 <arquivo>`. Foi o que fez o save state falhar ("Não deu pra salvar o estado") em 21/12/2026, com o `mmx1-estado.sav` trocado por adb.
 - **Opções**: gravadas a cada mudança, porque o sistema costuma encerrar o app sem passar pelo fim do main.
@@ -52,7 +52,7 @@ O identificador do app é `org.maverickhub.app`. Até a v0.1 do Android ele era 
 - Direcional à esquerda (8 direções; o dedo que começa nele continua nele até soltar).
 - A, B, X e Y à direita, na posição do controle do SNES. Um toque entre dois botões aperta os dois.
 - L e R nos cantos de cima, Select e Start embaixo no meio, MENU em cima no meio.
-- No X4 e no X5, os quatro botões trazem os símbolos do PlayStation (✕ ○ □ △) e aparecem também L2 e R2.
+- Do X4 ao X6, os quatro botões trazem os símbolos do PlayStation (✕ ○ □ △) e aparecem também L2 e R2.
 - Na tela inicial não há controle: toque num jogo para escolher e toque de novo para jogar.
 - No menu: toque num item para escolher e de novo para mudar o valor ou confirmar. O direcional e A/B também navegam.
 - Opção `input.touch`: `auto` (padrão: aparece no Android, some quando um controle ou teclado é usado e volta no próximo toque), `on` ou `off`. No menu: Controle > Controle na tela.
@@ -154,6 +154,23 @@ adb shell am start -n org.maverickhub.app/.HubActivity --es args "'--recomp on -
   | Dark Dizzy, 1º trecho | 6,1 | 9,1 |
 
   O emulador divide a máquina com outros programas, e o primeiro bloco inclui a abertura. Não é a velocidade de um aparelho.
+- Não testado: o Odin, o som, o controle e os 120 fps numa tela de 120 Hz.
+
+## Resultados do X6 (30/12/2026, emulador x86_64, Android 14)
+
+- APK release com os seis jogos, de 30/12, 12:10, SHA-256 `0abfdcb2…918e947a`: 122 MB, em duas ABIs.
+- O disco foi escolhido pelo seletor do sistema. A cópia e a conferência levaram uns 10 segundos.
+- Com o Remaster ligado, vistos na tela: abertura, começo da Blizzard Wolfang em widescreen, controles de toque com os símbolos do PlayStation, roda de armas pelo botão de toque e menu de opções em inglês, o idioma do sistema.
+- Estados salvos no PC abrem no Android. Três fases (North Pole Area, Central Museum e Inami Temple), 1.210 quadros cada, no original e com tudo ligado: as 18 imagens (dois quadros e um quadro do meio de cada) são iguais byte a byte às do PC.
+- Emulação sem janela, com o código gerado, em ms por quadro (média de 600 quadros, o maior dos dois blocos). A medição é do APK das 11:37, anterior ao fundo espelhado nas margens, que no PC não custa tempo:
+
+  | Fase | Original | Tudo ligado |
+  |---|---|---|
+  | North Pole Area | 5,4 | 6,6 |
+  | Central Museum | 4,9 | 5,3 |
+  | Inami Temple | 5,9 | 7,2 |
+
+  Não é a velocidade de um aparelho. Entre uma medição e outra o número variou até 40%, conforme a carga da máquina.
 - Não testado: o Odin, o som, o controle e os 120 fps numa tela de 120 Hz.
 
 O ícone do app sai de `tools/art/app_icon.py` (desenho próprio com a fonte pesada do core), que grava os `res/mipmap-*/ic_launcher.png`.

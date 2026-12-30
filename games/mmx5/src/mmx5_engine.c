@@ -23,8 +23,9 @@ static bool front_tiles(const Psx *p) {
 
 /* As cúpulas que giram nas salas de Zero Space 4: quatro telas do mapa, uma a
  * cada dois blocos, e a cúpula que sai por um lado entra pelo outro. */
-static bool backdrop(const Psx *p, uint32_t layer, int x, int y) {
-  return layer == 2 && xps_u8(p, X5_STAGE) == 12 && y >> 8 == 9 && x >= 9 * 256 && x < 17 * 256 && (x & 0x1FF) == 0x100;
+static XpsBackdrop backdrop(const Psx *p, uint32_t layer, int x, int y) {
+  bool dome = layer == 2 && xps_u8(p, X5_STAGE) == 12 && y >> 8 == 9 && x >= 9 * 256 && x < 17 * 256 && (x & 0x1FF) == 0x100;
+  return dome ? XPS_BACKDROP_REPEAT : XPS_BACKDROP_NONE;
 }
 
 static const XpsGame k_engine = {
@@ -33,12 +34,16 @@ static const XpsGame k_engine = {
     .layers = X5_LAYERS,
     .draw_info = X5_DRAW_INFO,
     .tile_cache = X5_TILE_CACHE,
+    .tile_cache_width = 32,
+    .tile_clut = 0x7900,
     .map_width = X5_LAYOUT_WIDTH,
     .map_height = X5_LAYOUT_HEIGHT,
     .map_size = X5_LAYOUT_SIZE,
     .tile_heads = X5_TILE_HEADS,
     .tile_modes = X5_TILE_MODES,
     .tile_pages = 17,
+    .order_size = 12,
+    .hud_slot = 3,
     .tiles_v2 = true,
     .pool = {[XPS_POOL_OBJ] = {0x800AA9A8, 0xA000, 0xA000},
              [XPS_POOL_TILE] = {0x800BE9B0, 0x4000, 0x4000},

@@ -176,11 +176,11 @@ void psx_scene_bars(Psx *p, int l, int r) {
 }
 
 void psx_scene_sprite(Psx *p, int view, int x, int y, int size, uint32_t uv_clut, uint32_t mode, bool semi,
-                      uint8_t mark) {
+                      bool flip, uint8_t mark) {
   PsxTarget t;
   if (!target(p, view, &t)) return;
   t.mark = mark;
-  psx_raster_sprite(p, &t, x, y + buf_y(p->host.scene->cur), size, uv_clut, mode, semi);
+  psx_raster_sprite(p, &t, x, y + buf_y(p->host.scene->cur), size, uv_clut, mode, semi, flip);
 }
 
 void psx_scene_fill(Psx *p, int32_t x, int32_t y, int32_t w, int32_t h, uint16_t c) {

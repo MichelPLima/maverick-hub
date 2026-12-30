@@ -1,6 +1,8 @@
 /* Ver xps_view.h. */
 #include "xps_view.h"
 
+#include <limits.h>
+
 #include "psx_scene.h"
 #include "xps_glow.h"
 
@@ -40,7 +42,8 @@ typedef struct Frame {
 } Frame;
 
 static const XpsGame *s_game;
-static Frame s_frame[2];
+static Frame s_frame[2];    /* vai inteiro no save: mudar o tamanho descarta o dos saves antigos */
+static bool s_bars_done[2]; /* as tarjas já foram pintadas */
 static int s_margin;
 static bool s_mid, s_marks, s_hud_edge = true, s_bars = true;
 static int s_front; /* os quadrados que estão sendo desenhados ficam na frente dos objetos */
@@ -157,6 +160,7 @@ OBJECT_HOOK(0)
 OBJECT_HOOK(1)
 OBJECT_HOOK(2)
 OBJECT_HOOK(3)
+OBJECT_HOOK(4)
 TEXT_HOOK(0)
 TEXT_HOOK(1)
 TEXT_HOOK(2)
@@ -188,7 +192,7 @@ static void hook(PsxBlockFn *table, uint32_t addr, PsxBlockFn fn, PsxBlockFn *or
 }
 
 void xps_view_install(PsxBlockFn *table, const XpsGame *game) {
-  static const PsxBlockFn k_object[XPS_DRAWS] = {on_object0, on_object1, on_object2, on_object3};
+  static const PsxBlockFn k_object[XPS_DRAWS] = {on_object0, on_object1, on_object2, on_object3, on_object4};
   static const PsxBlockFn k_text[XPS_TEXTS] = {on_text0, on_text1, on_text2, on_text3, on_text4, on_text5};
   s_game = game;
   xps_glow_set(game->glow);
@@ -273,13 +277,83 @@ static bool tile_drawn(const Psx *p, uint16_t tile) {
   return tile && (!s_game->tiles_v2 || tile_attr(p, tile) >> 24 != 0xFF);
 }
 
-static bool is_backdrop(const Psx *p, uint32_t layer, const Layer *l) {
-  return s_game->backdrop && !(l->x & 15) && s_game->backdrop(p, layer, l->x, l->y);
+static XpsBackdrop backdrop_of(const Psx *p, uint32_t layer, const Layer *l) {
+  return s_game->backdrop && !(l->x & 15) ? s_game->backdrop(p, layer, l->x, l->y) : XPS_BACKDROP_NONE;
 }
-/* A coluna tx num fundo de uma tela só: fora dela, a tela se repete. */
-static int backdrop_column(const Layer *l, int tx) {
-  const int n = PSX_SCREEN_W / 16, first = l->x >> 4, d = (tx - first) % n;
-  return first + (d < 0 ? d + n : d);
+/* De onde vem a coluna tx num fundo de uma tela só: fora dela, a tela se
+ * repete ou continua espelhada (flip). */
+static int backdrop_column(XpsBackdrop kind, const Layer *l, int tx, bool *flip) {
+  const int n = PSX_SCREEN_W / 16, first = l->x >> 4;
+  int d = (tx - first) % (2 * n);
+  if (d < 0) d += 2 * n;
+  *flip = kind == XPS_BACKDROP_MIRROR && d >= n;
+  return first + (*flip ? 2 * n - 1 - d : d % n);
+}
+
+/* Onde acaba o desenho do fundo, em colunas do mapa. O fundo anda mais devagar
+ * que o cenário e o mapa dele acaba antes: no começo de quase toda fase as
+ * margens mostrariam o vazio. Dali em diante ele continua espelhado. */
+typedef struct Ends {
+  int first, last; /* a primeira e a última coluna com desenho */
+} Ends;
+static Ends s_ends[3]; /* da tela que está sendo desenhada */
+
+static bool column_drawn(const Psx *p, uint32_t layer, const Layer *l, int tx) {
+  for (int r = 0; r <= 15; r++)
+    if (tile_drawn(p, tile_at(p, layer, tx, (l->y >> 4) + r))) return true;
+  return false;
+}
+
+/* Só vale do lado em que o fundo cobre a metade da tela original: num desenho
+ * com vãos, o fim dele é de propósito. A outra metade pode ter vãos atrás do
+ * cenário. */
+static void find_ends(const Psx *p, const Frame *f) {
+  const int reach = s_margin / 16 + 2, half_screen = PSX_SCREEN_W / 32;
+  for (uint32_t i = 0; i < 3; i++) {
+    const Layer *l = &f->layer[i];
+    Ends *e = &s_ends[i];
+    *e = (Ends){INT_MIN, INT_MAX};
+    if (!i || !l->drawn || !f->layer[0].drawn || l->x == f->layer[0].x || backdrop_of(p, i, l) != XPS_BACKDROP_NONE) continue;
+    const int a = l->x >> 4, b = (l->x + PSX_SCREEN_W - 1) >> 4;
+    int n = 0;
+    while (n < half_screen && column_drawn(p, i, l, a + n)) n++;
+    if (n == half_screen)
+      for (e->first = a; e->first > a - reach && column_drawn(p, i, l, e->first - 1);) e->first--;
+    n = 0;
+    while (n < half_screen && column_drawn(p, i, l, b - n)) n++;
+    if (n == half_screen)
+      for (e->last = b; e->last < b + reach && column_drawn(p, i, l, e->last + 1);) e->last++;
+  }
+}
+
+/* O mapa da fase chega à coluna x da tela? Fora dele não há chão, e o fundo
+ * também não continua. */
+static bool inside_map(const Psx *p, const Frame *f, int x) {
+  const int at = f->layer[0].x + x;
+  return at >= 0 && at < xps_u8(p, s_game->map_width) * 256;
+}
+
+/* Há outro fundo atrás da camada na coluna x da tela? Então o fim dela não
+ * mostra o vazio. */
+static bool backed(const Psx *p, const Frame *f, uint32_t layer, int x) {
+  for (uint32_t i = 1; i < 3; i++) {
+    const Layer *l = &f->layer[i];
+    const int order = l->slot[0] - f->layer[layer].slot[0]; /* no mesmo lugar da lista, a camada de número maior fica atrás */
+    if (l->drawn && (order > 0 || (!order && i > layer)) && column_drawn(p, i, l, (l->x + x) >> 4)) return true;
+  }
+  return false;
+}
+
+/* De onde vem a coluna tx da camada, que fica na coluna x da tela. */
+static int source_column(const Psx *p, const Frame *f, uint32_t layer, int tx, int x, bool *flip) {
+  const Layer *l = &f->layer[layer];
+  const Ends *e = &s_ends[layer];
+  const XpsBackdrop kind = backdrop_of(p, layer, l);
+  *flip = false;
+  if (kind != XPS_BACKDROP_NONE) return backdrop_column(kind, l, tx, flip);
+  if ((tx >= e->first && tx <= e->last) || !inside_map(p, f, x) || backed(p, f, layer, x)) return tx;
+  *flip = true;
+  return (tx < e->first ? 2 * e->first - 1 : 2 * e->last + 1) - tx;
 }
 
 /* Alguma camada tem cenário na coluna x da tela? */
@@ -287,10 +361,8 @@ static bool column_filled(const Psx *p, const Frame *f, int x) {
   for (uint32_t i = 0; i < 3; i++) {
     const Layer *l = &f->layer[i];
     if (!l->drawn) continue;
-    int tx = (l->x + x) >> 4;
-    if (is_backdrop(p, i, l)) tx = backdrop_column(l, tx);
-    for (int r = 0; r <= 15; r++)
-      if (tile_drawn(p, tile_at(p, i, tx, (l->y >> 4) + r))) return true;
+    bool flip;
+    if (column_drawn(p, i, l, source_column(p, f, i, (l->x + x) >> 4, x, &flip))) return true;
   }
   return false;
 }
@@ -305,7 +377,8 @@ static void find_bars(const Psx *p, Frame *f) {
   /* Câmera presa num trecho curto (chefes) ou fora dos limites (fases que
    * andam sozinhas): o cenário continua dos lados. */
   bool boss = xps_u8(p, s_game->engine + XPS_BOSS_ON) != 0;
-  if (s_bars && f->layer[0].drawn && cam >= lo && cam <= hi && hi - lo > 64 && !boss) {
+  bool room = hi - lo <= 64 || boss;
+  if (s_bars && f->layer[0].drawn && cam >= lo && cam <= hi && (!room || s_game->room_bars)) {
     if (e - (cam - lo) > left) left = e - (cam - lo);
     if (e - (hi - cam) > right) right = e - (hi - cam);
   }
@@ -333,7 +406,22 @@ static void scene_begin(Psx *p, int buf, PsxSceneFrame *out) {
   bool stage = f->layer[0].drawn || f->layer[1].drawn || f->layer[2].drawn;
   out->wide = s_margin > 0 && stage && xps_u8(p, s_game->engine) == s_game->playing;
   f->bar_l = f->bar_r = 0;
-  if (out->wide) find_bars(p, f);
+  s_bars_done[buf] = false;
+  for (int i = 0; i < 3; i++) s_ends[i] = (Ends){INT_MIN, INT_MAX};
+  if (out->wide) {
+    find_ends(p, f);
+    find_bars(p, f);
+  }
+}
+
+/* Por cima do cenário e dos objetos, por baixo do HUD. No lugar do HUD na
+ * lista também há objetos, os do primeiro plano: a vez é a da primeira peça
+ * dele, ou o lugar seguinte da lista quando não há HUD. */
+static void paint_bars(Psx *p, int buf) {
+  const Frame *f = &s_frame[buf];
+  if (s_bars_done[buf]) return;
+  s_bars_done[buf] = true;
+  psx_scene_bars(p, f->bar_l, f->bar_r);
 }
 
 static const Owner *owner_of(int buf, uint32_t addr) {
@@ -359,8 +447,9 @@ static void scene_prim(Psx *p, int buf, uint32_t addr, PsxPrimMove *m) {
   if (s_marks && o->kind == OWNER_OBJ) m->mark = o->mark;
   if (s_marks && o->kind == OWNER_LAYER && o->key < 3) 
     m->mark = xps_glow_tile(buf, o->key, s_front, xps_u16(p, addr + 14));
-  if (!s_hud_edge) return;
   if (o->kind == OWNER_HUD_LEFT || o->kind == OWNER_HUD_RIGHT) {
+    paint_bars(p, buf);
+    if (!s_hud_edge) return;
     /* O mod Tweaks do X5 põe peças que não passam pela rotina do HUD: nas
      * reservas que são só dele, o lado é o da posição de cada uma. */
     const int pool = pool_of(buf, addr & 0x1FFFFFu);
@@ -379,8 +468,9 @@ static void draw_margins(Psx *p, int buf, uint32_t layer, int front, bool moved,
   int e = wide ? s_margin : 0;
   int mx = view == PSX_VIEW_MID ? l->mx : 0, my = view == PSX_VIEW_MID ? l->my : 0;
   if (!e && !mx && !my) return;
-  bool marked = layer == 0 && front_tiles(p), backdrop = is_backdrop(p, layer, l);
-  const int drawn = backdrop ? 20 : 21; /* colunas da tela original; num fundo de uma tela a última é vazia */
+  bool marked = layer == 0 && front_tiles(p);
+  /* colunas da tela original; num fundo de uma tela ou que acaba ali a última é vazia */
+  const int drawn = backdrop_of(p, layer, l) || s_ends[layer].last < (l->x >> 4) + 20 ? 20 : 21;
   uint32_t list = moved ? 5u : front ? layer + 3u : layer;
   int cx = l->x >> 4, cy = l->y >> 4, fx = l->x & 15, fy = l->y & 15;
   int c0 = (fx - e - mx) >> 4, c1 = (fx + PSX_SCREEN_W + e - mx + 15) >> 4;
@@ -391,18 +481,20 @@ static void draw_margins(Psx *p, int buf, uint32_t layer, int front, bool moved,
         c = drawn - 1;
         continue;
       }
-      uint16_t t = tile_at(p, layer, backdrop ? backdrop_column(l, cx + c) : cx + c, cy + r);
+      bool flip = false;
+      const int x = c * 16 - fx, side = c < 0 ? 15 : 0; /* a beira do quadrado mais perto da tela original */
+      uint16_t t = tile_at(p, layer, source_column(p, &s_frame[buf], layer, cx + c, x + side, &flip), cy + r);
       if (!tile_drawn(p, t)) continue;
       uint32_t at = tile_attr(p, t);
       if (moved != (marked && (at >> 31))) continue;
       if (!moved && (t >> 15) != front) continue;
-      uint32_t clut = ((at & 0xF000u) >> 6) + 0x7900u + ((at & 0xF00u) >> 8);
+      uint32_t clut = ((at & 0xF000u) >> 6) + s_game->tile_clut + ((at & 0xF00u) >> 8);
       if (s_game->tiles_v2) clut += (at >> 24 & 0x40u) << 4;
       uint32_t uv = ((at & 0xF0000u) >> 12) | ((at & 0xF00000u) >> 8);
       uint32_t page = at >> 24 & (s_game->tiles_v2 ? 0x3Fu : 7u);
       if (page >= s_game->tile_pages) continue;
       uint32_t mode = xps_u32(p, s_game->tile_modes + (list * s_game->tile_pages + page) * 8u + 4);
-      psx_scene_sprite(p, view, c * 16 - fx + mx, r * 16 - fy + my, 16, uv | clut << 16, mode, (t & 0x4000u) != 0,
+      psx_scene_sprite(p, view, x + mx, r * 16 - fy + my, 16, uv | clut << 16, mode, (t & 0x4000u) != 0, flip,
                        s_marks ? xps_glow_tile(buf, layer, front, (uint16_t)clut) : 0);
     }
 }
@@ -420,8 +512,6 @@ static void margins(Psx *p, int buf, uint32_t layer, int front) {
   }
 }
 
-#define HUD_SLOT 3 /* na lista de ordenação: depois de todo o cenário e dos objetos */
-
 /* As margens de cada camada entram na lista junto com ela: antes do primeiro
  * grupo de quadrados que o jogo pôs, ou no lugar dela na lista de ordenação
  * quando a tela original não mostra nenhum. */
@@ -435,9 +525,9 @@ static void scene_node(Psx *p, int buf, uint32_t addr) {
     return;
   }
   uint32_t order = (xps_u32(p, s_game->draw_info) & 0x1FFFFFu) + 0x70u;
-  if (addr - order >= 48u) return;
+  if (addr - order >= s_game->order_size * 4u) return;
   int slot = (int)((addr - order) / 4u);
-  if (slot == HUD_SLOT) psx_scene_bars(p, s_frame[buf].bar_l, s_frame[buf].bar_r);
+  if (slot < s_game->hud_slot) paint_bars(p, buf);
   for (uint32_t i = 0; i < 3; i++)
     for (int front = 0; front < 2; front++) {
       const Layer *l = &s_frame[buf].layer[i];
@@ -481,9 +571,10 @@ void xps_view_check(const Psx *p, long *tiles, long *wrong) {
     int x, y;
     layer_scroll(p, i, &x, &y);
     int cx = x >> 4, cy = y >> 4;
+    const uint32_t w = s_game->tile_cache_width;
     for (int r = 0; r < 16; r++)
       for (int c = 0; c < 21; c++) {
-        uint32_t at = i * 1024u + (uint32_t)(((cy + r) & 31) * 32 + ((cx + c) & 31));
+        uint32_t at = (uint32_t)((i * 32 + ((cy + r) & 31)) * w + ((cx + c) & (w - 1)));
         uint16_t have = xps_u16(p, s_game->tile_cache + at * 2u);
         ++*tiles;
         if (have != tile_at(p, i, cx + c, cy + r)) ++*wrong;

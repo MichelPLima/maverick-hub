@@ -123,22 +123,22 @@ Três pistas do tópico:
 ### F. Controles e personagens
 
 - F1. Técnicas do Zero saem sem querer: Sentsuizan no ar joga o personagem no buraco (**disco**: Cima com ataque, no pulo ou na queda, desce 5 pixels por quadro até o chão, sem volta). O X6 Tweaks mudou os comandos. **No hub:** o comando é o mesmo, e soltar o ataque interrompe.
-- F2. A arma especial, no ar, às vezes sai como dash (relato).
+- F2. A arma especial, no ar, às vezes sai como dash (relato). **No hub:** não se repete; só a Ground Dash vira investida, que é o efeito dela.
 - F3. Sabre do X lento.
 - F4. Shadow Armor sem air dash e sem armas especiais (fontes).
 - F5. O X sem armadura recebe mais dano, justamente na forma com que se joga mais tempo (vem das opções do X6 Tweaks).
 - F6. O Guard Shell encostado no inimigo faz qualquer golpe acertar a cada quadro (**disco**: 32 de dano em vez de 4). É um erro que ajuda o jogador, então a correção existe no hub, mas vem desligada.
-- F7. Blade Armor: o tiro carregado é mais fraco que o meio carregado, e o sabre carregado, mais fraco que o normal (acediez).
-- F8. Falcon Armor pior que a do X5: o tiro não atravessa e o dash na diagonal foi cortado, embora a animação ainda esteja no jogo (acediez).
-- F9. Erros menores do original: Rekkoha fora do relatório da missão, ícones de Speedster e Hyper Dash trocados, nível da Illumina errado ao carregar o jogo, cor errada no pé do Zero numa cena.
+- F7. Blade Armor: o tiro carregado é mais fraco que o meio carregado, e o sabre carregado, mais fraco que o normal (acediez). **No hub:** o carregado tira sempre pelo menos um ponto a mais.
+- F8. Falcon Armor pior que a do X5: o tiro não atravessa e o dash na diagonal foi cortado, embora a animação ainda esteja no jogo (acediez). **No hub:** os dois voltaram.
+- F9. Erros menores do original: Rekkoha fora do relatório da missão, ícones de Speedster e Hyper Dash trocados, nível da Illumina errado ao carregar o jogo, cor errada no pé do Zero numa cena. **No hub:** os três primeiros; o do pé não tem dado que diga onde é.
 
 ### G. Texto, som e ritmo
 
 - G1. Tradução inglesa muito ruim. Não há versão em português do estúdio.
-- G2. Falas cortadas na versão americana: tela de título, entrada dos chefes, aviso de chefe e vida baixa.
+- G2. Falas cortadas na versão americana: tela de título, entrada dos chefes, aviso de chefe e vida baixa. **No hub:** voltaram, menos a do aviso ("Warning"), que só existe no protótipo e não está no disco.
 - G3. Chamadas da Alia no meio da fase; texto lento nas cenas.
 - G4. "Now Loading" frequente. **No hub:** carregamento rápido, a mesma opção do X4 e do X5.
-- G5. Lentidão na entrada do Wolfang (escurecimento com diálogo; nº 447, 727) e nos fundos dos Giga Attacks (nº 728). Subir o clock do processador resolve, o que o nosso console pode fazer.
+- G5. Lentidão na entrada do Wolfang (escurecimento com diálogo; nº 447, 727) e nos fundos dos Giga Attacks (nº 728). **No hub:** a entrada do Wolfang já não perde quadros; nos Giga Attacks, as contas do escurecimento deixam de gastar tempo.
 
 O que as pessoas gostam, e que não se deve estragar: trilha, mobilidade do Zero, Blade Armor, rotas alternativas, a dificuldade em si. O pedido recorrente é tirar a injustiça, não o desafio.
 
@@ -193,7 +193,7 @@ Só citados, a conferir em execução: `0x800CCED0` dados da partida (`+0x68` di
 1. ~~Ler a planilha de pesquisa do X6 Tweaks.~~ Feito.
 2. ~~Módulo `mmx6` mínimo no hub.~~ Feito.
 3. ~~Mapa da memória do que o modo Corrigido usa.~~ Feito.
-4. Modo Corrigido: oito correções prontas. Falta, do que a proposta previa: o Zero depois dos oito Investigadores (A6), a arma que sai como dash (F2), Blade e Falcon (F7, F8), os erros menores (F9), as falas cortadas (G2), a lentidão (G5) e o texto da pausa, que ainda diz que só se sai de fase já vencida.
+4. ~~Modo Corrigido.~~ Feito: quatorze correções. Sem confirmação ficaram o Zero depois dos oito Investigadores (A6) e o pé do Zero (F9).
 5. Tabela de inimigos, itens e câmera, e um teste que remonte uma fase igual à original.
 6. Prova da reforma em uma fase só, a Magma Area. Jogar, decidir se o caminho é esse, e só então as outras.
 7. Nightmare com escolha, resgate justo, chefes, Gate's Lab.

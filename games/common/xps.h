@@ -1,8 +1,8 @@
 /*
- * O que o X4 e o X5 têm em comum. Os dois rodam o mesmo motor, com as mesmas
- * estruturas em endereços diferentes: cada jogo descreve os dele num XpsGame
- * (games/mmx4/src/mmx4_engine.c, games/mmx5/src/mmx5_engine.c) e as melhorias
- * de imagem usam essa tabela.
+ * O que o X4, o X5 e o X6 têm em comum. Os três rodam o mesmo motor, com as
+ * mesmas estruturas em endereços diferentes: cada jogo descreve os dele num
+ * XpsGame (games/<jogo>/src/<jogo>_engine.c) e as melhorias de imagem usam
+ * essa tabela.
  */
 #ifndef XPS_H
 #define XPS_H
@@ -43,12 +43,21 @@ static inline void xps_call(Psx *p, uint32_t addr, PsxBlockFn fn, uint32_t ra) {
   while (p->pc != trap) psx_step(p);
   p->pc = p->r[31] = ra;
 }
+/* O mesmo, sem gastar tempo do console. Só para rotinas que fazem conta na RAM
+ * e no scratchpad: lá dentro nenhuma interrupção chega. */
+static inline void xps_call_free(Psx *p, uint32_t addr, PsxBlockFn fn, uint32_t ra) {
+  const uint64_t cycles = p->cycles, next = p->next_event;
+  p->next_event = UINT64_MAX;
+  xps_call(p, addr, fn, ra);
+  p->cycles = cycles;
+  p->next_event = next;
+}
 static inline void xps_original(Psx *p, PsxBlockFn orig) {
   if (orig) orig(p);
   else psx_interp_block(p);
 }
 
-/* --- estruturas iguais nos dois jogos --------------------------------------------- */
+/* --- estruturas iguais nos três jogos --------------------------------------------- */
 
 /* engine_obj, a partir de XpsGame.engine */
 #define XPS_STAGE 0x0Cu
@@ -75,8 +84,14 @@ typedef struct XpsPool {
 } XpsPool;
 enum { XPS_POOL_OBJ, XPS_POOL_TILE, XPS_POOL_HUD, XPS_POOL_GAUGE, XPS_POOLS };
 
-#define XPS_DRAWS 4 /* rotinas que desenham um objeto (a0) */
+#define XPS_DRAWS 5 /* rotinas que desenham um objeto (a0) */
 #define XPS_TEXTS 6 /* rotinas que desenham outra coisa na reserva dos objetos */
+
+typedef enum XpsBackdrop {
+  XPS_BACKDROP_NONE,   /* a camada é um cenário comum */
+  XPS_BACKDROP_REPEAT, /* as beiras se encaixam: o desenho se repete */
+  XPS_BACKDROP_MIRROR  /* não se encaixam: o desenho continua espelhado */
+} XpsBackdrop;
 
 typedef struct XpsGame {
   uint32_t engine;
@@ -84,11 +99,15 @@ typedef struct XpsGame {
 
   /* cenário */
   uint32_t layers, draw_info; /* draw_info: ponteiro; a lista de ordenação fica em +0x70 */
-  uint32_t tile_cache;        /* [3][32][32], u16 */
+  uint32_t tile_cache;        /* [3][32][tile_cache_width], u16 */
+  uint8_t tile_cache_width;   /* colunas: 32 no X4 e no X5, 64 no X6 */
+  uint16_t tile_clut;         /* primeira paleta do cenário */
   uint32_t map_width, map_height, map_size; /* u8 e u8, em blocos de 256 pixels; u16 */
   uint32_t tile_heads;        /* [2][6][tile_pages], u32: primeiro quadrado de cada lista */
   uint32_t tile_modes;        /* [2][6][tile_pages], 8 bytes: comando de página de cada lista */
   uint8_t tile_pages;
+  uint8_t order_size;         /* lugares da lista de ordenação */
+  uint8_t hud_slot;           /* o lugar do HUD nela: depois de todo o cenário e dos objetos */
   /* Do X5 em diante: seis bits de página, segundo banco de paletas (0x40),
    * quadrado vazio (0xFF) e camadas presas a outra (+0x52 da camada). */
   bool tiles_v2;
@@ -112,9 +131,10 @@ typedef struct XpsGame {
   /* o que é só de cada jogo */
   bool (*hud_piece_right)(const Psx *p, uint32_t place);
   bool (*screen_only)(const Psx *p); /* o cenário é uma figura do tamanho da tela; NULL: nunca */
-  /* a camada, rolada até (x, y), é um desenho do tamanho da tela cujas beiras
-   * se encaixam: ele se repete nas margens; NULL: nunca */
-  bool (*backdrop)(const Psx *p, uint32_t layer, int x, int y);
+  /* a camada, rolada até (x, y), é um desenho do tamanho da tela: como ele
+   * continua nas margens; NULL: sempre XPS_BACKDROP_NONE */
+  XpsBackdrop (*backdrop)(const Psx *p, uint32_t layer, int x, int y);
+  bool room_bars; /* as salas de uma tela ficam entre tarjas: os vizinhos delas não estão carregados */
   bool (*front_tiles)(const Psx *p); /* bit 0x80 do quadrado põe a camada 0 na frente (mod); NULL: nunca */
   const struct XpsGlowGame *glow; /* o que é luz (xps_glow.h) */
 } XpsGame;

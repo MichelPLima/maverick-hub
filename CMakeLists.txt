@@ -82,7 +82,7 @@ set(PSX_HOOK_SOURCES games/common/xps_diff.c games/common/xps_glow.c games/commo
   games/mmx4/src/mmx4_diff.c games/mmx4/src/mmx4_engine.c games/mmx4/src/mmx4_glow.c games/mmx4/src/mmx4_wheel.c
   games/mmx5/src/mmx5_diff.c games/mmx5/src/mmx5_engine.c games/mmx5/src/mmx5_glow.c
   games/mmx5/src/mmx5_wheel.c
-  games/mmx6/src/mmx6_fix.c)
+  games/mmx6/src/mmx6_engine.c games/mmx6/src/mmx6_fix.c games/mmx6/src/mmx6_wheel.c)
 if(MMX_BUILD_TOOLS)
   add_executable(psx-run tools/psx-run/main.c ${PSX_HOOK_SOURCES})
   target_include_directories(psx-run PRIVATE games/common games/mmx4/src games/mmx5/src games/mmx6/src)

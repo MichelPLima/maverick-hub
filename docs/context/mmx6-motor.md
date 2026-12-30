@@ -1,4 +1,4 @@
-# X6: motor e ganchos do modo Corrigido
+# X6: motor, melhorias e ganchos do modo Corrigido
 
 Disco: Mega Man X6 (USA) (v1.1), SLUS-01395. O console é o do X4 e do X5 (docs/context/mmx4-motor.md); aqui fica só o que é do X6. O motivo de cada correção está em docs/context/mmx6-problemas.md.
 
@@ -36,7 +36,8 @@ O primeiro byte é o estado do jogo ✓, que escolhe a rotina na tabela em `0x80
 |---|---|---|
 | 3 | `0x8001E8CC` | carrega a escolha de fase |
 | 4 | `0x800EC858` | escolha de fase |
-| 5 | `0x8001E7C0` | apresentação do chefe |
+| 5 | `0x8001E7C0` | carrega a apresentação do chefe |
+| 6 | `0x800E9A88`, no overlay 0x11 | apresentação do chefe; o passo está em +1 (12: o nome acabou de aparecer) ✓ |
 | 7 | | carrega os dados do personagem |
 | 8 | `0x8001E914` | carrega a fase |
 | 9 | `0x8001E1BC` | começa a fase, volta da morte ou passa uma porta |
@@ -49,6 +50,7 @@ O primeiro byte é o estado do jogo ✓, que escolhe a rotina na tabela em `0x80
 | +0x0C, +0x0D | fase e trecho ✓ |
 | +0x1D | ponto de retorno ✓ (a carga o zera e só o lê no fim) |
 | +0x1E | 0: começo ou volta da morte; -1: passou uma porta ✓ |
+| +0x26 | fase escolhida, de 1 a 8, só durante a apresentação do chefe ✓ |
 | +0x38 | personagem: 0 X, 1 Zero ✓ |
 | +0x39 | vidas ✓ |
 | +0x5E, +0x5F | armadura em uso e as disponíveis (0x10: Zero) |
@@ -58,6 +60,7 @@ O primeiro byte é o estado do jogo ✓, que escolhe a rotina na tabela em `0x80
 | +0x6A | itens, 16 bits; 0x8000 é o EX Tank ✓ |
 | +0x70, +0x74, +0x78 | peças resgatadas, as equipadas no X e as no Zero (32 bits) |
 | +0x8D, +0x8E | rank do X e do Zero (7: D, 0: UH) ✓ |
+| +0x8F | nível do chefe, de 0 a 3, tirado do rank pela tabela `0x80071D80` ✓ |
 | +0xD2, +0xD4 | almas do X e do Zero |
 | +0xD8 | os 128 Reploids, 4 bits cada: 0 esperando, 2 resgatado, 3 morto, 4 infectado ✓ |
 | +0x43A | valor do Nightmare guardado para a troca de fase |
@@ -69,7 +72,11 @@ O primeiro byte é o estado do jogo ✓, que escolhe a rotina na tabela em `0x80
 
 Em pé, o X fica 21 pixels acima do chão e ocupa 38; agachado, 30. O Zero fica a 22 e ocupa o mesmo. O pulo simples do X sobe 69 ✓.
 
-Inimigos em `0x8008EF48`, de 0x9C bytes: tipo em +1, ponteiro da tabela de dano em +0x58, vida em +0x5C, último golpe que levou em +0x65. Tiros do jogador em `0x800950A0`, de 0xA0 bytes: arma em +1 ✓.
+Mais campos ✓: +0x20 e +0x24 velocidade horizontal e vertical (16.16; positiva sobe); +0x80 botões apertados agora; +0x89 encostando (4: teto, 8: chão); +0x8D quadros até a próxima fala; +0x93 arma, de 0 (tiro normal ou sabre) a 8; +0xA8 energia do Giga Attack e das oito armas, 16 bits cada; +0xC9 armas que tem, um bit por arma; +0xE7 forma (1 Falcon, 3 Blade). O Giga Attack tem botão próprio (R2).
+
+Inimigos em `0x8008EF48`, de 0x9C bytes: tipo em +1, ponteiro da tabela de dano em +0x58, vida em +0x5C, último golpe que levou em +0x65. Tiros do jogador em `0x800950A0`, de 0xA0 bytes: arma em +1, marca do golpe em +0x64 ✓.
+
+Dano ✓: `0x800315CC` (a0 inimigo, a1 tiro) tira a vida, com a tabela do inimigo: tipo e dano, um par por tiro (a primeira é `0x800741FC`, 0xA0 bytes cada). `0x800319EC` (a0 tiro, a1 resultado) diz o que o tiro faz depois de acertar, com 5 bytes por tiro em `0x800737D0`; o terceiro é "some ao acertar". Tiros: 0x09 meio carregado, 0x13 carregado da Falcon, 0x2B carregado da Blade, 0x32 sabre, 0x38 sabre carregado da Blade.
 
 ## Cenário
 
@@ -78,24 +85,56 @@ Inimigos em `0x8008EF48`, de 0x9C bytes: tipo em +1, ponteiro da tabela de dano 
 - Camadas em `0x800971F8`, de 0x54 bytes: x em +0x0A, y em +0x0E ✓.
 - **Prensa** ✓: objeto em `0x800C4778` (+0 ligado, +1 tipo 2, +5 estado: 1 parada, 2 descendo, 3 subindo, 4 tremendo). Ela é a camada 1 inteira, com 80 pixels de curso. `0x80046E14` calcula a altura e empurra o jogador; cada trecho tem o seu ponto zero. Existe na Recycle Lab e no Secret Lab 2. Vãos onde só se cabe agachado: Recycle Lab, primeiro trecho, x 2752 a 2815, 4288 a 4447, 4608 a 4799 e 4960 a 5007 (32 pixels); Secret Lab 2-2, a partir de x 2304 (31 pixels).
 
+## Textos, sons e tempo
+
+- **Textos em figuras** ✓ (pausa, menus): o arquivo de desenhos do personagem está em `*0x1F80003C`. Em +8 dele há o deslocamento de uma tabela com quantidade de letras e número da primeira, 16 bits cada, contado em letras a partir da própria tabela. Letra: 4 bytes (0, código, x, y). As maiúsculas começam em 0x00 e as minúsculas em 0x70, 7 por linha, com 16 códigos por linha. O 21º texto é o do Exit Stage.
+- **Textos das conversas**: a lista do relatório fica em `0x80103010` (quantidade e posição, 16 bits cada) e chega depois do código da tela. O número do texto é lido com sinal: acima de 0x7F não aparece ✓.
+- **Sons** ✓: `0x80016C48` (a0 banco, a1 som, a2 0). Falas do personagem no banco 3; o banco 0 troca de tela em tela. O disco americano ainda traz falas japonesas que o jogo não toca: os nomes dos oito chefes (banco 0 da apresentação; a ordem está em `0x800E9864`), a de vida baixa (banco 3, som 0xF) e a do título (banco 5, som 0). A palavra "Warning" não está no disco.
+- **Quadros de jogo** em `0x80097420` ✓: quando este contador para e o da tela anda, o jogo perdeu um quadro.
+- **Lentidão** ✓: o nosso console não cobra o tempo da placa de vídeo, então só aparece a que vem do processador. Em 72 pontos das fases, com botões automáticos, o jogo só para de 3 a 5 quadros nas portas de chefe, no aviso e nas cargas, e ali ele espera de propósito. A entrada do Wolfang não perde nenhum. A exceção é o escurecimento da tela: `0x8002ACA8` e `0x8002AF6C` refazem as 8192 cores a cada quadro e tomam mais de metade do processador, e o jogo cai para 30 quadros por segundo durante meio segundo em todo Giga Attack.
+
+## Imagem, widescreen e 120 fps (games/mmx6/src/mmx6_engine.c)
+
+O motor é o do X5 (docs/context/mmx5-motor.md), descrito ao código comum (games/common/xps_*) por um XpsGame. O que mudou no X6:
+
+- a cópia do cenário na memória tem 64 colunas, não 32, e as paletas dos quadrados começam em 0x7980;
+- a lista de ordenação tem 32 lugares, e o HUD entra no lugar 5. No mesmo lugar há objetos do primeiro plano: as tarjas entram antes da primeira peça do HUD, senão eles sumiriam;
+- os chefes e as salas curtas têm a beirada do mapa à vista, então ali a tarja continua (`room_bars`);
+- quatro fundos são um desenho do tamanho da tela, sem nada dos lados no mapa: a chuva da Inami Temple e uma sala do Museum e Inami secreto se repetem, o túnel da Weapon Center e a sala secreta dela continuam espelhados;
+- o fundo que acaba dentro da margem continua espelhado, como no X4 e no X5 (docs/context/mmx4-motor.md, "Widescreen"). Acontecia no começo de quase toda fase.
+
+Nas 23 áreas, o meio da imagem larga é idêntico à imagem original e nenhum quadrado das margens está errado. Começando num ponto de retorno por atalho de teste, o fundo pode vir embaralhado: o jogo carrega ali outro conjunto de desenhos, e o atalho não. Não é defeito da imagem larga.
+
+## Roda de armas (games/mmx6/src/mmx6_wheel.c)
+
+A troca é a do próprio jogo: `0x8003DD6C` (X) e `0x8003DBDC` (Zero) leem L1 e R1. O Zero escolhe cinco: Hyoroga, Rakukojin, Yammar Option, Guard Shell e Rekkoha. A procura do jogo não dá a volta, então a troca parte do tiro normal (`from_buster`). Os ícones são os do HUD (`0x80071DBC`), que no X6 ficam no arquivo do personagem. O tanque das armas dá 6 de energia por vez.
+
 ## Ganchos (games/mmx6/src/mmx6_fix.c)
 
 | Correção | Onde | O que faz |
 |---|---|---|
 | `reploids` | `0x8001E914`, `0x8001E1BC`, `0x8001E8CC` | morto e infectado voltam a "esperando" quando a fase recomeça. Dentro da mesma vida a anotação fica, para o relatório continuar certo |
 | `lives` | `0x8001E914` | no começo da fase, no mínimo 2 vidas, ou 4 com o EX Tank (o que o Continue dá) |
-| `exit` | `0x800331FC`, fim da montagem da pausa | mostra Exit Stage fora da introdução, das cenas e das telas |
+| `exit` | `0x800331FC`, fim da montagem da pausa | mostra Exit Stage fora da introdução, das cenas e das telas, e troca a frase "You can quit if already cleared." por "You can quit at any time." |
 | `parts` | `0x80013E8C`, a carga acabou | na escolha de fase, a tabela de espaços por rank (`0x800F0ED4`, de UH a D: 4 3 2 2 1 0 0 0) passa a ter 1 no lugar dos zeros |
 | `maps` | `0x80017E24` | cinco pontas de espinho a menos na torre do Secret Lab 1 e uma plataforma no vão do Secret Lab 2-2 |
 | `press` | `0x80035D38`, ação agachado | enquanto não couber em pé debaixo da prensa, o baixo conta como apertado |
 | `dive` | `0x800350D4`, logo antes da rotina da ação do jogador | no Sentsuizan do Zero (ação 0x39, parte 1), soltar o ataque termina o golpe por `0x8003B114`, a mesma saída de quando ele bate na parede. A velocidade da descida continua |
 | `shield` | `0x8002D868`, contato entre objetos | o Guard Shell encostado, que não faz dano, deixa de apagar a marca do último golpe |
+| `blade` | `0x800315CC` | o tiro e o sabre carregados da Blade tiram pelo menos um ponto a mais que o meio carregado e o sabre comum. Onde o original já dá mais, nada muda |
+| `falcon` | `0x800319EC`, `0x800315CC`, `0x800350D4` | o tiro carregado atravessa, com um golpe por inimigo; cima ou baixo no começo do dash (ação 0x23, parte 0) dá a velocidade vertical, e o jogo escolhe sozinho o desenho da diagonal, que está no disco |
+| `errors` | `0x80013E8C`, `0x80021760`, `0x8001E1BC` | relatório (overlay 0x14): a Rekkoha volta à lista e os ícones de Speedster e Hyper Dash são destrocados; o nível do High Max e do Illumina sai do rank em todo começo de fase |
+| `voices` | `0x8002048C`, `0x8003D014` | toca o nome do chefe quando ele aparece e a fala de vida baixa, uma vez, no golpe que deixa menos de um terço |
+| `title` | `0x8001DEB8` | toca "Rockman X6" na tela de título |
+| `fades` | `0x8002ACA8`, `0x8002AF6C` | as contas do escurecimento não gastam tempo do console (`xps_call_free`) |
+
+**Onde pôr um gancho:** só no começo de uma rotina ou no endereço para onde uma chamada volta. No código gerado, os desvios de dentro de uma rotina não passam pela tabela, e um gancho no meio nunca dispara.
 
 Os ganchos têm que ficar no executável. O hub descarta no começo os que caem em rotinas que ainda não estão na memória, e as dos overlays (golpes do Zero, chefes, menus) só chegam depois. O `psx-run` com `--load` não mostra o problema, porque o estado gravado já tem o overlay: a prova final é sempre no hub. Se ele escrever "ganchos em rotinas mudadas" sem patch nenhum, é isso.
 
 `parts` e `maps` conferem o que está na memória antes de escrever: com um mod que já mudou aquilo, não fazem nada.
 
-O `shield` fica desligado mesmo no modo Corrigido, porque o erro ajuda o jogador: com o escudo encostado, um golpe de sabre tira 32 de vida em 8 quadros, em vez de 4.
+O `title` fica desligado mesmo no modo Corrigido, porque diz o nome japonês numa tela que mostra o americano. O `shield` também, porque o erro ajuda o jogador: com o escudo encostado, um golpe de sabre tira 32 de vida em 8 quadros, em vez de 4.
 
 ## Como testar
 
@@ -103,7 +142,7 @@ O `shield` fica desligado mesmo no modo Corrigido, porque o erro ajuda o jogador
     python games/mmx6/scripts/compare.py --disc <disco> --view --extra "--fix all"
     psx-run <disco> --native 1 --fix reploids,maps ...
 
-O primeiro compara o código gerado com o interpretador, com tudo desligado. Resultado em 30/12/2026: 23 de 23 áreas com o X e 23 de 23 com o Zero, sem nenhuma divergência em 901 quadros cada.
+O primeiro compara o código gerado com o interpretador, com tudo desligado. Resultado em 30/12/2026: 23 de 23 áreas com o X e 23 de 23 com o Zero, sem nenhuma divergência.
 
 As correções foram provadas em pares, com e sem, a partir do mesmo estado gravado:
 
@@ -113,6 +152,14 @@ As correções foram provadas em pares, com e sem, a partir do mesmo estado grav
 - `press`: X e Zero, nas duas fases. No original, soltar o baixo mata; com a correção, o personagem levanta sozinho quando a prensa sobe. Em pé debaixo dela, continua morrendo;
 - `dive`: um toque de 4 quadros no ataque leva o Zero até o chão no original; com a correção, ele volta a cair 2 quadros depois de soltar. Com o botão segurado, o golpe é idêntico ao original, quadro a quadro.
 
-`press` e `dive` foram provadas também dentro do hub, com o modo Original e o Corrigido. As outras, só no `psx-run`, com os mesmos ganchos.
+- `blade`: tiro carregado de 5 para 8 (o meio carregado tira 7). O sabre carregado usa a mesma conta, mas não foi exercitado;
+- `falcon`: diagonal para cima e para baixo; o dash reto e o dano por inimigo continuam iguais aos do original;
+- `errors`: o relatório do Zero mostra "You got the REKKOHA !"; o nível do chefe sai certo com três ranks. A troca dos dois ícones não foi vista na tela;
+- `voices` e `title`: pela diferença do som gravado, com e sem; os oito chefes, X e Zero;
+- `fades`: de 17 quadros perdidos por Giga Attack para nenhum, com Falcon, Blade e Zero.
+
+`press`, `dive`, `exit`, `falcon`, `errors`, `fades` e a fala dos chefes foram provadas também dentro do hub, com o modo Original e o Corrigido. As outras, só no `psx-run`, com os mesmos ganchos.
+
+Não se confirmou: a arma especial que no ar sairia como dash (F2). Em 162 pulos, com as nove armas e três formas, só a Ground Dash vira investida, que é o que ela faz.
 
 Para levar ao hub um estado do `psx-run`, basta pôr na frente dele o cabeçalho do hub: `MHPS`, versão (3), tamanho e zero, quatro campos de 4 bytes.

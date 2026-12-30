@@ -314,11 +314,12 @@ static void draw_rect(Psx *p, const PsxTarget *to) {
 }
 
 void psx_raster_sprite(const Psx *p, const PsxTarget *to, int32_t x, int32_t y, int32_t size, uint32_t uv_clut,
-                       uint32_t mode, bool semi) {
+                       uint32_t mode, bool semi, bool flip) {
   Vert v = {x + to->dx, y + to->dy, {128, 128, 128}, (int32_t)(uv_clut & 255), (int32_t)((uv_clut >> 8) & 255)};
   Prim q;
   prim_init(p, &q, semi ? 0x67u : 0x65u, mode, uv_clut >> 16);
-  rect(p, to, &q, &v, size, size, 1, 1);
+  if (flip) v.u += size - 1;
+  rect(p, to, &q, &v, size, size, flip ? -1 : 1, 1);
 }
 
 /* Passo de uma linha em 32 bits de fração, arredondado para longe do zero. */

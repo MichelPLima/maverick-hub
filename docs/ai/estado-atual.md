@@ -5,11 +5,26 @@
 - Reploid morto ou infectado volta quando a fase recomeça; Exit Stage em qualquer fase; no mínimo 2 vidas por fase; um espaço para peça desde o rank D;
 - Secret Lab 1 e 2 com passagem para o X sem peça nem armadura;
 - soltar o baixo debaixo da prensa não mata mais; soltar o ataque interrompe o Sentsuizan do Zero;
-- Guard Shell sem dano repetido, desligada por padrão porque o erro ajuda o jogador.
+- Guard Shell sem dano repetido, desligada por padrão porque o erro ajuda o jogador;
+- Blade Armor: carregado nunca mais fraco que sem carregar; Falcon Armor: tiro que atravessa e dash na diagonal, como no X5;
+- os nomes dos chefes e a fala de vida baixa, que estão no disco sem uso; a fala do título ("Rockman X6"), desligada por padrão;
+- Giga Attack sem cair para 30 quadros por segundo; Rekkoha no relatório; nível certo do High Max e do Illumina.
 
-Também há carregamento rápido, a mesma opção do X4 e do X5. O estudo está em docs/context/mmx6-problemas.md; os endereços, os ganchos e os testes, em docs/context/mmx6-motor.md. Os endereços vêm em boa parte da pesquisa de acediez (X6 Tweaks), que precisa de crédito no lançamento.
+Melhorias do X6, as mesmas do X4 e do X5: widescreen, 120 fps, roda de armas e carregamento rápido. O "Remaster" do hub as liga. O menu está em português, inglês e espanhol.
 
-Ainda não foi feito: ninguém jogou o X6 no hub do começo ao fim (os testes foram por fase, sem janela); widescreen, 120 fps, roda de armas, treino e salvamento automático não existem no X6; não há APK com ele. A pausa ainda diz "You can quit if already cleared", mesmo com a saída livre.
+O estudo está em docs/context/mmx6-problemas.md; os endereços, os ganchos e os testes, em docs/context/mmx6-motor.md. Os endereços vêm em boa parte da pesquisa de acediez (X6 Tweaks), que precisa de crédito no lançamento.
+
+O widescreen do X4 e do X5 mudou junto: no começo das fases, o fundo acabava antes da beira e deixava uma faixa preta de até 64 pixels. Agora ele continua espelhado.
+
+No Android, o APK com os seis jogos (30/12, 12:10) foi testado só no emulador: hub, seletor, controles de toque, roda e menu funcionam, e 18 imagens de três fases são iguais às do PC (docs/android.md). Não foi instalado no Odin.
+
+O que falta no X6:
+
+- ninguém o jogou do começo ao fim, com ou sem as correções;
+- as melhorias que o X4 e o X5 têm e ele não: dificuldade, vibração, brilho e efeitos de imagem, treino de chefes, salvamento automático e início rápido;
+- três erros da lista ficaram de fora: a arma que vira dash no ar não se repetiu aqui em 162 pulos, e do Zero que não volta depois dos oito Investigadores e do pé do Zero só há relatos, sem dado para confirmar;
+- a palavra "Warning" falada não está no disco;
+- não vistos em tela: o sabre carregado da Blade e a troca dos ícones de Speedster e Hyper Dash. Só a memória foi conferida.
 
 Próximo passo: o usuário jogar o modo Corrigido e dizer o que sente falta; depois, a Magma Area refeita, como prova da reforma.
 

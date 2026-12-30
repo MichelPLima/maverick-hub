@@ -37,7 +37,7 @@ O hub é dividido em quatro camadas.
 
 core: tudo que é comum a todos os jogos. Launcher, seleção e verificação de ROM, opções, renderização (escala, filtros, widescreen, overlay de HUD em resolução nativa, interpolação para 120 fps), áudio com MSU-1, input (touch e gamepad) e save.
 backends: o runtime de cada console. snes primeiro, psx depois.
-games: um módulo por jogo, mais games/common, com o que serve aos jogos do mesmo motor (`mmx_*` para o X1, o X2 e o X3; `xps_*` para o X4 e o X5). Contém a configuração do recompilador (hash da ROM, pontos de entrada, mapa de funções, modos M/X da CPU), os hooks de melhorias e a pasta gen com o C gerado, que nunca vai para o git.
+games: um módulo por jogo, mais games/common, com o que serve aos jogos do mesmo motor (`mmx_*` para o X1, o X2 e o X3; `xps_*` para o X4, o X5 e o X6). Contém a configuração do recompilador (hash da ROM, pontos de entrada, mapa de funções, modos M/X da CPU), os hooks de melhorias e a pasta gen com o C gerado, que nunca vai para o git.
 platform: desktop para desenvolver e depurar, android para o produto final.
 
 Fluxo de execução: o usuário escolhe a ROM, o hub verifica o hash, gera ou carrega o código do jogo, o backend inicializa o hardware simulado, o código recompilado roda e o core desenha o quadro aplicando widescreen, filtros e overlay.

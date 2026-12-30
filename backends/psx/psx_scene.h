@@ -85,9 +85,10 @@ bool psx_scene_wide(const Psx *p);
 /* Do gancho node: tarja preta de l e r colunas nas beiras das imagens. O que
  * o jogo desenhar depois (o HUD) fica por cima. */
 void psx_scene_bars(Psx *p, int l, int r);
-/* Do gancho node: um quadrado de textura do cenário em (x, y) da tela. */
+/* Do gancho node: um quadrado de textura do cenário em (x, y) da tela; flip:
+ * espelhado na horizontal. */
 void psx_scene_sprite(Psx *p, int view, int x, int y, int size, uint32_t uv_clut, uint32_t mode, bool semi,
-                      uint8_t mark);
+                      bool flip, uint8_t mark);
 
 /* --- entre psx_gpu.c, psx_bus.c e psx_scene.c -------------------------------- */
 
@@ -97,7 +98,7 @@ void psx_scene_node(Psx *p, uint32_t addr);
 void psx_scene_fill(Psx *p, int32_t x, int32_t y, int32_t w, int32_t h, uint16_t c);
 void psx_scene_copied(Psx *p, int32_t x, int32_t y, int32_t w, int32_t h);
 void psx_raster_sprite(const Psx *p, const PsxTarget *to, int32_t x, int32_t y, int32_t size, uint32_t uv_clut,
-                       uint32_t mode, bool semi);
+                       uint32_t mode, bool semi, bool flip);
 
 #ifdef __cplusplus
 }
