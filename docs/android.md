@@ -139,6 +139,22 @@ adb shell am start -n org.maverickhub.app/.HubActivity --es args "'--recomp on -
 - Para medir de novo com o quadro do meio sem janela, passe também `--interp-shot`: só `video.interpolation = on` não o liga nesse modo.
 - Falta ver a imagem, o som, o controle e os 120 fps.
 
+## X1, X2 e X3 com a emulação nova (30/12/2026, Odin 2 Portal)
+
+APK 0.10.0 (versionCode 3, SHA-256 `51fb2d6b…6d32`), com o desenho por linha e o relógio aos saltos, instalado por cima do de 29/12, 20:12. Os 53 arquivos de dados ficaram iguais e o hub abriu com os quatro jogos.
+
+Emulação em ms por quadro, no interpretador, sem janela e sem som (média de 600 quadros, o maior dos dois blocos, duas rodadas com diferença de até 0,1 ms):
+
+| Jogo | Original, antes | Original, agora | Tudo ligado, antes | Tudo ligado, agora |
+|---|---|---|---|---|
+| X1 (Flame Mammoth) | 4,3 | 1,8 | 6,0 | 2,2 |
+| X2 (Bubble Crab) | 5,9 | 2,0 | 8,5 | 2,6 |
+| X3 (Blast Hornet) | 3,9 | 1,6 | 5,5 | 2,0 |
+
+- "Tudo ligado" é widescreen, sprites sem limite, brilho, luz e os outros efeitos. O quadro do meio dos 120 fps não entra: nos jogos de SNES, sem janela, ele só é desenhado no `--interp-shot`.
+- As telas, os quadros do meio e os estados gerados no aparelho (21 arquivos) saíram iguais aos do APK anterior e aos do PC.
+- O app não começa a rodar com a tela do aparelho apagada: antes do `am start`, use `adb shell input keyevent KEYCODE_WAKEUP`.
+
 ## Resultados do X5 (30/12/2026, emulador x86_64, Android 14)
 
 - APK release com os cinco jogos, de 30/12, 09:53, SHA-256 `eb3879b2…cb52261b`: 86 MB, porque leva o código gerado do X5 com o do mod Tweaks, em duas ABIs.
@@ -154,7 +170,22 @@ adb shell am start -n org.maverickhub.app/.HubActivity --es args "'--recomp on -
   | Dark Dizzy, 1º trecho | 6,1 | 9,1 |
 
   O emulador divide a máquina com outros programas, e o primeiro bloco inclui a abertura. Não é a velocidade de um aparelho.
-- Não testado: o Odin, o som, o controle e os 120 fps numa tela de 120 Hz.
+
+### No Odin 2 Portal (30/12/2026)
+
+- APK das 10:49, da `feat/mmx5` já com a emulação nova do SNES (SHA-256 `2152d6f7…e121f4`), instalado às 10:50 por cima do 0.10.0 anterior. Os 53 arquivos de dados ficaram iguais, e o hub abriu com os cinco jogos e as opções de antes. O disco do X5 e o `.xdelta` do Tweaks estão na pasta Download.
+- X5 com o Tweaks, sem janela e sem som: as 12 imagens das três fases são iguais byte a byte às do PC.
+- Emulação em ms por quadro (média de 600 quadros, o maior dos dois blocos):
+
+  | Fase | Código gerado, original | Código gerado, tudo ligado | Interpretador, tudo ligado |
+  |---|---|---|---|
+  | Mattrex, 2º trecho | 2,1 | 3,5 | 5,9 |
+  | Zero Space 4 | 1,8 | 3,0 | 5,4 |
+  | Dark Dizzy, 1º trecho | 2,4 | 4,1 | 6,7 |
+
+  Não inclui o desenho na tela.
+- Numa pasta de teste, não use `chmod -R 770`: tira o setgid, e o `adb` deixa de ler o que o app grava. Use `chmod 2770`.
+- Falta ver a imagem na tela, o som, o controle e os 120 fps.
 
 ## Resultados do X6 (30/12/2026, emulador x86_64, Android 14)
 
@@ -174,3 +205,8 @@ adb shell am start -n org.maverickhub.app/.HubActivity --es args "'--recomp on -
 - Não testado: o Odin, o som, o controle e os 120 fps numa tela de 120 Hz.
 
 O ícone do app sai de `tools/art/app_icon.py` (desenho próprio com a fonte pesada do core), que grava os `res/mipmap-*/ic_launcher.png`.
+
+### 120 fps em meios pixels (30/12/2026)
+
+- APK das 12:31, dos seis jogos (SHA-256 `d54cbdee…0ac5fb71`, 132,5 MB com o código gerado do X1 ao X6, em duas ABIs), instalado por cima do das 10:50 com o aval do usuário. Os 53 arquivos de dados ficaram iguais.
+- X1 a X4 em janela, com as opções dele e o som mudo: 118,7 imagens por segundo, nenhuma perdida. As medidas estão em docs/context/mmx1-120fps.md, "Meio pixel".

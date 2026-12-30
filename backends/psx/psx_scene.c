@@ -8,6 +8,7 @@
 typedef struct Buffer {
   uint16_t px[PSX_VIEWS][IMAGE_W * PSX_SCREEN_H];
   uint8_t marks[PSX_VIEWS][IMAGE_W * PSX_SCREEN_H];
+  uint8_t halves[PSX_VIEWS][IMAGE_W * PSX_SCREEN_H]; /* só nas do meio, com frame.halves */
   PsxSceneFrame frame;
   bool valid; /* acompanhou a VRAM desde o último psx_scene_begin */
   uint32_t serial;
@@ -22,6 +23,7 @@ struct PsxScene {
   PsxSceneHooks hooks;
   int cur;       /* tela sendo desenhada, -1: outro lugar da VRAM */
   uint32_t node; /* elo da lista, 0: comando fora de lista */
+  uint8_t half;  /* psx_scene_set_half */
   int begun;     /* a última tela que começou a ser desenhada, e quando */
   uint64_t begun_at;
   uint32_t serial;
@@ -35,14 +37,23 @@ static uint16_t *view_px(struct PsxScene *s, int b, int view, int32_t x, int32_t
   return &s->buf[b].px[view][y * IMAGE_W + PSX_MARGIN_MAX + x];
 }
 static void clear_marks(struct PsxScene *s, int b, int view, int32_t x, int32_t y, int32_t n) {
-  if (s->marks) memset(&s->buf[b].marks[view][y * IMAGE_W + PSX_MARGIN_MAX + x], 0, (size_t)n);
+  const size_t at = (size_t)(y * IMAGE_W + PSX_MARGIN_MAX + x);
+  if (s->marks) memset(&s->buf[b].marks[view][at], 0, (size_t)n);
+  if (view != PSX_VIEW_FULL && s->buf[b].frame.halves) memset(&s->buf[b].halves[view][at], 0, (size_t)n);
+}
+
+/* A view existe no quadro da tela b? As de meio pixel, só quando ele precisa. */
+static bool has_view(const struct PsxScene *s, int b, int view) {
+  if (view <= PSX_VIEW_MID) return true;
+  const int up = view - PSX_VIEW_MID;
+  return (up & s->buf[b].frame.halves) == up;
 }
 
 /* Traz da VRAM um pedaço da tela b, em coordenadas da tela. */
 static void sync(Psx *p, int b, int32_t x0, int32_t y0, int32_t x1, int32_t y1) {
   struct PsxScene *s = p->host.scene;
   for (int v = 0; v < PSX_VIEWS; v++)
-    for (int32_t y = y0; y < y1; y++) {
+    for (int32_t y = y0; y < y1 && has_view(s, b, v); y++) {
       memcpy(view_px(s, b, v, x0, y), &p->vram[(buf_y(b) + y) * PSX_VRAM_W + x0], (size_t)(x1 - x0) * 2);
       clear_marks(s, b, v, x0, y, x1 - x0);
     }
@@ -97,7 +108,18 @@ void psx_scene_begin(Psx *p) {
     memset(f->marks, 0, sizeof(f->marks));
     sync(p, b, 0, 0, PSX_SCREEN_W, PSX_SCREEN_H);
   }
+  if (!s->mid) now.halves = 0;
+  const int had = f->frame.halves;
   f->frame = now;
+  /* As views de meio pixel que este quadro passa a ter partem do que já estava
+   * na tela. */
+  for (int v = PSX_VIEW_MID + 1; v < PSX_VIEWS; v++) {
+    const int up = v - PSX_VIEW_MID;
+    if (!has_view(s, b, v) || (f->valid && (up & had) == up)) continue;
+    memcpy(f->px[v], f->px[PSX_VIEW_MID], sizeof(f->px[v]));
+    memcpy(f->marks[v], f->marks[PSX_VIEW_MID], sizeof(f->marks[v]));
+  }
+  if (now.halves) memset(f->halves, 0, sizeof(f->halves));
   f->valid = true;
   f->serial = ++s->serial;
   f->bar_l = f->bar_r = 0;
@@ -115,11 +137,12 @@ static bool target(Psx *p, int view, PsxTarget *t) {
   int b = s->cur;
   if (b < 0) return false;
   bool wide = s->buf[b].frame.wide;
-  if (view == PSX_VIEW_FULL ? !wide && !s->marks : !s->mid) return false;
+  if (view == PSX_VIEW_FULL ? !wide && !s->marks : !s->mid || !has_view(s, b, view)) return false;
   int32_t e = wide ? s->margin : 0, top = buf_y(b);
   memset(t, 0, sizeof(*t));
   t->px = s->buf[b].px[view];
   t->marks = s->marks ? s->buf[b].marks[view] : NULL;
+  t->halves = view != PSX_VIEW_FULL && s->buf[b].frame.halves ? s->buf[b].halves[view] : NULL;
   t->pitch = IMAGE_W;
   t->org = PSX_MARGIN_MAX - top * IMAGE_W;
   t->x0 = g->clip_x0 <= 0 ? -e : g->clip_x0;
@@ -134,6 +157,25 @@ static bool target(Psx *p, int view, PsxTarget *t) {
   return true;
 }
 
+bool psx_scene_drawing(const Psx *p, int view) {
+  const struct PsxScene *s = p->host.scene;
+  if (!s || s->cur < 0) return false;
+  return view == PSX_VIEW_FULL ? s->buf[s->cur].frame.wide || s->marks : s->mid && has_view(s, s->cur, view);
+}
+
+static int mid_offset(int view, int mid, int axis) {
+  if (view == PSX_VIEW_FULL) return 0;
+  return (mid + ((view - PSX_VIEW_MID) & axis ? 1 : 0)) >> 1;
+}
+int psx_scene_mid_x(int view, int mid) { return mid_offset(view, mid, PSX_HALF_X); }
+int psx_scene_mid_y(int view, int mid) { return mid_offset(view, mid, PSX_HALF_Y); }
+
+static uint8_t halves_of(int x, int y) { return (uint8_t)((x & 1 ? PSX_HALF_X : 0) | (y & 1 ? PSX_HALF_Y : 0)); }
+
+void psx_scene_set_half(Psx *p, int half) {
+  if (p->host.scene) p->host.scene->half = (uint8_t)half;
+}
+
 int psx_scene_targets(Psx *p, PsxTarget out[PSX_VIEWS]) {
   struct PsxScene *s = p->host.scene;
   int n = 0;
@@ -146,10 +188,12 @@ int psx_scene_targets(Psx *p, PsxTarget out[PSX_VIEWS]) {
     out[n].mark = m.mark;
     n++;
   }
-  if (target(p, PSX_VIEW_MID, &out[n])) {
-    out[n].dx = m.x + m.mid_x;
-    out[n].dy = m.y + m.mid_y;
+  for (int v = PSX_VIEW_MID; v < PSX_VIEWS; v++) {
+    if (!target(p, v, &out[n])) continue;
+    out[n].dx = m.x + psx_scene_mid_x(v, m.mid_x);
+    out[n].dy = m.y + psx_scene_mid_y(v, m.mid_y);
     out[n].mark = m.mark;
+    out[n].half = halves_of(m.mid_x, m.mid_y);
     n++;
   }
   return n;
@@ -167,7 +211,7 @@ void psx_scene_bars(Psx *p, int l, int r) {
   s->buf[b].bar_l = l;
   s->buf[b].bar_r = r;
   for (int v = 0; v < PSX_VIEWS; v++)
-    for (int y = 0; y < PSX_SCREEN_H; y++) {
+    for (int y = 0; y < PSX_SCREEN_H && has_view(s, b, v); y++) {
       if (l > 0) memset(view_px(s, b, v, -e, y), 0, (size_t)l * 2);
       if (r > 0) memset(view_px(s, b, v, PSX_SCREEN_W + e - r, y), 0, (size_t)r * 2);
       if (l > 0) clear_marks(s, b, v, -e, y, l);
@@ -180,6 +224,7 @@ void psx_scene_sprite(Psx *p, int view, int x, int y, int size, uint32_t uv_clut
   PsxTarget t;
   if (!target(p, view, &t)) return;
   t.mark = mark;
+  t.half = p->host.scene->half;
   psx_raster_sprite(p, &t, x, y + buf_y(p->host.scene->cur), size, uv_clut, mode, semi, flip);
 }
 
@@ -194,7 +239,7 @@ void psx_scene_fill(Psx *p, int32_t x, int32_t y, int32_t w, int32_t h, uint16_t
       x1 += PSX_MARGIN_MAX;
     }
     for (int v = 0; v < PSX_VIEWS; v++)
-      for (int32_t j = y0; j < y1; j++) {
+      for (int32_t j = y0; j < y1 && has_view(s, b, v); j++) {
         uint16_t *d = view_px(s, b, v, x0, j - top);
         for (int32_t i = 0; i < x1 - x0; i++) d[i] = c;
         clear_marks(s, b, v, x0, j - top, x1 - x0);
@@ -241,6 +286,37 @@ bool psx_scene_marks(const Psx *p, int view, uint8_t *out) {
   int full = PSX_SCREEN_W + 2 * s->margin;
   for (int y = 0; y < h; y++)
     memcpy(out + y * full, &s->buf[b].marks[view][y * IMAGE_W + PSX_MARGIN_MAX - s->margin], (size_t)full);
+  return true;
+}
+
+/* Um elemento em posição P (em meios pixels) ocupa as metades P e P + 1 da
+ * imagem dobrada. Com P ímpar, a metade par de cada pixel vem da view em que ele
+ * foi para cima, e a ímpar da outra. */
+bool psx_scene_detail(const Psx *p, uint32_t *out, uint8_t *marks) {
+  const struct PsxScene *s = p->host.scene;
+  int b = psx_scene_shown(p), w, h;
+  psx_gpu_display_size(p, &w, &h);
+  if (!s || !s->mid || w != PSX_SCREEN_W || h > PSX_SCREEN_H || !drawn(p, b) || !s->buf[b].frame.halves) return false;
+  const Buffer *f = &s->buf[b];
+  const int full = PSX_SCREEN_W + 2 * s->margin;
+  for (int y = 0; y < 2 * h; y++) {
+    if ((y & 1) && !(f->frame.halves & PSX_HALF_Y)) { /* as duas metades são iguais */
+      uint32_t *row = out + (size_t)y * 2 * full;
+      memcpy(row, row - 2 * full, (size_t)full * 2 * sizeof(*row));
+      if (marks) memcpy(marks + (size_t)y * 2 * full, marks + (size_t)(y - 1) * 2 * full, (size_t)full * 2);
+      continue;
+    }
+    for (int sx = 0; sx < 2; sx++) {
+      const int up = ((sx ? 0 : PSX_HALF_X) | (y & 1 ? 0 : PSX_HALF_Y)) & f->frame.halves;
+      const size_t from = (size_t)((y >> 1) * IMAGE_W + PSX_MARGIN_MAX - s->margin), to = (size_t)y * 2 * full + sx;
+      const uint16_t *px = &f->px[PSX_VIEW_MID + up][from];
+      const uint8_t *half = &f->halves[PSX_VIEW_MID + up][from];
+      for (int x = 0; x < full; x++) out[to + 2 * x] = rgba(px[x]) - ((uint32_t)half[x] << 24);
+      if (!marks) continue;
+      const uint8_t *codes = &f->marks[PSX_VIEW_MID + up][from];
+      for (int x = 0; x < full; x++) marks[to + 2 * x] = codes[x];
+    }
+  }
   return true;
 }
 

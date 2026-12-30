@@ -67,6 +67,15 @@ const VideoSettings *video_settings(void);
 /* Imagem do jogo, em bytes R,G,B,A. pitch em pixels. A largura pode mudar de
  * um quadro para outro (widescreen). */
 void video_upload_game(const uint32_t *rgba, int w, int h, int pitch);
+/* 120 fps, depois de video_upload_game e antes da luz: a mesma imagem com o
+ * dobro da largura e da altura, sem espaço entre as linhas, em que parte dela
+ * está deslocada de meio pixel do jogo. O alfa de cada pixel é 255 menos as
+ * direções em que o que está nele se deslocou (1 na horizontal, 2 na vertical):
+ * os filtros e a luz continuam trabalhando em pixels do jogo. Ela substitui a
+ * outra na tela; o brilho e as contas em pixels continuam com a outra. layers e
+ * colors (opcionais): os mapas de video_upload_light e de VideoReveal no mesmo
+ * tamanho. Sem o mapa que a luz da imagem pede, fica a outra. */
+void video_upload_detail(const uint32_t *rgba, const uint8_t *layers, const uint8_t *colors);
 /* Largura do pixel do jogo em relação à altura, com VIDEO_ASPECT_SQUARE e com
  * VIDEO_ASPECT_TV. Padrão: 1 e 8/7, os do SNES. */
 void video_set_pixel_aspect(float square, float tv);

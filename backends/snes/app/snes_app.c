@@ -180,6 +180,21 @@ static const char *g_option_at; /* --option-at (ou MMX_OPTION_AT): testes */
 
 /* 120 fps só faz sentido numa tela de 100 Hz ou mais (ou sem vsync). */
 static bool interp_display_ok(void) { return host_display_hz() >= 100 || !host_vsync(); }
+
+/* A imagem entre o quadro anterior e este, em pixels inteiros; os meios pixels
+ * ficam em snes_frame_interp_detail. finish: com o que o jogo desenha por cima.
+ * NULL: ainda não há dois quadros. */
+static const uint32_t *middle_image(bool finish, int *w, int *h) {
+  const uint32_t *img = NULL;
+  const int passes = snes_frame_interp_begin(0.5f);
+  for (int i = 0; i < passes; i++) {
+    img = snes_frame_interp_pass(i, w, h);
+    if (!img) return NULL;
+    if (finish && g_game->present_image) img = g_game->present_image(SNES_PRESENT_MIDDLE, img, *w, *h);
+    snes_frame_interp_keep(i, img);
+  }
+  return img;
+}
 static int g_wide_fixed = -1;  /* <id>.widescreen.extra: pixels de cada lado; -1 = pela janela */
 
 /* Pixels a mais de cada lado para preencher a janela (ou o fixo da opção). */
@@ -2155,8 +2170,11 @@ back_to_hub:
     for (int i = 0; i < g_interp_shot_n; i++)
       if (g_interp_shots[i].frame == frame) {
         int w, h;
-        const uint32_t *img = snes_frame_interp(0.5f, &w, &h);
-        if (img) png_write_rgba(g_interp_shots[i].path, img, w, h);
+        const uint32_t *img = middle_image(false, &w, &h);
+        const uint8_t *layers, *colors;
+        const uint32_t *detail = img ? snes_frame_interp_detail(&layers, &colors) : NULL;
+        if (detail) png_write_rgba(g_interp_shots[i].path, detail, 2 * w, 2 * h);
+        else if (img) png_write_rgba(g_interp_shots[i].path, img, w, h);
       }
     Uint64 lt_present = SDL_GetPerformanceCounter();
     if (!headless) {
@@ -2196,13 +2214,18 @@ back_to_hub:
             }
           } else {
             Uint64 it0 = SDL_GetPerformanceCounter();
-            img = g_held_valid ? snes_frame_interp(0.5f, &w, &h) : NULL;
+            img = g_held_valid ? middle_image(true, &w, &h) : NULL;
             g_perf_interp += SDL_GetPerformanceCounter() - it0;
             if (img) which = SNES_PRESENT_MIDDLE;
             else img = snes_frame_image(&w, &h); /* sem par: já o quadro novo */
           }
-          if (g_game->present_image) img = g_game->present_image(which, img, w, h);
+          if (g_game->present_image && which != SNES_PRESENT_MIDDLE) img = g_game->present_image(which, img, w, h);
           video_upload_game(img, w, h, w);
+          if (which == SNES_PRESENT_MIDDLE) {
+            const uint8_t *layers, *colors;
+            const uint32_t *detail = snes_frame_interp_detail(&layers, &colors);
+            if (detail) video_upload_detail(detail, layers, colors);
+          }
           if (g_game->present) g_game->present(which, w, h);
         }
         int fw, fh;

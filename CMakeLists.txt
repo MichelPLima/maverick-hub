@@ -136,16 +136,25 @@ if(MMX_BUILD_GAMES)
   get_target_property(MMX_LAKESNES_SOURCES lakesnes_hw SOURCES)
   # O cart.c também é um fork: acrescenta o cartucho com Cx4 (X2 e X3), que
   # fica em backends/snes/cx4.
+  # O snes.c anda o relógio até o próximo evento da linha, e não de 2 em 2 ciclos.
   # O statehandler.c copia as memórias de uma vez (o rebobinar tira 30 estados
   # por segundo).
-  list(FILTER MMX_LAKESNES_SOURCES EXCLUDE REGEX "/(ppu|cart|statehandler)\\.c$")
+  list(FILTER MMX_LAKESNES_SOURCES EXCLUDE REGEX "/(ppu|cart|statehandler|snes)\\.c$")
   list(APPEND MMX_LAKESNES_SOURCES
     ${CMAKE_SOURCE_DIR}/backends/snes/lakesnes/ppu.c
+    ${CMAKE_SOURCE_DIR}/backends/snes/lakesnes/snes.c
     ${CMAKE_SOURCE_DIR}/backends/snes/lakesnes/cart.c
     ${CMAKE_SOURCE_DIR}/backends/snes/lakesnes/statehandler.c
     ${CMAKE_SOURCE_DIR}/backends/snes/cx4/cx4.c)
   set_target_properties(lakesnes_hw PROPERTIES SOURCES "${MMX_LAKESNES_SOURCES}")
   target_include_directories(lakesnes_hw PUBLIC ${CMAKE_SOURCE_DIR}/backends/snes/lakesnes ${CMAKE_SOURCE_DIR}/backends/snes)
+
+  # O bus.c do snesrecomp também é um fork: o original chama getenv a cada byte
+  # escrito pelo código gerado.
+  get_target_property(MMX_SNESRECOMP_SOURCES snesrecomp SOURCES)
+  list(FILTER MMX_SNESRECOMP_SOURCES EXCLUDE REGEX "(^|/)bus\\.c$")
+  list(APPEND MMX_SNESRECOMP_SOURCES ${CMAKE_SOURCE_DIR}/backends/snes/snesrecomp/bus.c)
+  set_target_properties(snesrecomp PROPERTIES SOURCES "${MMX_SNESRECOMP_SOURCES}")
 
   # Apresentação do hub (janela, OpenGL, áudio, entrada), comum a todos os jogos.
   add_library(mmx_frontend STATIC
@@ -302,17 +311,28 @@ if(MMX_BUILD_TESTS)
   target_compile_options(test_profile PRIVATE ${MMX_WARNINGS})
   add_test(NAME profile COMMAND test_profile)
 
-  add_executable(test_psx_cpu tests/psx/test_cpu.c)
-  target_include_directories(test_psx_cpu PRIVATE tests/core)
-  target_link_libraries(test_psx_cpu PRIVATE mmx_core mmx_psx)
-  target_compile_options(test_psx_cpu PRIVATE ${MMX_WARNINGS})
-  add_test(NAME psx_cpu COMMAND test_psx_cpu)
+  foreach(name cpu scene)
+    add_executable(test_psx_${name} tests/psx/test_${name}.c)
+    target_include_directories(test_psx_${name} PRIVATE tests/core)
+    target_link_libraries(test_psx_${name} PRIVATE mmx_core mmx_psx)
+    target_compile_options(test_psx_${name} PRIVATE ${MMX_WARNINGS})
+    add_test(NAME psx_${name} COMMAND test_psx_${name})
+  endforeach()
 
   if(MMX_BUILD_GAMES)
     add_executable(test_cx4 tests/snes/test_cx4.c)
     target_link_libraries(test_cx4 PRIVATE mmx_core snesrecomp)
     target_compile_options(test_cx4 PRIVATE ${MMX_WARNINGS})
     add_test(NAME cx4 COMMAND test_cx4)
+
+    # O desenho por linha e o relógio aos saltos contra os caminhos originais, e a
+    # imagem do meio dos 120 fps contra quadros comuns.
+    foreach(name ppu ppu_interp clock)
+      add_executable(test_${name} tests/snes/test_${name}.c)
+      target_link_libraries(test_${name} PRIVATE mmx_core snesrecomp)
+      target_compile_options(test_${name} PRIVATE ${MMX_WARNINGS})
+      add_test(NAME ${name} COMMAND test_${name})
+    endforeach()
 
     # O console é de mentira (o teste define as três funções que ele usa).
     add_executable(test_rewind tests/snes/test_rewind.c backends/snes/snes_rewind.c)

@@ -661,6 +661,10 @@ static void draw_menu(Loop *l) {
   host_wait_frame(FRAME_RATE);
 }
 
+/* A do meio com os meios pixels (psx_scene_detail) e o mapa dela. */
+static uint32_t s_detail[4 * (PSX_SCREEN_W + 2 * PSX_MARGIN_MAX) * PSX_SCREEN_H];
+static uint8_t s_detail_marks[4 * (PSX_SCREEN_W + 2 * PSX_MARGIN_MAX) * PSX_SCREEN_H];
+
 /* Qual imagem vai na parte i das vezes que o quadro é mostrado. */
 static void upload_image(bool twice, bool second_half) {
   static uint32_t middle[IMAGE_MAX];
@@ -678,6 +682,11 @@ static void upload_image(bool twice, bool second_half) {
     which = PSX_GLOW_MIDDLE;
   }
   video_upload_game(img, w, h, w);
+  if (img == middle) {
+    const bool marks = psx_glow_enabled();
+    if (psx_scene_detail(s_psx, s_detail, marks ? s_detail_marks : NULL))
+      video_upload_detail(s_detail, marks ? s_detail_marks : NULL, NULL);
+  }
   psx_glow_present(s_psx, which, w, h);
 }
 
@@ -904,7 +913,8 @@ static void loop(Loop *l) {
         static uint32_t middle[IMAGE_MAX];
         int w, h;
         psx_scene_image(s_psx, PSX_VIEW_MID, middle, &w, &h);
-        png_write_rgba(run->interp_shots[i].path, middle, w, h);
+        if (psx_scene_detail(s_psx, s_detail, NULL)) png_write_rgba(run->interp_shots[i].path, s_detail, 2 * w, 2 * h);
+        else png_write_rgba(run->interp_shots[i].path, middle, w, h);
       }
 
     static const int16_t k_silence[2 * 2048] = {0};
