@@ -113,12 +113,25 @@ static inline bool shade(const Psx *p, const Prim *q, int32_t x, int32_t y, cons
   return true;
 }
 
-static inline void put(const PsxTarget *to, const Prim *q, int32_t x, int32_t y, uint16_t col, bool semi) {
-  uint16_t *dst = &to->px[to->org + y * to->pitch + x];
+static inline void put_one(const PsxTarget *to, const Prim *q, int32_t at, uint16_t col, bool semi) {
+  uint16_t *dst = &to->px[to->org + at];
   if (*dst & q->check_mask) return;
-  if (to->marks && (!semi || (to->mark & PSX_MARK_SOLID))) to->marks[to->org + y * to->pitch + x] = to->mark;
+  if (to->marks && (!semi || (to->mark & PSX_MARK_SOLID))) to->marks[to->org + at] = to->mark;
+  if (to->halves && !semi) to->halves[to->org + at] = to->half;
   if (semi) col = blend(*dst, col, q->blend);
   *dst = col | q->set_mask;
+}
+static inline void put(const PsxTarget *to, const Prim *q, int32_t x, int32_t y, uint16_t col, bool semi) {
+  const int32_t at = y * to->pitch + x;
+  if (!to->all_n) {
+    put_one(to, q, at, col, semi);
+    return;
+  }
+  const bool inside = x >= to->in_x0 && x <= to->in_x1 && y >= to->in_y0 && y <= to->in_y1;
+  for (int i = 0; i < to->all_n; i++) {
+    const PsxTarget *t = &to->all[i];
+    if (inside || (x >= t->x0 && x <= t->x1 && y >= t->y0 && y <= t->y1)) put_one(t, q, at, col, semi);
+  }
 }
 
 /* Divisão arredondada para cima, com den > 0. */
@@ -378,12 +391,36 @@ static void draw_to(Psx *p, const PsxTarget *to, uint32_t cmd, const uint32_t li
   else if (cmd < 0x60) draw_line(p, to, cmd, line[0], line[1], line[2], line[3]);
   else draw_rect(p, to);
 }
+/* Uma só primitiva para as n imagens de all (PsxTarget.all). */
+static void join_targets(PsxTarget *out, PsxTarget *all, int n) {
+  *out = all[0];
+  out->all = all;
+  out->all_n = n;
+  out->in_x0 = out->x0, out->in_y0 = out->y0, out->in_x1 = out->x1, out->in_y1 = out->y1;
+  for (int i = 1; i < n; i++) {
+    PsxTarget *t = &all[i];
+    const int32_t dx = t->dx - out->dx, dy = t->dy - out->dy;
+    t->org += dy * t->pitch + dx;
+    t->x0 -= dx, t->x1 -= dx, t->y0 -= dy, t->y1 -= dy;
+    if (t->x0 < out->x0) out->x0 = t->x0;
+    if (t->x1 > out->x1) out->x1 = t->x1;
+    if (t->y0 < out->y0) out->y0 = t->y0;
+    if (t->y1 > out->y1) out->y1 = t->y1;
+    if (t->x0 > out->in_x0) out->in_x0 = t->x0;
+    if (t->x1 < out->in_x1) out->in_x1 = t->x1;
+    if (t->y0 > out->in_y0) out->in_y0 = t->y0;
+    if (t->y1 < out->in_y1) out->in_y1 = t->y1;
+  }
+}
 static void draw(Psx *p, uint32_t cmd, const uint32_t line[4]) {
   PsxTarget t = vram_target(p), extra[PSX_VIEWS];
   draw_to(p, &t, cmd, line);
   if (!p->host.scene) return;
   int n = psx_scene_targets(p, extra);
-  for (int i = 0; i < n; i++) draw_to(p, &extra[i], cmd, line);
+  if (!n) return;
+  if (n > 1) join_targets(&t, extra, n);
+  else t = extra[0];
+  draw_to(p, &t, cmd, line);
 }
 
 static void fill_vram(Psx *p) {

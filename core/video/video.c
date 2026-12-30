@@ -47,13 +47,16 @@ static const char *k_fs_overlay =
     "uniform sampler2D u_tex;\n"
     "void main() { o_color = v_color * texture(u_tex, v_uv); }\n";
 
-/* Comum aos filtros do jogo. u_src: tamanho da imagem em texels; u_out:
- * tamanho do destino em pixels da janela. */
+/* Comum aos filtros do jogo. u_src: tamanho da imagem em pixels do jogo; u_out:
+ * tamanho do destino em pixels da janela. u_texels: tamanho da textura, u_src
+ * vezes u_sub, que é 2 com video_upload_detail e 1 no resto. */
 static const char *k_fs_game_common =
     "in vec2 v_uv;\n"
     "out vec4 o_color;\n"
     "uniform sampler2D u_tex;\n"
     "uniform vec2 u_src;\n"
+    "uniform vec2 u_texels;\n"
+    "uniform float u_sub;\n"
     "uniform vec2 u_out;\n"
     "uniform float u_curve;\n"
     "uniform float u_mask;\n"
@@ -69,23 +72,32 @@ static const char *k_fs_game_common =
     /* Amostra nítida: a cor do texel inteiro, interpolando só na faixa de um
      * pixel da janela em volta da borda entre dois texels (textura em LINEAR). */
     "vec3 sharp_sample(vec2 uv) {\n"
-    "  vec2 t = uv * u_src;\n"
-    "  vec2 s = max(u_out / u_src, vec2(1.0));\n"
+    "  vec2 t = uv * u_texels;\n"
+    "  vec2 s = max(u_out / u_texels, vec2(1.0));\n"
     "  vec2 i = floor(t);\n"
     "  vec2 d = fract(t) - 0.5;\n"
     "  vec2 r = 0.5 - 0.5 / s;\n"
     "  vec2 g = (d - clamp(d, -r, r)) * s;\n"
-    "  return tex_rgb((i + 0.5 + g) / u_src);\n"
+    "  return tex_rgb((i + 0.5 + g) / u_texels);\n"
     "}\n"
-    /* Só a coluna nítida, linha exata (para as scanlines). */
+    /* Só a coluna nítida, linha exata (para as scanlines). As linhas são as do
+     * jogo: com u_sub 2, o meio da linha é a média das duas metades. */
     "vec3 row_sample(vec2 uv, float row) {\n"
-    "  vec2 t = uv * u_src;\n"
-    "  float s = max(u_out.x / u_src.x, 1.0);\n"
+    "  vec2 t = uv * u_texels;\n"
+    "  float s = max(u_out.x / u_texels.x, 1.0);\n"
     "  float i = floor(t.x);\n"
     "  float d = fract(t.x) - 0.5;\n"
     "  float r = 0.5 - 0.5 / s;\n"
     "  float g = (d - clamp(d, -r, r)) * s;\n"
-    "  return tex_rgb(vec2((i + 0.5 + g) / u_src.x, (row + 0.5) / u_src.y));\n"
+    "  return tex_rgb(vec2((i + 0.5 + g) / u_texels.x, (row + 0.5) / u_src.y));\n"
+    "}\n"
+    /* A imagem interpolada de pixel em pixel do jogo. */
+    "vec3 soft_sample(vec2 uv) {\n"
+    "  if (u_sub < 1.5) return tex_rgb(uv);\n"
+    "  vec2 d = 0.5 / u_texels;\n"
+    "  vec3 c = texture(u_tex, uv - d).rgb + texture(u_tex, uv + d).rgb;\n"
+    "  c += texture(u_tex, uv + vec2(d.x, -d.y)).rgb + texture(u_tex, uv + vec2(-d.x, d.y)).rgb;\n"
+    "  return grade(c * 0.25);\n"
     "}\n"
     "vec3 to_lin(vec3 c) { return c * c; }\n"
     "vec3 to_srgb(vec3 c) { return sqrt(max(c, vec3(0.0))); }\n"
@@ -124,7 +136,7 @@ static const char *k_fs_crt =
     "  vec2 uv = curve(v_uv);\n"
     "  if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) { o_color = vec4(0.0, 0.0, 0.0, 1.0); return; }\n"
     "  vec3 c = scanlines(uv);\n"
-    "  vec3 glow = to_lin(tex_rgb(uv));\n"
+    "  vec3 glow = to_lin(soft_sample(uv));\n"
     "  c = c * 1.45 + glow * 0.12;\n"
     "  float p = mod(floor(gl_FragCoord.x), 3.0);\n"
     "  vec3 m = p < 1.0 ? vec3(1.0, 0.72, 0.72) : p < 2.0 ? vec3(0.72, 1.0, 0.72) : vec3(0.72, 0.72, 1.0);\n"
@@ -145,7 +157,8 @@ static const char *k_fs_crt =
  * aqui com a escala livre). "Mesma cor" é a distância em YUV abaixo de um
  * limiar, para tons quase iguais do mesmo desenho contarem juntos. A reta tem
  * a borda suavizada na largura de um pixel da tela; fora do corte vale a
- * amostra nítida. */
+ * amostra nítida. Com u_sub 2, o alfa diz se o pixel do jogo que está ali
+ * começa numa metade (ph), e os vizinhos são lidos na metade encostada nele. */
 static const char *k_fs_smooth =
     "vec3 texel(vec2 i) { return tex_rgb((clamp(i, vec2(0.0), u_src - 1.0) + 0.5) / u_src); }\n"
     "float cdist(vec3 a, vec3 b) {\n"
@@ -156,16 +169,34 @@ static const char *k_fs_smooth =
     "  return abs(y) + 0.5 * (abs(u) + abs(v));\n"
     "}\n"
     "bool same(vec3 a, vec3 b) { return cdist(a, b) < 0.08; }\n"
+    "vec3 half_texel(vec2 x) { return tex_rgb((clamp(x, vec2(0.0), u_texels - 1.0) + 0.5) / u_texels); }\n"
     "void main() {\n"
-    "  vec2 t = v_uv * u_src;\n"
+    "  vec2 x = floor(v_uv * u_texels), ph = vec2(0.0);\n"
+    "  if (u_sub > 1.5) {\n"
+    "    int a = 255 - int(texture(u_tex, (x + 0.5) / u_texels).a * 255.0 + 0.5);\n"
+    "    ph = 0.5 * vec2(float(a & 1), float((a >> 1) & 1));\n"
+    "  }\n"
+    "  vec2 t = v_uv * u_src - ph;\n"
     "  vec2 i = floor(t);\n"
     "  vec2 f = t - i - 0.5;\n"
     "  vec2 s = vec2(f.x < 0.0 ? -1.0 : 1.0, f.y < 0.0 ? -1.0 : 1.0);\n"
     "  vec3 c = sharp_sample(v_uv);\n"
-    "  vec3 p = texel(i);\n"
-    "  vec3 h = texel(i + vec2(s.x, 0.0));\n"
-    "  vec3 v = texel(i + vec2(0.0, s.y));\n"
-    "  if (same(h, v) && !same(p, h) && !same(h, texel(i + vec2(0.0, -s.y))) && !same(v, texel(i + vec2(-s.x, 0.0)))) {\n"
+    "  vec3 p, h, v, ho, vo;\n"
+    "  if (u_sub > 1.5) {\n"
+    "    vec2 q = 2.0 * (i + ph) + step(vec2(0.0), s);\n" /* a metade de P no canto */
+    "    p = half_texel(x);\n"
+    "    h = half_texel(vec2(q.x + s.x, x.y));\n"
+    "    v = half_texel(vec2(x.x, q.y + s.y));\n"
+    "    ho = half_texel(vec2(x.x, q.y - 2.0 * s.y));\n"
+    "    vo = half_texel(vec2(q.x - 2.0 * s.x, x.y));\n"
+    "  } else {\n"
+    "    p = texel(i);\n"
+    "    h = texel(i + vec2(s.x, 0.0));\n"
+    "    v = texel(i + vec2(0.0, s.y));\n"
+    "    ho = texel(i + vec2(0.0, -s.y));\n"
+    "    vo = texel(i + vec2(-s.x, 0.0));\n"
+    "  }\n"
+    "  if (same(h, v) && !same(p, h) && !same(h, ho) && !same(v, vo)) {\n"
     /* distância à reta (texels, na diagonal) vezes pixels da tela por texel */
     "    float k = max(u_out.x / u_src.x, 1.0);\n"
     "    float a = clamp((dot(s, f) - 0.5) * 0.7071 * k + 0.5, 0.0, 1.0);\n"
@@ -267,7 +298,8 @@ static const char *k_fs_glow_spot =
  * cruza o plano dos personagens (p + (L - p) x depth) está num pixel que
  * projeta? A visibilidade multiplica as luzes daquela fonte (u_lcol[i].w =
  * fonte + 1), e a luz bloqueada que chegaria ao pixel escurece o desenho
- * (x dark, até 70%). */
+ * (x dark, até 70%). u_sub: 2 com video_upload_detail; a textura e os mapas têm
+ * o dobro do tamanho, e o que vale para a luz é o centro do pixel do jogo. */
 static const char *k_fs_light =
     "out vec4 o_color;\n"
     "uniform sampler2D u_tex;\n"
@@ -286,24 +318,27 @@ static const char *k_fs_light =
     "uniform sampler2D u_pal;\n"
     "uniform vec4 u_reveal;\n"
     "uniform int u_rmask;\n"
+    "uniform float u_sub;\n"
     "vec4 lut_at(ivec2 q) {\n"
     "  int code = int(texelFetch(u_tex2, q, 0).r * 255.0 + 0.5);\n"
     "  return texelFetch(u_mask, ivec2(code, 0), 0);\n"
     "}\n"
     "void main() {\n"
     "  ivec2 p = ivec2(gl_FragCoord.xy);\n"
-    "  vec3 c = texelFetch(u_tex, p, 0).rgb;\n"
+    "  int sub = int(u_sub + 0.5);\n"
+    "  vec4 px = texelFetch(u_tex, p, 0);\n"
+    "  vec3 c = px.rgb;\n"
     "  vec4 lut = lut_at(p);\n"
     "  float w = lut.r * u_gain.x;\n"
     "  float dw = lut.g * u_depth.w;\n"
     "  if (dw > 0.0) {\n"
-    "    ivec2 mx = ivec2(u_size) - 1;\n"
+    "    ivec2 mx = ivec2(u_size) * sub - 1;\n"
     "    vec3 s = c * 4.0;\n"
     "    float ws = 4.0;\n"
     "    for (int j = -1; j <= 1; j++)\n"
     "      for (int i = -1; i <= 1; i++) {\n"
     "        if (i == 0 && j == 0) continue;\n"
-    "        ivec2 q = clamp(p + ivec2(i, j), ivec2(0), mx);\n"
+    "        ivec2 q = clamp(p + ivec2(i, j) * sub, ivec2(0), mx);\n"
     "        if (lut_at(q).g <= 0.0) continue;\n"
     "        float k = (i == 0 || j == 0) ? 2.0 : 1.0;\n"
     "        s += texelFetch(u_tex, q, 0).rgb * k;\n"
@@ -315,10 +350,15 @@ static const char *k_fs_light =
     "    c = mix(c, d, dw);\n"
     "  }\n"
     "  vec2 q = vec2(p) + 0.5;\n"
+    "  if (sub > 1) {\n"
+    "    int a = 255 - int(px.a * 255.0 + 0.5);\n"
+    "    vec2 ph = vec2(float(a & 1), float((a >> 1) & 1));\n"
+    "    q = floor((vec2(p) - ph) * 0.5) + 0.5 * ph + 0.5;\n"
+    "  }\n"
     "  vec4 vis = vec4(1.0);\n"
     "  int sn = int(u_sparam.z + 0.5);\n"
     "  if (sn > 0 && lut.a > 0.0) {\n"
-    "    ivec2 mx = ivec2(u_size) - 1;\n"
+    "    ivec2 mx = ivec2(u_size) * sub - 1;\n"
     "    vec2 off[5] = vec2[5](vec2(0.0), vec2(1.0, 0.0), vec2(-1.0, 0.0), vec2(0.0, 1.0), vec2(0.0, -1.0));\n"
     "    for (int s = 0; s < 4; s++) {\n"
     "      if (s >= sn) break;\n"
@@ -330,7 +370,7 @@ static const char *k_fs_light =
     "        vec2 lk = src.xy + off[k] * src.z;\n"
     "        vec2 o = q + (lk - q) * u_sparam.x;\n"
     "        if (distance(o, src.xy) < src.z) continue;\n"
-    "        int b = int(lut_at(clamp(ivec2(floor(o)), ivec2(0), mx)).b * 255.0 + 0.5);\n"
+    "        int b = int(lut_at(clamp(ivec2(floor(o * u_sub)), ivec2(0), mx)).b * 255.0 + 0.5);\n"
     "        if ((b & skip) != 0) continue;\n"
     "        if ((b & 2) != 0) cov += main_ok ? 1.0 : 0.0;\n"
     "        else if ((b & 1) != 0) cov += 1.0;\n"
@@ -365,7 +405,7 @@ static const char *k_fs_light =
     "    }\n"
     "  }\n"
     "  vec3 add = (c * u_gain.z + u_gain.w) * l;\n"
-    "  o_color = vec4(c + add * (1.0 - c * 0.6), 1.0);\n"
+    "  o_color = vec4(c + add * (1.0 - c * 0.6), px.a);\n"
     "}\n";
 
 typedef struct Program {
@@ -376,6 +416,7 @@ typedef struct Program {
   GLint lpos, lcol, emit, depth; /* luz */
   GLint colors, pal, reveal, rmask; /* escuro revelado */
   GLint shadow, sparam;            /* sombra */
+  GLint texels, sub;               /* video_upload_detail */
 } Program;
 
 /* Textura com framebuffer, para as passadas do brilho. */
@@ -404,6 +445,10 @@ static struct {
   GLuint game_tex;
   int tex_w, tex_h;
   int img_w, img_h;
+  /* a imagem com o dobro da resolução e os mapas dela (video_upload_detail) */
+  GLuint detail_tex, detail_layers_tex, detail_colors_tex;
+  int detail_w, detail_h;
+  bool detail, detail_layers, detail_colors; /* o que veio com a última imagem */
   uint32_t *pixels; /* cópia da última imagem (captura) */
   GLuint font_tex, white_tex;
   float font_u, font_v; /* tamanho de uma célula no atlas, em UV */
@@ -443,7 +488,7 @@ static struct {
   float light_depth[4]; /* névoa (rgb) e 1 com a profundidade ligada */
   float light_shadow[4 * VIDEO_MAX_SHADOWS]; /* x, y, raio da fonte */
   float light_sparam[4];                      /* depth, pés do principal, fontes, dark */
-  Target light_t;
+  Target light_t, light_t2; /* t2: da imagem com o dobro da resolução */
   GLuint light_emit_tex; /* máscara do que ilumina em volta (cenário que brilha) */
   bool light_emit_valid;
   Target light_e, light_h1, light_h2, light_q1, light_q2;
@@ -521,6 +566,8 @@ static bool link_program(Program *p, const char *const *fs_parts, int n) {
   p->rmask = glGetUniformLocation(p->id, "u_rmask");
   p->shadow = glGetUniformLocation(p->id, "u_shadow");
   p->sparam = glGetUniformLocation(p->id, "u_sparam");
+  p->texels = glGetUniformLocation(p->id, "u_texels");
+  p->sub = glGetUniformLocation(p->id, "u_sub");
   return true;
 }
 
@@ -624,12 +671,20 @@ static void target_free(Target *t) {
   memset(t, 0, sizeof(*t));
 }
 
+static void detail_free(void) {
+  if (V.detail_tex) glDeleteTextures(1, &V.detail_tex);
+  if (V.detail_layers_tex) glDeleteTextures(1, &V.detail_layers_tex);
+  if (V.detail_colors_tex) glDeleteTextures(1, &V.detail_colors_tex);
+  V.detail_tex = V.detail_layers_tex = V.detail_colors_tex = 0;
+}
+
 void video_shutdown(void) {
   Program *glow[4] = {&V.glow_extract, &V.glow_blur, &V.glow_composite, &V.glow_spot};
   for (int i = 0; i < 4; i++)
     if (glow[i]->id) glDeleteProgram(glow[i]->id);
   if (V.light.id) glDeleteProgram(V.light.id);
   target_free(&V.light_t);
+  target_free(&V.light_t2);
   target_free(&V.light_e);
   target_free(&V.light_h1);
   target_free(&V.light_h2);
@@ -648,6 +703,7 @@ void video_shutdown(void) {
     if (V.game[i].id) glDeleteProgram(V.game[i].id);
   if (V.overlay.id) glDeleteProgram(V.overlay.id);
   if (V.game_tex) glDeleteTextures(1, &V.game_tex);
+  detail_free();
   if (V.font_tex) glDeleteTextures(1, &V.font_tex);
   if (V.heavy_tex) glDeleteTextures(1, &V.heavy_tex);
   if (V.nimages) glDeleteTextures(V.nimages, V.images);
@@ -680,12 +736,42 @@ void video_upload_game(const uint32_t *rgba, int w, int h, int pitch) {
   V.glow_valid = false; /* a máscara (se houver) vem em seguida */
   V.glow_color_valid = false;
   V.light_valid = false;
+  V.detail = false;
   V.nspots = 0;
   if (V.pixels)
     for (int y = 0; y < h; y++) memcpy(V.pixels + (size_t)y * w, rgba + (size_t)y * pitch, (size_t)w * 4);
   glBindTexture(GL_TEXTURE_2D, V.game_tex);
   glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
   glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, w, h, GL_RGBA, GL_UNSIGNED_BYTE, V.pixels ? V.pixels : rgba);
+}
+
+static void upload_bytes(GLuint tex, int w, int h, int pitch, const uint8_t *bytes) {
+  glBindTexture(GL_TEXTURE_2D, tex);
+  glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+  glPixelStorei(GL_UNPACK_ROW_LENGTH, pitch);
+  glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, w, h, GL_RED, GL_UNSIGNED_BYTE, bytes);
+  glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
+}
+
+void video_upload_detail(const uint32_t *rgba, const uint8_t *layers, const uint8_t *colors) {
+  if (!rgba || !V.game_tex || !V.img_w) return;
+  const int w = 2 * V.img_w, h = 2 * V.img_h;
+  if (w != V.detail_w || h != V.detail_h || !V.detail_tex) {
+    detail_free();
+    V.detail_tex = make_texture(w, h, GL_RGBA8, GL_RGBA, NULL, GL_NEAREST);
+    V.detail_layers_tex = make_texture(w, h, GL_R8, GL_RED, NULL, GL_NEAREST);
+    V.detail_colors_tex = make_texture(w, h, GL_R8, GL_RED, NULL, GL_NEAREST);
+    V.detail_w = w;
+    V.detail_h = h;
+  }
+  glBindTexture(GL_TEXTURE_2D, V.detail_tex);
+  glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
+  glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, w, h, GL_RGBA, GL_UNSIGNED_BYTE, rgba);
+  if (layers) upload_bytes(V.detail_layers_tex, w, h, w, layers);
+  if (colors) upload_bytes(V.detail_colors_tex, w, h, w, colors);
+  V.detail = true;
+  V.detail_layers = layers != NULL;
+  V.detail_colors = colors != NULL;
 }
 
 void video_set_glow_strength(float strength) { V.glow_strength = strength > 0 ? strength : 0; }
@@ -1177,9 +1263,15 @@ static void draw_rect(float x0, float y0, float x1, float y1, float u0, float v0
 static void blur(const Target *src, const Target *dst, float dx, float dy, float sigma);
 
 /* Luz no cenário: desenha a imagem iluminada em light_t e devolve a textura
- * que os filtros devem ler (a original, sem luz). */
-static GLuint draw_light(void) {
-  if (!V.light_valid || !V.light.id || V.light_w != V.img_w || V.light_h != V.img_h) return V.game_tex;
+ * que os filtros devem ler (a original, sem luz). detail: é a que tem o dobro
+ * da resolução (video_upload_detail). */
+static GLuint draw_light(bool *detail) {
+  const GLuint unlit = V.detail ? V.detail_tex : V.game_tex;
+  *detail = V.detail;
+  if (!V.light_valid || !V.light.id || V.light_w != V.img_w || V.light_h != V.img_h) return unlit;
+  if (!V.detail_layers || (V.reveal_on && !V.detail_colors)) *detail = false;
+  const int sub = *detail ? 2 : 1;
+  Target *lit = *detail ? &V.light_t2 : &V.light_t;
   int w = V.img_w, h = V.img_h;
   GLint prev_fbo = 0;
   glGetIntegerv(GL_FRAMEBUFFER_BINDING, &prev_fbo);
@@ -1212,16 +1304,18 @@ static GLuint draw_light(void) {
       blur(&V.light_q1, &V.light_q2, 0, 1, 3.0f);
     }
   }
-  if (!target_ensure(&V.light_t, w, h)) {
+  if (!target_ensure(lit, w * sub, h * sub)) {
     glBindFramebuffer(GL_FRAMEBUFFER, (GLuint)prev_fbo);
     glViewport(0, 0, V.fb_w, V.fb_h);
     V.light.id = 0;
     fprintf(stderr, "video: framebuffer da luz incompleto; luz desligada\n");
-    return V.game_tex;
+    *detail = V.detail;
+    return unlit;
   }
   glDisable(GL_BLEND);
   const Program *p = &V.light;
-  begin_target(&V.light_t, p);
+  begin_target(lit, p);
+  glUniform1f(p->sub, (float)sub);
   glUniform1i(p->tex, 0);
   glUniform1i(p->tex2, 1);
   glUniform1i(p->mask, 2);
@@ -1241,19 +1335,19 @@ static GLuint draw_light(void) {
   glActiveTexture(GL_TEXTURE0 + 5);
   glBindTexture(GL_TEXTURE_2D, V.reveal_on ? V.reveal_pal_tex : V.white_tex);
   glActiveTexture(GL_TEXTURE0 + 4);
-  glBindTexture(GL_TEXTURE_2D, V.reveal_on ? V.reveal_colors_tex : V.white_tex);
+  glBindTexture(GL_TEXTURE_2D, !V.reveal_on ? V.white_tex : *detail ? V.detail_colors_tex : V.reveal_colors_tex);
   glActiveTexture(GL_TEXTURE0 + 3);
   glBindTexture(GL_TEXTURE_2D, emit ? V.light_q2.tex : V.white_tex);
   glActiveTexture(GL_TEXTURE0 + 2);
   glBindTexture(GL_TEXTURE_2D, V.light_lut_tex);
   glActiveTexture(GL_TEXTURE1);
-  glBindTexture(GL_TEXTURE_2D, V.light_layers_tex);
+  glBindTexture(GL_TEXTURE_2D, *detail ? V.detail_layers_tex : V.light_layers_tex);
   glActiveTexture(GL_TEXTURE0);
-  glBindTexture(GL_TEXTURE_2D, V.game_tex);
-  draw_rect(0, 0, (float)w, (float)h, 0, 0, 1, 1);
+  glBindTexture(GL_TEXTURE_2D, *detail ? V.detail_tex : V.game_tex);
+  draw_rect(0, 0, (float)(w * sub), (float)(h * sub), 0, 0, 1, 1);
   glBindFramebuffer(GL_FRAMEBUFFER, (GLuint)prev_fbo);
   glViewport(0, 0, V.fb_w, V.fb_h);
-  return V.light_t.tex;
+  return lit->tex;
 }
 
 void video_begin(int fb_w, int fb_h) {
@@ -1269,12 +1363,16 @@ void video_begin(int fb_w, int fb_h) {
   if (!V.game_tex || !V.img_w) return;
   layout();
 
-  GLuint src_tex = draw_light();
+  bool detail;
+  GLuint src_tex = draw_light(&detail);
+  const float sub = detail ? 2.0f : 1.0f;
   const Program *p = &V.game[V.set.filter];
   glUseProgram(p->id);
   set_xform(p);
   glUniform1i(p->tex, 0);
   glUniform2f(p->src, (float)V.img_w, (float)V.img_h);
+  glUniform2f(p->texels, (float)V.img_w * sub, (float)V.img_h * sub);
+  glUniform1f(p->sub, sub);
   glUniform2f(p->out, V.gw, V.gh);
   if (p->curve >= 0) glUniform1f(p->curve, V.set.curvature ? 1.0f : 0.0f);
   if (p->grade >= 0) {

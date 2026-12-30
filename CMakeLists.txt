@@ -311,11 +311,13 @@ if(MMX_BUILD_TESTS)
   target_compile_options(test_profile PRIVATE ${MMX_WARNINGS})
   add_test(NAME profile COMMAND test_profile)
 
-  add_executable(test_psx_cpu tests/psx/test_cpu.c)
-  target_include_directories(test_psx_cpu PRIVATE tests/core)
-  target_link_libraries(test_psx_cpu PRIVATE mmx_core mmx_psx)
-  target_compile_options(test_psx_cpu PRIVATE ${MMX_WARNINGS})
-  add_test(NAME psx_cpu COMMAND test_psx_cpu)
+  foreach(name cpu scene)
+    add_executable(test_psx_${name} tests/psx/test_${name}.c)
+    target_include_directories(test_psx_${name} PRIVATE tests/core)
+    target_link_libraries(test_psx_${name} PRIVATE mmx_core mmx_psx)
+    target_compile_options(test_psx_${name} PRIVATE ${MMX_WARNINGS})
+    add_test(NAME psx_${name} COMMAND test_psx_${name})
+  endforeach()
 
   if(MMX_BUILD_GAMES)
     add_executable(test_cx4 tests/snes/test_cx4.c)
@@ -323,8 +325,9 @@ if(MMX_BUILD_TESTS)
     target_compile_options(test_cx4 PRIVATE ${MMX_WARNINGS})
     add_test(NAME cx4 COMMAND test_cx4)
 
-    # O desenho por linha e o relógio aos saltos contra os caminhos originais.
-    foreach(name ppu clock)
+    # O desenho por linha e o relógio aos saltos contra os caminhos originais, e a
+    # imagem do meio dos 120 fps contra quadros comuns.
+    foreach(name ppu ppu_interp clock)
       add_executable(test_${name} tests/snes/test_${name}.c)
       target_link_libraries(test_${name} PRIVATE mmx_core snesrecomp)
       target_compile_options(test_${name} PRIVATE ${MMX_WARNINGS})

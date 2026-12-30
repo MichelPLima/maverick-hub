@@ -583,9 +583,15 @@ const uint32_t *mmx_glow_image(SnesPresent which, const uint32_t *img, int w, in
   if (!ent) return img;
   bool is[256];
   player_codes(f, is);
-  int left, right;
+  int left, right, mx = map_x(f), my = f->camy;
   wide_bars(w, &left, &right);
-  return glow_stamps_draw(s_stamps, f->tick, img, ent, is, w, h, map_x(f), f->camy, left, right);
+  if (which == SNES_PRESENT_MIDDLE) { /* o rastro fica parado no mapa: anda com o cenário */
+    const Frame *prev = &s_frames[s_cur ^ 1];
+    const int dx = f->camx - prev->camx, dy = f->camy - prev->camy;
+    if (prev->w == w && dx >= -32 && dx <= 32) mx -= snes_frame_interp_shift_x(-dx);
+    if (prev->w == w && dy >= -32 && dy <= 32) my -= snes_frame_interp_shift_y(-dy);
+  }
+  return glow_stamps_draw(s_stamps, f->tick, img, ent, is, w, h, mx, my, left, right);
 }
 
 /* ---- apresentação -------------------------------------------------------- */

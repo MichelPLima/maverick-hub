@@ -2,6 +2,7 @@
 #include "snes_frame.h"
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include <snesrecomp/platform.h>
@@ -36,6 +37,13 @@ void snes_frame_set_buttons(uint16_t held) {
 
 static uint32_t s_interp[PPU_WIDE_MAX_WIDTH * 239];
 static int s_interp_w, s_interp_h;
+/* As passadas da imagem do meio, intercaladas (snes_frame_interp_detail). */
+#define DETAIL_PIXELS (4 * PPU_WIDE_MAX_WIDTH * 239)
+static int s_halves; /* direções com alguma coisa em meio pixel */
+static int s_up;     /* da passada atual: direções arredondadas para cima */
+static uint32_t s_detail[DETAIL_PIXELS];
+static uint8_t s_detail_layers[DETAIL_PIXELS], s_detail_colors[DETAIL_PIXELS];
+static uint8_t s_interp_codes[PPU_WIDE_MAX_WIDTH * 239]; /* de quem é cada pixel, mesmo sem s_layers_on */
 /* Brilho: mapa de cada imagem (snes_frame_glow, snes_frame_interp_glow). */
 static bool s_glow_on;
 static uint8_t s_glow[PPU_WIDE_MAX_WIDTH * 239];
@@ -52,18 +60,19 @@ static void *s_overlay_user;
 static int s_brightness; /* brilho mestre no fim do último quadro (0 com forced blank) */
 
 /* Mapas da imagem em que o desenho por cima está rodando (snes_frame_overlay_claim). */
-static uint8_t *s_overlay_glow, *s_overlay_layers, *s_overlay_colors;
+static uint8_t *s_overlay_glow, *s_overlay_layers, *s_overlay_colors, *s_overlay_codes;
 static int s_overlay_w, s_overlay_h;
 
-static void run_overlay(uint32_t *image, int w, int h, uint8_t *glow, uint8_t *layers, uint8_t *colors) {
+static void run_overlay(uint32_t *image, int w, int h, uint8_t *glow, uint8_t *layers, uint8_t *colors, uint8_t *codes) {
   if (!s_overlay || w <= 256) return;
   s_overlay_glow = s_glow_on ? glow : NULL;
   s_overlay_layers = s_layers_on ? layers : NULL;
   s_overlay_colors = s_layers_on ? colors : NULL;
+  s_overlay_codes = codes;
   s_overlay_w = w;
   s_overlay_h = h;
   s_overlay(image, w, h, s_brightness, s_overlay_user);
-  s_overlay_glow = s_overlay_layers = s_overlay_colors = NULL;
+  s_overlay_glow = s_overlay_layers = s_overlay_colors = s_overlay_codes = NULL;
 }
 
 void snes_frame_overlay_claim(int x, int y, int w, int h) {
@@ -77,6 +86,7 @@ void snes_frame_overlay_claim(int x, int y, int w, int h) {
     if (s_overlay_glow) memset(s_overlay_glow + p, 0, (size_t)w);
     if (s_overlay_layers) memset(s_overlay_layers + p, SNES_LAYER_NONE, (size_t)w);
     if (s_overlay_colors) memset(s_overlay_colors + p, 0, (size_t)w);
+    if (s_overlay_codes) memset(s_overlay_codes + p, SNES_LAYER_NONE, (size_t)w);
   }
 }
 
@@ -183,10 +193,30 @@ void snes_frame_wide_mask(int *left, int *right) {
 
 void snes_frame_set_interp(bool on) { ppu_interp_set_enabled(on); }
 
-const uint32_t *snes_frame_interp(float t, int *w, int *h) {
+int snes_frame_interp_begin(float t) {
+  static int whole = -1; /* testes: MMX_HALF_OFF deixa o quadro do meio em pixels inteiros */
+  if (whole < 0) whole = getenv("MMX_HALF_OFF") != NULL;
+  if (!snesrecomp_get_snes()) return 0;
+  s_halves = ppu_interp_begin(t);
+  if (s_halves < 0) return 0;
+  if (whole) s_halves = 0;
+  return s_halves == (PPU_INTERP_HALF_X | PPU_INTERP_HALF_Y) ? 4 : s_halves ? 2 : 1;
+}
+
+/* A última passada é a que não arredonda nada para cima. */
+static int pass_up(int pass) {
+  if (s_halves == (PPU_INTERP_HALF_X | PPU_INTERP_HALF_Y)) return 3 - pass;
+  return pass ? 0 : s_halves;
+}
+
+static int interp_shift(int moved, int axis) { return (-moved + (s_up & axis ? 1 : 0)) >> 1; }
+int snes_frame_interp_shift_x(int moved) { return interp_shift(moved, PPU_INTERP_HALF_X); }
+int snes_frame_interp_shift_y(int moved) { return interp_shift(moved, PPU_INTERP_HALF_Y); }
+
+const uint32_t *snes_frame_interp_pass(int pass, int *w, int *h) {
   Snes *snes = snesrecomp_get_snes();
-  if (!snes) return NULL;
-  Ppu *copy = ppu_interp_render(snes->ppu, t);
+  s_up = pass_up(pass);
+  Ppu *copy = snes ? ppu_interp_pass(snes->ppu, s_up) : NULL;
   if (!copy) return NULL;
   extract_ppu(copy, s_interp, &s_interp_w, &s_interp_h);
   if (s_glow_on) extract_glow(s_interp_glow, s_interp_w, s_interp_h);
@@ -199,10 +229,56 @@ const uint32_t *snes_frame_interp(float t, int *w, int *h) {
       mask_map(s_interp_colors, s_interp_w, s_interp_h, s_mask_left, s_mask_right, 0);
     }
   }
-  run_overlay(s_interp, s_interp_w, s_interp_h, s_interp_glow, s_interp_layers, s_interp_colors);
+  if (s_halves) {
+    const int gw = s_interp_w > 256 ? s_interp_w : 256;
+    extract_map(ppu_interp_layer_map(), gw, 239, s_interp_codes, s_interp_w, s_interp_h);
+    if (s_interp_w > 256) mask_map(s_interp_codes, s_interp_w, s_interp_h, s_mask_left, s_mask_right, SNES_LAYER_NONE);
+  }
+  run_overlay(s_interp, s_interp_w, s_interp_h, s_interp_glow, s_interp_layers, s_interp_colors,
+              s_halves ? s_interp_codes : NULL);
   *w = s_interp_w;
   *h = s_interp_h;
   return s_interp;
+}
+
+/* Um elemento em posição P (em meios pixels) ocupa as metades P e P + 1 da
+ * imagem dobrada. Com P ímpar, a metade par de cada pixel vem da passada em que
+ * ele foi para cima, e a ímpar da outra. Uma linha sem nada em meio pixel numa
+ * direção só vem da passada para baixo, que vale para as duas metades. */
+void snes_frame_interp_keep(int pass, const uint32_t *image) {
+  if (!s_halves) return;
+  const int w = s_interp_w, h = s_interp_h, up = pass_up(pass);
+  for (int y = 0; y < h; y++) {
+    const int halves = ppu_interp_row(y);
+    if (up & ~halves) continue;
+    const bool split_x = halves & PPU_INTERP_HALF_X, split_y = halves & PPU_INTERP_HALF_Y;
+    const int x0 = split_x && !(up & PPU_INTERP_HALF_X), x1 = split_x ? x0 : 1;
+    const int sy = split_y && !(up & PPU_INTERP_HALF_Y);
+    const size_t from = (size_t)y * w, to = (size_t)(2 * y + sy) * 2 * w;
+    const uint8_t *phase = ppu_interp_phase(y), *codes = s_interp_codes + from;
+    for (int sx = x0; sx <= x1; sx++) {
+      uint32_t *out = s_detail + to + sx;
+      for (int x = 0; x < w; x++) out[2 * x] = (image[from + x] | 0xFF000000u) - ((uint32_t)phase[codes[x]] << 24);
+      if (!s_layers_on) continue;
+      uint8_t *layers = s_detail_layers + to + sx, *colors = s_detail_colors + to + sx;
+      for (int x = 0; x < w; x++) {
+        layers[2 * x] = s_interp_layers[from + x];
+        colors[2 * x] = s_interp_colors[from + x];
+      }
+    }
+    if (split_y || up) continue;
+    /* a última passada desta linha: a outra metade é igual */
+    memcpy(s_detail + to + 2 * w, s_detail + to, (size_t)w * 2 * sizeof(*s_detail));
+    if (!s_layers_on) continue;
+    memcpy(s_detail_layers + to + 2 * w, s_detail_layers + to, (size_t)w * 2);
+    memcpy(s_detail_colors + to + 2 * w, s_detail_colors + to, (size_t)w * 2);
+  }
+}
+
+const uint32_t *snes_frame_interp_detail(const uint8_t **layers, const uint8_t **colors) {
+  *layers = s_layers_on ? s_detail_layers : NULL;
+  *colors = s_layers_on ? s_detail_colors : NULL;
+  return s_halves ? s_detail : NULL;
 }
 
 static void extract_audio(Snes *snes) {
@@ -331,7 +407,7 @@ void snes_frame_mask_wide(int left, int right) {
       mask_map(s_colors, s_w, s_h, s_mask_left, s_mask_right, 0);
     }
   }
-  run_overlay(s_image, s_w, s_h, s_glow, s_layers, s_colors);
+  run_overlay(s_image, s_w, s_h, s_glow, s_layers, s_colors, NULL);
 }
 
 uint8_t *snes_frame_wram(void) {

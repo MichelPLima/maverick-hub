@@ -32,10 +32,28 @@ void snes_frame_run(void);
 void snes_frame_set_wide(int extra);
 
 /* 120 fps: liga a gravação de cada linha na PPU. Depois de dois quadros,
- * snes_frame_interp devolve a imagem entre o penúltimo (t = 0) e o último
- * (t = 1), com rolagem e sprites interpolados; NULL se ainda não dá. */
+ * snes_frame_interp_begin prepara a imagem entre o penúltimo (t = 0) e o último
+ * (t = 1), com rolagem e sprites interpolados, e devolve em quantas passadas
+ * ela é desenhada (0: ainda não dá). */
 void snes_frame_set_interp(bool on);
-const uint32_t *snes_frame_interp(float t, int *w, int *h);
+int snes_frame_interp_begin(float t);
+/* A passada pass (0 a passadas - 1), com os mapas dela em snes_frame_interp_glow,
+ * _layers e _colors. A última é a imagem do meio com as posições arredondadas
+ * para baixo, e basta quando a passada é uma só. As outras existem quando
+ * alguma coisa para em meio pixel, e arredondam para cima. */
+const uint32_t *snes_frame_interp_pass(int pass, int *w, int *h);
+/* Dentro da passada: quantos pixels somar à posição de algo que andou moved
+ * pixels desde o quadro anterior, na horizontal e na vertical. */
+int snes_frame_interp_shift_x(int moved);
+int snes_frame_interp_shift_y(int moved);
+/* Guarda a imagem da passada (depois de desenhar o que for por cima dela). */
+void snes_frame_interp_keep(int pass, const uint32_t *image);
+/* Com todas as passadas guardadas: a imagem do meio com o dobro da largura e da
+ * altura, em que o meio pixel aparece, no formato de video_upload_detail (o
+ * alfa é 255 menos as direções em que o pixel está em meio pixel). layers e
+ * colors: os mapas dela, NULL com as camadas desligadas. NULL: a passada foi
+ * uma só. */
+const uint32_t *snes_frame_interp_detail(const uint8_t **layers, const uint8_t **colors);
 
 /* Widescreen: pinta de preto left pixels da margem esquerda e right da
  * direita da imagem do último quadro (e dos quadros intermediários de 120 fps
@@ -86,7 +104,7 @@ void snes_frame_set_render_hooks(int slot, SnesFrameHook before_render, SnesFram
 /* Brilho (aprimoramentos visuais): com on, a PPU marca por pixel os sprites
  * de snes_frame_set_glow_sprites (entradas 0-127 do OAM, um bit cada). O mapa
  * acompanha cada imagem: snes_frame_glow para a do último quadro e
- * snes_frame_interp_glow para a de snes_frame_interp. Um byte por pixel (a
+ * snes_frame_interp_glow para a de snes_frame_interp_pass. Um byte por pixel (a
  * entrada do OAM + 1 se é de um sprite marcado, 0 se não), stride = largura da imagem; a tarja do widescreen zera
  * o mapa nas colunas cobertas. NULL com o brilho desligado. */
 void snes_frame_set_glow(bool on);
@@ -99,7 +117,7 @@ const uint8_t *snes_frame_interp_glow(void);
  * prioridade do tile), 0x80 | entrada do
  * OAM para sprites, SNES_LAYER_NONE na tarja do widescreen. Um byte por
  * pixel, stride = largura da imagem. snes_frame_layers é o da imagem do
- * último quadro e snes_frame_interp_layers o da de snes_frame_interp. NULL
+ * último quadro e snes_frame_interp_layers o da de snes_frame_interp_pass. NULL
  * desligado. */
 #define SNES_LAYER_NONE 5
 /* Sprites sem limite (on = false): a PPU desenha todos os sprites de cada

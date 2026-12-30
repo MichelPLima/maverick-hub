@@ -139,11 +139,26 @@ void ppu_fast_set(bool on);
 #include <stdbool.h>
 struct Ppu;
 void ppu_interp_set_enabled(bool on);
-/* Desenha numa cópia da PPU o quadro entre o anterior (t = 0) e o último
- * (t = 1), com a rolagem e os sprites interpolados. Devolve a cópia (a imagem
- * fica no pixelBuffer dela e, com widescreen, em ppu_wide_image) ou NULL se
- * ainda não há dois quadros gravados. */
-struct Ppu *ppu_interp_render(struct Ppu *ppu, float t);
+/* Prepara o quadro entre o anterior (t = 0) e o último (t = 1), com a rolagem
+ * e os sprites interpolados. Devolve em que direções alguma coisa para em meio
+ * pixel (PPU_INTERP_HALF_X | PPU_INTERP_HALF_Y; 0: tudo em pixel inteiro), ou -1
+ * se ainda não há dois quadros gravados. */
+#define PPU_INTERP_HALF_X 1
+#define PPU_INTERP_HALF_Y 2
+int ppu_interp_begin(float t);
+/* Desenha o quadro preparado numa cópia da PPU e a devolve (a imagem fica no
+ * pixelBuffer dela e, com widescreen, em ppu_wide_image). up: as direções em
+ * que as posições de meio pixel vão para cima (o resto vai para baixo). Só saem
+ * as linhas em que ppu_interp_row tem todas as direções de up: nas outras a
+ * imagem é a da passada sem a direção que falta. */
+struct Ppu *ppu_interp_pass(struct Ppu *ppu, int up);
+/* Da linha row (0 a 238) do quadro preparado, por código do mapa das camadas
+ * (ppu_layer_map): as direções em que o pixel dele está em meio pixel. */
+const uint8_t *ppu_interp_phase(int row);
+/* As direções em que alguma coisa da linha row pode estar em meio pixel. */
+int ppu_interp_row(int row);
+/* O mapa das camadas da última passada, mesmo com ele desligado. */
+const uint8_t *ppu_interp_layer_map(void);
 /* Quanto cada entrada do OAM do quadro que vai ser desenhado andou na tela
  * desde o quadro anterior (motion[i] = {dx, dy}), para as entradas com o bit
  * em valid. Chamar entre o fim do vblank e a primeira linha; vale só para

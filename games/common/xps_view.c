@@ -1,6 +1,8 @@
 /* Ver xps_view.h. */
 #include "xps_view.h"
 
+#include <stdlib.h>
+
 #include "psx_scene.h"
 #include "xps_glow.h"
 
@@ -14,7 +16,7 @@ typedef struct Owner {
   uint32_t key;   /* objeto (endereço e tipo) ou camada */
   uint8_t kind;
   int16_t x, y;   /* posição do objeto na tela, ou rolagem da camada */
-  int16_t mx, my; /* para voltar meio quadro */
+  int16_t mx, my; /* para voltar meio quadro, em meios pixels */
   uint8_t mark;   /* código do objeto no mapa */
 } Owner;
 
@@ -202,7 +204,13 @@ void xps_view_install(PsxBlockFn *table, const XpsGame *game) {
 
 /* --- movimento entre os dois quadros --------------------------------------------- */
 
-static int half(int d) { return d > JUMP || d < -JUMP ? 0 : d >> 1; }
+/* Meio quadro de um movimento de d pixels: d meios pixels. */
+static int half(int d) {
+  static int whole = -1; /* testes: MMX_HALF_OFF deixa o quadro do meio em pixels inteiros */
+  if (whole < 0) whole = getenv("MMX_HALF_OFF") != NULL;
+  if (d > JUMP || d < -JUMP) return 0;
+  return whole ? d & ~1 : d;
+}
 
 /* Quanto a camada andou. Algumas fases rolam sem fim, dando a volta numa faixa
  * de blocos: a volta não é movimento. */
@@ -244,6 +252,19 @@ static void find_motion(const Psx *p, Frame *now, const Frame *before) {
     now->layer[o->key].mx = o->mx;
     now->layer[o->key].my = o->my;
   }
+}
+
+/* As direções em que alguma coisa do quadro para em meio pixel. */
+static int find_halves(const Frame *f) {
+  int x = 0, y = 0;
+  for (int k = 0; k < 2; k++) {
+    const Pool *q = &f->pool[k ? XPS_POOL_TILE : XPS_POOL_OBJ];
+    for (int i = 0; i < q->n; i++) {
+      x |= q->at[i].mx;
+      y |= q->at[i].my;
+    }
+  }
+  return (x & 1 ? PSX_HALF_X : 0) | (y & 1 ? PSX_HALF_Y : 0);
 }
 
 /* --- cenário fora da tela original ------------------------------------------------- */
@@ -323,7 +344,10 @@ static void scene_begin(Psx *p, int buf, PsxSceneFrame *out) {
     memset(f->layer, 0, sizeof(f->layer));
   }
   f->taken = true;
-  if (s_mid) find_motion(p, f, &s_frame[buf ^ 1]);
+  if (s_mid) {
+    find_motion(p, f, &s_frame[buf ^ 1]);
+    out->halves = find_halves(f);
+  }
   if (s_marks) {
     xps_glow_begin(p, buf);
     Pool *q = &f->pool[XPS_POOL_OBJ];
@@ -377,12 +401,13 @@ static void scene_prim(Psx *p, int buf, uint32_t addr, PsxPrimMove *m) {
 static void draw_margins(Psx *p, int buf, uint32_t layer, int front, bool moved, int view, bool wide) {
   const Layer *l = &s_frame[buf].layer[layer];
   int e = wide ? s_margin : 0;
-  int mx = view == PSX_VIEW_MID ? l->mx : 0, my = view == PSX_VIEW_MID ? l->my : 0;
+  int mx = psx_scene_mid_x(view, l->mx), my = psx_scene_mid_y(view, l->my);
   if (!e && !mx && !my) return;
   bool marked = layer == 0 && front_tiles(p), backdrop = is_backdrop(p, layer, l);
   const int drawn = backdrop ? 20 : 21; /* colunas da tela original; num fundo de uma tela a última é vazia */
   uint32_t list = moved ? 5u : front ? layer + 3u : layer;
   int cx = l->x >> 4, cy = l->y >> 4, fx = l->x & 15, fy = l->y & 15;
+  psx_scene_set_half(p, (l->mx & 1 ? PSX_HALF_X : 0) | (l->my & 1 ? PSX_HALF_Y : 0));
   int c0 = (fx - e - mx) >> 4, c1 = (fx + PSX_SCREEN_W + e - mx + 15) >> 4;
   int r0 = (fy - my) >> 4, r1 = (fy + PSX_SCREEN_H - my + 15) >> 4;
   for (int r = r0; r < r1; r++)
@@ -414,7 +439,8 @@ static void margins(Psx *p, int buf, uint32_t layer, int front) {
   if ((!l->drawn && !moved) || l->margin[front]) return;
   l->margin[front] = true;
   bool wide = psx_scene_wide(p);
-  for (int view = wide ? PSX_VIEW_FULL : PSX_VIEW_MID; view <= (s_mid ? PSX_VIEW_MID : PSX_VIEW_FULL); view++) {
+  for (int view = wide ? PSX_VIEW_FULL : PSX_VIEW_MID; view < PSX_VIEWS; view++) {
+    if (!psx_scene_drawing(p, view)) continue;
     if (moved) draw_margins(p, buf, 0, front, true, view, wide);
     if (l->drawn) draw_margins(p, buf, layer, front, false, view, wide);
   }

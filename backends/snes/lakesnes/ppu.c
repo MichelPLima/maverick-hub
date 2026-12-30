@@ -23,10 +23,14 @@
  *
  * Segunda mudança (120 fps): com ppu_interp_set_enabled(true), os
  * registradores de cada linha e o OAM de cada quadro ficam gravados, e
- * ppu_interp_render redesenha, numa cópia da PPU, um quadro entre o anterior
+ * ppu_interp_pass redesenha, numa cópia da PPU, um quadro entre o anterior
  * e o último, com a rolagem dos planos e a posição dos sprites interpoladas.
  * O jogo pode dizer quanto cada entrada do OAM andou (ppu_interp_set_motion);
  * sem isso, o par de cada sprite é procurado no quadro anterior.
+ * O que andou um número ímpar de pixels para em meio pixel: ppu_interp_begin
+ * diz se há algo assim, e ppu_interp_pass desenha o quadro com essas posições
+ * arredondadas para baixo ou para cima. Intercaladas, as passadas são a imagem
+ * com o dobro da resolução; ppu_interp_phase diz que pixel está na metade.
  *
  * Terceira mudança (brilho, aprimoramentos visuais): com
  * ppu_glow_set_enabled(true), os pixels da tela principal que vêm de sprites
@@ -289,6 +293,13 @@ static uint16_t interpOam[2][0x100];
 static uint8_t interpHighOam[2][0x20];
 static int interpCur = 0;
 static Ppu* interpPpu; // cópia onde o quadro intermediário é desenhado
+// O quadro intermediário que ppu_interp_begin preparou: quanto cada sprite e
+// cada plano (por linha) voltam, em meios pixels, e a tabela de cada linha com
+// quem fica em meio pixel, pelo código do mapa das camadas.
+static int interpBackX[128], interpBackY[128];
+static int8_t interpBackBg[240][4][2];
+static uint8_t interpPhase[240][256];
+static uint8_t interpRow[240]; // direções com alguma coisa em meio pixel na linha
 // Movimento de cada entrada dado pelo jogo: o pendente (do quadro que vai ser
 // desenhado) e o de cada quadro gravado, copiado junto com o OAM.
 static int16_t interpMotionNext[128][2];
@@ -2113,7 +2124,13 @@ static void interp_decode(const uint16_t* oam, const uint8_t* hi, InterpSprite* 
   }
 }
 
-// Sprites do quadro intermediário. O jogo muda a ordem das entradas do OAM de
+// Quanto voltar, em meios pixels, de um movimento de d pixels.
+static int interp_halves(int d, float back) {
+  float v = (float) d * back * 2.0f;
+  return (int) (v + (v >= 0 ? 0.5f : -0.5f));
+}
+
+// Quanto cada sprite do quadro intermediário volta. O jogo muda a ordem das entradas do OAM de
 // um quadro para outro, então o par de cada sprite é procurado no quadro
 // anterior pelo desenho (tile, paleta, prioridade, espelhos e tamanho iguais),
 // o mais perto, em qualquer entrada (a mesma entrada desempata). Sem par (o
@@ -2123,18 +2140,19 @@ static void interp_decode(const uint16_t* oam, const uint8_t* hi, InterpSprite* 
 // mesmos tiles da VRAM (o X1 faz isso com o X): o mesmo tile vira outra parte
 // do corpo e o par fica errado. Por isso o movimento dado pelo jogo
 // (ppu_interp_set_motion) vem antes: a entrada com movimento não procura par.
-static void interp_sprites(Ppu* out, int prev, float back) {
+// heights: a altura dos sprites pequenos e dos grandes. Marca em interpRow as
+// linhas dos que param em meio pixel.
+static void interp_sprites(int prev, float back, const int heights[2]) {
   static InterpSprite n[128], p[128];
   interp_decode(interpOam[interpCur], interpHighOam[interpCur], n);
   interp_decode(interpOam[prev], interpHighOam[prev], p);
-  memcpy(out->oam, interpOam[interpCur], sizeof(out->oam));
-  memcpy(out->highOam, interpHighOam[interpCur], sizeof(out->highOam));
   bool used[128] = {false};
   bool matched[128] = {false};
   int mdx[128], mdy[128];
   const uint8_t* given = interpMotionValid[interpCur];
   for(int i = 0; i < 128; i++) {
     mdx[i] = mdy[i] = 0;
+    interpBackX[i] = interpBackY[i] = 0;
     if(!n[i].visible) continue;
     if(given[i >> 3] & (1 << (i & 7))) {
       matched[i] = true;
@@ -2179,38 +2197,108 @@ static void interp_sprites(Ppu* out, int prev, float back) {
         }
       }
     }
-    int idx = i * 2;
-    int nx = n[i].x - (int) (dx * back + (dx >= 0 ? 0.5f : -0.5f));
-    int ny = n[i].y - (int) (dy * back + (dy >= 0 ? 0.5f : -0.5f));
-    out->oam[idx] = (uint16_t) ((nx & 0xff) | ((ny & 0xff) << 8));
-    uint8_t bit = (uint8_t) (1 << (idx & 7));
-    out->highOam[idx >> 3] = (uint8_t) ((out->highOam[idx >> 3] & ~bit) | (((nx >> 8) & 1) ? bit : 0));
+    interpBackX[i] = interp_halves(dx, back);
+    interpBackY[i] = interp_halves(dy, back);
+    if(n[i].x <= -64 - wideExtra - 32 || n[i].x >= 256 + wideExtra + 32) continue;
+    uint8_t half = (uint8_t) ((interpBackX[i] & 1 ? PPU_INTERP_HALF_X : 0) | (interpBackY[i] & 1 ? PPU_INTERP_HALF_Y : 0));
+    int top = (2 * n[i].y - interpBackY[i]) >> 1;
+    for(int y = top; half && y <= top + heights[n[i].size]; y++) {
+      if((y & 0xff) < 240) interpRow[y & 0xff] |= half;
+    }
   }
 }
 
-Ppu* ppu_interp_render(Ppu* ppu, float t) {
-  if(!interpOn || !interpPpu || interpRendering) return NULL;
+// Quantos planos de fundo com rolagem cada modo tem (o 7 não rola assim).
+static const uint8_t interpLayers[8] = {4, 3, 2, 2, 2, 2, 1, 0};
+
+int ppu_interp_begin(float t) {
+  if(!interpOn || !interpPpu || interpRendering) return -1;
   int prev = interpCur ^ 1;
   int count = interpCount[interpCur];
-  if(count < 1 || interpCount[prev] < count) return NULL;
+  if(count < 1 || interpCount[prev] < count) return -1;
   float back = 1.0f - t; // quanto voltar do último quadro para o anterior
-  interpRendering = true;
+  int heights[2] = {0, 0};
+  for(int line = 1; line <= count; line++) {
+    const Ppu* np = (const Ppu*) (interpLines[interpCur] + (size_t) line * INTERP_REG_SIZE - INTERP_REG_BEGIN);
+    for(int big = 0; big < 2; big++) {
+      if(spriteSizes[np->objSize][big] > heights[big]) heights[big] = spriteSizes[np->objSize][big];
+    }
+  }
+  memset(interpRow, 0, sizeof(interpRow));
+  interp_sprites(prev, back, heights);
+  int halves = 0;
+  uint8_t sprite[128];
+  for(int i = 0; i < 128; i++) sprite[i] = (uint8_t) ((interpBackX[i] & 1) | (interpBackY[i] & 1) << 1);
+  for(int line = 1; line <= count; line++) {
+    const Ppu* np = (const Ppu*) (interpLines[interpCur] + (size_t) line * INTERP_REG_SIZE - INTERP_REG_BEGIN);
+    const Ppu* lp = (const Ppu*) (interpLines[prev] + (size_t) line * INTERP_REG_SIZE - INTERP_REG_BEGIN);
+    uint8_t* phase = interpPhase[line - 1];
+    memset(phase, 0, 128);
+    memcpy(phase + 128, sprite, 128);
+    for(int i = 0; i < 4; i++) {
+      int dh = interp_wrap(np->bgLayer[i].hScroll - lp->bgLayer[i].hScroll, 1024);
+      int dv = interp_wrap(np->bgLayer[i].vScroll - lp->bgLayer[i].vScroll, 1024);
+      if(dh < -32 || dh > 32) dh = 0;
+      if(dv < -32 || dv > 32) dv = 0;
+      int bh = interp_halves(dh, back), bv = interp_halves(dv, back);
+      interpBackBg[line][i][0] = (int8_t) bh;
+      interpBackBg[line][i][1] = (int8_t) bv;
+      if(i >= interpLayers[np->mode & 7]) continue;
+      if(!np->layer[i].mainScreenEnabled && !np->layer[i].subScreenEnabled) continue;
+      uint8_t half = (uint8_t) ((bh & 1) | (bv & 1) << 1);
+      phase[i + 1] = phase[(i + 1) | 0x40] = half; // com e sem o bit de prioridade
+      interpRow[line - 1] |= half;
+    }
+    halves |= interpRow[line - 1];
+  }
+  return halves;
+}
+
+const uint8_t* ppu_interp_phase(int row) {
+  return interpPhase[row];
+}
+
+int ppu_interp_row(int row) {
+  return interpRow[row];
+}
+
+Ppu* ppu_interp_pass(Ppu* ppu, int up) {
+  if(!interpOn || !interpPpu || interpRendering) return NULL;
+  int count = interpCount[interpCur];
+  int upX = up & PPU_INTERP_HALF_X ? 1 : 0, upY = up & PPU_INTERP_HALF_Y ? 1 : 0;
   Ppu* out = interpPpu;
   memcpy(out, ppu, offsetof(Ppu, pixelBuffer));
   out->pixelOutputFormat = ppu->pixelOutputFormat;
-  interp_sprites(out, prev, back);
+  memcpy(out->oam, interpOam[interpCur], sizeof(out->oam));
+  memcpy(out->highOam, interpHighOam[interpCur], sizeof(out->highOam));
+  for(int i = 0; i < 128; i++) {
+    if(!interpBackX[i] && !interpBackY[i]) continue;
+    int idx = i * 2;
+    uint8_t bit = (uint8_t) (1 << (idx & 7));
+    int x = interp_decodeX((out->oam[idx] & 0xff) | (out->highOam[idx >> 3] & bit ? 256 : 0)), y = out->oam[idx] >> 8;
+    int nx = (2 * x - interpBackX[i] + upX) >> 1, ny = (2 * y - interpBackY[i] + upY) >> 1;
+    out->oam[idx] = (uint16_t) ((nx & 0xff) | ((ny & 0xff) << 8));
+    out->highOam[idx >> 3] = (uint8_t) ((out->highOam[idx >> 3] & ~bit) | (((nx >> 8) & 1) ? bit : 0));
+  }
+  bool layers = layersOn;
+  interpRendering = true;
+  layersOn = true; // para saber de quem é cada pixel
   for(int line = 1; line <= count; line++) {
+    if(up & ~interpRow[line - 1]) continue; // sairia igual à de outra passada
     uint8_t* regs = (uint8_t*) out + INTERP_REG_BEGIN;
     memcpy(regs, interpLines[interpCur] + (size_t) line * INTERP_REG_SIZE, INTERP_REG_SIZE);
-    const Ppu* lp = (const Ppu*) (interpLines[prev] + (size_t) line * INTERP_REG_SIZE - INTERP_REG_BEGIN);
     for(int i = 0; i < 4; i++) {
-      int dh = interp_wrap(out->bgLayer[i].hScroll - lp->bgLayer[i].hScroll, 1024);
-      int dv = interp_wrap(out->bgLayer[i].vScroll - lp->bgLayer[i].vScroll, 1024);
-      if(dh >= -32 && dh <= 32) out->bgLayer[i].hScroll = (uint16_t) ((out->bgLayer[i].hScroll - (int) (dh * back + (dh >= 0 ? 0.5f : -0.5f))) & 0x3ff);
-      if(dv >= -32 && dv <= 32) out->bgLayer[i].vScroll = (uint16_t) ((out->bgLayer[i].vScroll - (int) (dv * back + (dv >= 0 ? 0.5f : -0.5f))) & 0x3ff);
+      // o plano anda para o lado contrário da rolagem: para cima, a rolagem para baixo
+      out->bgLayer[i].hScroll = (uint16_t) (((2 * out->bgLayer[i].hScroll - interpBackBg[line][i][0] + !upX) >> 1) & 0x3ff);
+      out->bgLayer[i].vScroll = (uint16_t) (((2 * out->bgLayer[i].vScroll - interpBackBg[line][i][1] + !upY) >> 1) & 0x3ff);
     }
     ppu_renderLine(out, line);
   }
+  layersOn = layers;
   interpRendering = false;
   return out;
+}
+
+const uint8_t* ppu_interp_layer_map(void) {
+  return layerMap;
 }

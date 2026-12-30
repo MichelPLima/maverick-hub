@@ -64,7 +64,7 @@ typedef struct SnesGen {
 typedef enum SnesPresent {
   SNES_PRESENT_CURRENT,  /* a do último quadro (snes_frame_image) */
   SNES_PRESENT_PREVIOUS, /* a do quadro anterior (guardada pelo 120 fps) */
-  SNES_PRESENT_MIDDLE,   /* a do meio (snes_frame_interp) */
+  SNES_PRESENT_MIDDLE,   /* a do meio (snes_frame_interp_pass) */
 } SnesPresent;
 
 #define SNES_WHEEL_TANK 100
@@ -108,6 +108,8 @@ typedef struct SnesGame {
   void (*set_wide_extra)(int extra); /* antes do quadro; NULL: sem widescreen */
   void (*wide_bars)(int *left, int *right); /* tarja das margens deste quadro */
   void (*after_image)(void); /* depois do quadro e da tarja, antes do comparador */
+  /* Desenha por cima da imagem, antes de video_upload_game; na do meio, uma vez
+   * por passada (snes_frame_interp_pass). */
   const uint32_t *(*present_image)(SnesPresent which, const uint32_t *img, int w, int h);
   void (*present)(SnesPresent which, int w, int h); /* depois de video_upload_game */
 
