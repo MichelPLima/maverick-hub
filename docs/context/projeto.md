@@ -93,4 +93,4 @@ Fica fora da V1: save em arquivo no lugar das senhas, roda de armas por atalho, 
 4. Melhorias do X1: widescreen, MSU-1, filtros, 120 fps e o hub. Com isso fecha a V1. O save em arquivo fica para depois.
 5. Cx4 e X2. (Em 24/12/2026 o X2 roda no desktop com as melhorias do X1; falta jogar no Odin. Ver docs/context/mmx2-motor.md.)
 6. X3. (Em 24/12/2026 roda no desktop com todas as melhorias do X1; falta jogar no Odin. Ver docs/context/mmx3-motor.md.)
-7. Backend PS1 e X4, X5, X6. (Em 29/12/2026 o backend existe e o X4 roda no desktop e no emulador do Android, com as melhorias; falta jogar no Odin. Em 30/12/2026 o X5 roda no desktop com as mesmas melhorias, no disco original e com o mod Tweaks; falta jogar no Odin. Ver docs/context/mmx4-motor.md e mmx5-motor.md.)
+7. Backend PS1 e X4, X5, X6. (Em 29/12/2026 o backend existe e o X4 roda no desktop e no emulador do Android, com as melhorias; falta jogar no Odin. Em 30/12/2026 o X5 roda no desktop com as mesmas melhorias, no disco original e com o mod Tweaks; falta jogar no Odin. O X6 abre no hub com o modo Corrigido, ainda sem as outras melhorias. Ver docs/context/mmx4-motor.md, mmx5-motor.md e mmx6-motor.md.)

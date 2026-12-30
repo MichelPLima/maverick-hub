@@ -21,13 +21,15 @@ Por cima do jogo vem um remaster opcional. As melhorias começam desligadas, e o
 
 O jogo não é distribuído. O usuário fornece a própria ROM (X1 a X3, SNES) ou imagem de disco (X4 a X6, PS1); o app confere o SHA-256. Nenhuma arte, música ou fonte da Capcom faz parte do repositório.
 
-Situação: X1, X2 e X3 são jogáveis no Android e no desktop com as melhorias acima (o chip Cx4 do X2 e do X3 é emulado). O X4 e o X5 (PlayStation, sem precisar de BIOS) estão em desenvolvimento: já rodam com as melhorias, mas ninguém os jogou até o fim aqui e eles ainda não estão nos Releases. O X5 funciona também com o mod *Mega Man X5 Tweaks*, do acediez, que o usuário baixa à parte (`docs/context/mods.md`). O X6 aparece no hub como "em breve".
+Situação: X1, X2 e X3 são jogáveis no Android e no desktop com as melhorias acima (o chip Cx4 do X2 e do X3 é emulado). O X4 e o X5 (PlayStation, sem precisar de BIOS) estão em desenvolvimento: já rodam com as melhorias, mas ninguém os jogou até o fim aqui e eles ainda não estão nos Releases. O X5 funciona também com o mod *Mega Man X5 Tweaks*, do acediez, que o usuário baixa à parte (`docs/context/mods.md`). O X6 está no começo: roda com um modo Corrigido opcional, que conserta problemas conhecidos do jogo, e ainda não tem as outras melhorias.
 
-**O APK dos [Releases](../../releases/latest)** não leva nada derivado da ROM: nele o jogo roda no núcleo de SNES embutido, com todas as melhorias. O código recompilado é gerado da ROM, então não pode ser distribuído; ele é experimental, vem desligado por padrão e só existe em builds feitos por você, com a sua ROM (`docs/build.md`). ROMs aceitas: *Mega Man X (USA) (Rev 1)*, *Mega Man X2 (USA)* e *Mega Man X3 (USA)*, em `.sfc` ou `.smc`. Android 8 ou mais novo. Num build seu, o X4 usa *Mega Man X4 (USA)* e o X5, *Mega Man X5 (USA)*, em `.bin` (ou `.cue` com o `.bin`, no desktop), e neles o código recompilado já vem ligado.
+**O APK dos [Releases](../../releases/latest)** não leva nada derivado da ROM: nele o jogo roda no núcleo de SNES embutido, com todas as melhorias. O código recompilado é gerado da ROM, então não pode ser distribuído; ele é experimental, vem desligado por padrão e só existe em builds feitos por você, com a sua ROM (`docs/build.md`). ROMs aceitas: *Mega Man X (USA) (Rev 1)*, *Mega Man X2 (USA)* e *Mega Man X3 (USA)*, em `.sfc` ou `.smc`. Android 8 ou mais novo. Num build seu, o X4 usa *Mega Man X4 (USA)*; o X5, *Mega Man X5 (USA)*; e o X6, *Mega Man X6 (USA) (v1.1)*, em `.bin` (ou `.cue` com o `.bin`, no desktop), e neles o código recompilado já vem ligado.
 
 Este projeto é feito com ajuda de IA (Claude Code). Detalhes em `docs/ai/estado-atual.md`.
 
 Contexto completo em `docs/context/projeto.md`. Instruções para IA em `docs/ai/instrucoes.md`. Como compilar e rodar: `docs/build.md` (desktop) e `docs/android.md`.
+
+Agradecimento a acediez, autor do *Mega Man X5 Tweaks* e do *Mega Man X6 Tweaks*: a pesquisa publicada por ele serviu de base para as correções do X6.
 
 ## English
 
@@ -50,11 +52,13 @@ On top of the game comes an optional remaster. Enhancements start off, and the o
 
 The game is not distributed. Users supply their own ROM (X1 to X3, SNES) or disc image (X4 to X6, PS1); the app checks its SHA-256. No Capcom art, music or fonts are part of this repository.
 
-Status: X1, X2 and X3 are playable on Android and desktop with the enhancements above (the Cx4 chip in X2 and X3 is emulated). X4 and X5 (PlayStation, no BIOS needed) are in development: they already run with the enhancements, but nobody has played them to the end here and they are not in Releases yet. X5 also works with the *Mega Man X5 Tweaks* mod by acediez, which users download separately (`docs/context/mods.md`). X6 shows in the hub as "coming soon".
+Status: X1, X2 and X3 are playable on Android and desktop with the enhancements above (the Cx4 chip in X2 and X3 is emulated). X4 and X5 (PlayStation, no BIOS needed) are in development: they already run with the enhancements, but nobody has played them to the end here and they are not in Releases yet. X5 also works with the *Mega Man X5 Tweaks* mod by acediez, which users download separately (`docs/context/mods.md`). X6 is at an early stage: it runs with an optional Fixed mode, which repairs known problems of the game, and does not have the other enhancements yet.
 
-**The APK in [Releases](../../releases/latest)** contains nothing derived from the ROM: it runs the game on the built-in SNES core, with every enhancement. Recompiled code is generated from the ROM, so it can't be distributed; it is experimental, off by default, and only exists in builds you make yourself with your own ROM (`docs/build.md`). Supported ROMs: *Mega Man X (USA) (Rev 1)*, *Mega Man X2 (USA)* and *Mega Man X3 (USA)*, as `.sfc` or `.smc`. Android 8 or newer. In a build of your own, X4 takes *Mega Man X4 (USA)* and X5 takes *Mega Man X5 (USA)*, as `.bin` (or `.cue` with its `.bin`, on desktop), and there the recompiled code is on by default.
+**The APK in [Releases](../../releases/latest)** contains nothing derived from the ROM: it runs the game on the built-in SNES core, with every enhancement. Recompiled code is generated from the ROM, so it can't be distributed; it is experimental, off by default, and only exists in builds you make yourself with your own ROM (`docs/build.md`). Supported ROMs: *Mega Man X (USA) (Rev 1)*, *Mega Man X2 (USA)* and *Mega Man X3 (USA)*, as `.sfc` or `.smc`. Android 8 or newer. In a build of your own, X4 takes *Mega Man X4 (USA)*, X5 takes *Mega Man X5 (USA)* and X6 takes *Mega Man X6 (USA) (v1.1)*, as `.bin` (or `.cue` with its `.bin`, on desktop), and there the recompiled code is on by default.
 
 This project is made with the help of AI (Claude Code). Documentation is in Portuguese (`docs/`).
+
+Thanks to acediez, author of *Mega Man X5 Tweaks* and *Mega Man X6 Tweaks*: the X6 fixes build on the research they published.
 
 ## Estrutura / Layout
 
@@ -64,7 +68,7 @@ mmx-hub/
   docs/
     build.md                 compilar, rodar, opções e ferramentas de teste
     android.md               build e testes no Android
-    context/                 visão do projeto, plano da V1, estudos do X1 ao X5
+    context/                 visão do projeto, plano da V1, estudos do X1 ao X6
     ai/                      regras e estado atual para a IA que trabalha no repositório
   third_party/               snesrecomp (MIT, submódulo, traz o LakeSnes) e licenças
   tests/                     testes do core (CTest) e testes de hardware do PlayStation (psx/)
@@ -88,7 +92,7 @@ mmx-hub/
   games/
     main.c                   o programa: lista de jogos do hub
     common/                  melhorias comuns aos jogos de mesmo motor: mmx_* (X1 a X3) e xps_* (X4 e X5)
-    mmx1/ a mmx5/
+    mmx1/ a mmx6/
       config/                hash da ROM ou do disco (rom.toml), regras da recompilação (recomp.toml)
       src/                   módulo do jogo: endereços, tabelas e o que é só dele
       scripts/               entradas de controle reproduzíveis para testes
