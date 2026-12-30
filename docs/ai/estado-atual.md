@@ -355,7 +355,7 @@ Em 24/12/2026 o usuário decidiu que os três jogos rodam sempre sem a lentidão
 
 ## Próximo passo
 
-0. **X5 (30/12/2026)**: com o aval do usuário, instalar no Odin o APK da `feat/mmx5` (versionCode 3) e pôr lá o disco do X5 e o `.xdelta`. Jogar o X5 até o fim com o Tweaks, com o X e com o Zero, e anotar o que quebrar.
+0. **X5 (30/12/2026)**: juntar antes a `fix/snes-codigo-gerado-lento`. O APK dela, com o SNES mais rápido, está no Odin desde 30/12, 09:39, e o da `feat/mmx5` sozinho desfaria isso (os dois têm o versionCode 3). A junção só tem conflito em docs/ai/estado-atual.md e docs/android.md. Depois, com o aval do usuário, instalar no Odin e pôr lá o disco do X5 e o `.xdelta`. Jogar o X5 até o fim com o Tweaks, com o X e com o Zero, e anotar o que quebrar.
 0. **Juntar as branches**: `feat/mmx5` sai da `feat/mmx4`. O formato do C gerado mudou: na pasta principal, rodar o recompilador do X4 de novo e o do X5 (docs/build.md, seção 6). A `feat/mmx6`, de outra sessão, partiu do commit fb1dd85 desta branch.
 0. **X4 (29/12/2026)**: o usuário escolhe no hub do Odin o `Mega Man X4 (USA).bin` da pasta Download (depois da cópia, esse arquivo pode ser apagado) e confere som, 120 fps, o controle embutido e a imagem. O hub dele está com as melhorias recomendadas ligadas, então o X4 já abre com elas. Depois, jogar o X4 até o fim com o X e com o Zero e anotar o que quebrar. O X5 veio em seguida (abaixo).
 0. **Cinco melhorias (24/12/2026)**: o APK das 21:59 está no Odin. O usuário confere lá a chave Remaster, a roda no analógico direito, rebobinar no L2, a vibração, o remapeamento com o controle embutido e uma luta do treino até o fim.
