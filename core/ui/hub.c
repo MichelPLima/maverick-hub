@@ -418,3 +418,15 @@ void hub_draw(const Hub *h, const Options *o, int fb_w, int fb_h) {
   float hw = theme_hint_width(ts, hint);
   theme_hint(floorf((fw - hw) * 0.5f), L.foot_y + (L.foot_h - 7 * ts) * 0.5f, ts, hint);
 }
+
+void hub_draw_wait(int fb_w, int fb_h) {
+  float ox, oy, u = theme_unit(fb_w, fb_h, &ox, &oy), ts = theme_text_scale(u, 1);
+  const char *title = tr("Carregando o disco"), *text = tr("Aguarde um instante...");
+  float w = 200 * u, need = video_text_width_styled(ts, &theme_white, text) + 24 * u, h = 48 * u;
+  if (need > w) w = need;
+  float x = floorf(((float)fb_w - w) * 0.5f), y = floorf(((float)fb_h - h) * 0.5f);
+  theme_shade((float)fb_w, (float)fb_h);
+  theme_panel(x, y, w, h, u, true, false);
+  draw_centered(x + w * 0.5f, y + 13 * u, ts, &theme_chrome, title);
+  draw_centered(x + w * 0.5f, y + 28 * u, ts, &theme_white, text);
+}

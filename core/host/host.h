@@ -45,6 +45,9 @@ bool host_request_file(void);
  * seletor (desktop: o usuário arrasta a pasta para a janela). */
 bool host_request_folder(void);
 
+/* Um disco escolhido pelo seletor está sendo copiado (Android). */
+bool host_fetching(void);
+
 /* Arquivo escolhido pelo seletor (cópia temporária na pasta do app) e já
  * conferido: muda o nome para name, na mesma pasta, e devolve o caminho novo.
  * Qualquer outro caminho volta como veio. */

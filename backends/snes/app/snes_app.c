@@ -657,7 +657,8 @@ static const MenuItem k_menu_tail[] = {
     {MENU_ITEM_HEADER, "Áudio", NULL, NULL, NULL, 0, 0, NULL},
     {MENU_ITEM_CHOICE, "Volume", "audio.volume", k_volume_values, k_volume_labels, 10, 0, NULL},
     {MENU_ITEM_HEADER, "Controle", NULL, NULL, NULL, 0, 0, NULL},
-    {MENU_ITEM_CHOICE, "Controle na tela", "input.touch", k_touch_values, k_touch_labels, 0, 0, NULL},
+    {MENU_ITEM_CHOICE, "Controle na tela", "input.touch", k_touch_values, k_touch_labels, 0, 0, NULL,
+     "Vale durante o jogo. O hub e os menus sempre aceitam o toque."},
     {MENU_ITEM_CHOICE, "Vibração", "input.rumble", k_off_on, k_no_yes, 0, 0, NULL,
      "O controle vibra no dano, no tiro carregado e nas explosões."},
     {MENU_ITEM_ACTION, "Botões", NULL, NULL, NULL, 0, ACTION_REMAP, NULL,
@@ -1231,6 +1232,29 @@ static void apply_option_hub(Frontend *fe, const char *key) {
   apply_option(fe, key);
 }
 
+/* Uma imagem de disco, e não uma ROM de cartucho: passa de 16 MB, ou é o .cue. */
+static bool is_disc_file(const char *path) {
+  size_t n = strlen(path);
+  if (n > 4 && SDL_strcasecmp(path + n - 4, ".cue") == 0) return true;
+  FILE *f = fs_fopen(path, "rb");
+  if (!f) return false;
+  bool big = fseek(f, 16L << 20, SEEK_SET) == 0 && fgetc(f) != EOF;
+  fclose(f);
+  return big;
+}
+
+/* A conferência lê o disco inteiro e o hub fica parado: o aviso antes dela. */
+static void show_wait(Frontend *fe) {
+  if (host_is_headless()) return;
+  int fw, fh;
+  host_drawable_size(&fw, &fh);
+  video_begin(fw, fh);
+  hub_draw(&g_hub, fe->eff, fw, fh);
+  hub_draw_wait(fw, fh);
+  video_end();
+  host_present();
+}
+
 /* Tela inicial. Devolve true com a ROM escolhida em g_hub.rom_path, ou false
  * se o usuário saiu. */
 static bool run_hub(Frontend *fe) {
@@ -1283,6 +1307,7 @@ static bool run_hub(Frontend *fe) {
     for (int i = 0; i < n; i++) {
       HubEvent ev = HUB_EVENT_NONE;
       if (actions[i] == INPUT_ACTION_QUIT) return false;
+      if (host_fetching() && actions[i] != INPUT_ACTION_FULLSCREEN && actions[i] != INPUT_ACTION_DROP_FILE) continue;
       if (menu_open && fe->screen && actions[i] != INPUT_ACTION_FULLSCREEN && actions[i] != INPUT_ACTION_DROP_FILE) {
         if (training_ui_action(fe, actions[i]) == ACTION_TRAINING_START) {
           /* Entra no jogo do cursor, já no treino. */
@@ -1351,6 +1376,7 @@ static bool run_hub(Frontend *fe) {
         continue;
       }
       if (actions[i] == INPUT_ACTION_DROP_FILE) {
+        if (is_disc_file(host_dropped_file())) show_wait(fe);
         ev = hub_drop_file(&g_hub, host_dropped_file());
         if (ev == HUB_EVENT_NONE) host_discard_file(host_dropped_file());
       } else ev = hub_handle(&g_hub, actions[i], fe->eff);
@@ -1409,6 +1435,7 @@ static bool run_hub(Frontend *fe) {
       else menu_draw(&menu, fe->eff, fw, fh);
       touch_draw(fw, fh);
     }
+    if (host_fetching()) hub_draw_wait(fw, fh);
     video_end();
     /* testes: MMX_HUB_TEST_AT=N espera N quadros do hub (com MMX_ACTIONS) */
     static int hub_frames;

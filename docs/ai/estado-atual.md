@@ -20,7 +20,9 @@ O estudo está em docs/context/mmx6-problemas.md; os endereços, os ganchos e os
 
 O widescreen do X4 e do X5 mudou junto: no começo das fases, o fundo acabava antes da beira e deixava uma faixa preta de até 64 pixels. Agora ele continua espelhado.
 
-No emulador do Android, hub, seletor, controles de toque, roda e menu funcionam, e 18 imagens de três fases são iguais às do PC (docs/android.md). O APK das 12:48, com os seis jogos e os 120 fps em meios pixels, foi instalado no Odin às 12:50, com o aval do usuário. O hub abre lá, mas o disco do X6 ainda não está no aparelho.
+No emulador do Android, hub, seletor, controles de toque, roda e menu funcionam, e 18 imagens de três fases são iguais às do PC (docs/android.md). O APK das 12:48, com os seis jogos e os 120 fps em meios pixels, foi instalado no Odin às 12:50, com o aval do usuário. O hub abre lá, e o disco do X6 já foi escolhido.
+
+Depois disso, dois defeitos achados pelo usuário no Odin foram corrigidos e conferidos no emulador (docs/android.md): o aviso da cópia do disco, que ficava em 0%, virou o painel "Carregando o disco" do próprio hub; e "Controle na tela: Nunca" passou a valer só durante o jogo, porque desligava o toque também no hub e nos menus. O APK com as duas correções foi instalado no Odin às 13:13, com os dados iguais; falta abri-lo lá.
 
 O que falta no X6:
 
@@ -30,7 +32,7 @@ O que falta no X6:
 - a palavra "Warning" falada não está no disco;
 - não vistos em tela: o sabre carregado da Blade e a troca dos ícones de Speedster e Hyper Dash. Só a memória foi conferida.
 
-Próximo passo: levar o disco do X6 para o Odin; o usuário jogar o modo Corrigido e dizer o que sente falta; depois, a Magma Area refeita, como prova da reforma.
+Próximo passo: o usuário jogar o modo Corrigido e dizer o que sente falta; depois, a Magma Area refeita, como prova da reforma.
 
 **30/12/2026: o X5 entrou no hub, com e sem o mod Mega Man X5 Tweaks** (`feat/mmx5`). Roda no desktop e no Android com as mesmas melhorias do X4, no disco original e com a 1.0 RC3 do mod. Ninguém o jogou do começo ao fim. O resumo está em "X5 no hub", no fim de "Feito"; o motor e o que o mod muda, em docs/context/mmx5-motor.md. O trabalho foi feito num worktree, em scratch/x5/wt, porque havia outra sessão na pasta principal.
 
@@ -279,7 +281,7 @@ O trabalho da V1 até o segundo retorno do Odin está commitado (e3c8afd e os do
   - **Recompilação** (tools/recompiler/psx_recomp.py): o executável inteiro vira C, 5.439 rotinas e 188.807 instruções, sem profile nem bisseção. Já vem ligada.
   - **core/app**: a apresentação, o menu, os estados, o salvamento, a roda e as telas do treino saíram do laço do SNES e servem aos dois consoles.
   - **Melhorias**, todas desligadas no começo: widescreen, 120 fps, cinco dificuldades, carregamento rápido (de uns 12 segundos para cerca de 1), roda de armas com os dois tanques, salvamento automático, seis estados, rebobinar, treino dos oito chefes com o X ou o Zero, vibração, brilho, luz, sombra, aura, cenário que brilha, profundidade, traduções em PPF e a chave Original/Remaster. O que não se aplica (MSU-1, lentidão, sprites sem limite, rastro do dash, itens da fase) está em mmx4-motor.md.
-  - **Toque**: símbolos do PlayStation e L2/R2. **Hub**: um arquivo de outro jogo vai para o jogo dele; a cópia do disco no Android mostra a porcentagem, e uma cópia recusada é apagada.
+  - **Toque**: símbolos do PlayStation e L2/R2. **Hub**: um arquivo de outro jogo vai para o jogo dele; a cópia do disco no Android mostra um aviso, e uma cópia recusada é apagada.
   - **Conferido**: código gerado contra o interpretador, 24 trechos de fase com o X e 24 com o Zero, 1.500 quadros cada, 0 divergências; console contra um PlayStation de verdade pelos testes do ps1-tests (tabela em mmx4-motor.md), que acharam e fizeram corrigir erros no GTE, na GPU, no MDEC e no DMA; ctest 11/11; X1, X2 e X3 com 100 de 100 telas iguais às de antes; treino dos oito chefes com os dois personagens.
   - **APK**: 29/12, 20:12, 31,7 MB, SHA-256 12258fe5…2a61de. O das 19:18 (b0c00b97…) foi o testado no emulador (docs/android.md, "Resultados do X4"); a única diferença é a conta do som do CD abaixo.
   - **No Odin (29/12)**: havia lá a versão 0.1 de 24/12. Cópia dos dados e do APK anterior em scratch/odin_2912; os 50 arquivos de dados conferidos iguais depois. X4 rodado no aparelho sem janela e sem som até o quadro 5300: a máquina inteira (4 MB) e a imagem iguais byte a byte às do PC, no original e com as melhorias; 1,1 ms por quadro no original; com tudo ligado, até 4 ms nas fases mais pesadas (tabela em docs/android.md), fora o desenho na tela. O teste achou uma amostra do som do CD diferente em 1 entre arm64 e x86 (a única conta em ponto flutuante do console), agora em inteiros; depois disso, X e Zero 24 de 24 sem divergência. Os estados do X1 e do X3 e o progresso do X2 que estavam no Odin abriram no PC com a versão nova.

@@ -108,7 +108,7 @@ As opções `mmx1.*` da tabela valem para os outros jogos com o nome deles no co
 | `input.kb.<BOTÃO>`, `input.pad.<BOTÃO>` | | teclas e botões (B Y SELECT START UP DOWN LEFT RIGHT A X L R REWIND); menu Controle > Botões |
 | `input.rumble` | off, on | vibração no dano, na morte, no tiro carregado e nas explosões; menu Controle > Vibração |
 | `custom.*` | | as escolhas do modo Personalizado, guardadas ao trocar para Original ou Remaster (ver `docs/context/modo-e-controles.md`) |
-| `input.touch` | auto, on, off | controle na tela (auto: aparece no Android ou depois de um toque; some com controle ou teclado) |
+| `input.touch` | auto, on, off | controle na tela (auto: aparece no Android ou depois de um toque; some com controle ou teclado; off: some só do jogo, o hub e os menus seguem com o toque) |
 | `video.perf_hud` | on, off | painel de desempenho: quadros do jogo por segundo, imagens diferentes por segundo (120 com o 120 fps funcionando), tempo da emulação, taxa da tela |
 | `rom.mmx1` a `rom.mmx6` | | caminho da ROM ou do disco escolhido no hub |
 

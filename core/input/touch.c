@@ -164,14 +164,11 @@ void touch_init(const Options *o) {
   const char *v = options_get(o, "input.touch", "auto");
   T.mode = strcmp(v, "on") == 0 ? TOUCH_ON : strcmp(v, "off") == 0 ? TOUCH_OFF : TOUCH_AUTO;
   if (T.mode == TOUCH_ON) T.visible = true;
-  else if (T.mode == TOUCH_OFF) T.visible = false;
-  else {
 #ifdef __ANDROID__
-    static bool first = true;
-    if (first) T.visible = true; /* no Android começa visível; depois, segue o uso */
-    first = false;
+  static bool first = true;
+  if (first) T.visible = true; /* no Android começa visível; depois, segue o uso */
+  first = false;
 #endif
-  }
   if (T.mode == TOUCH_OFF) memset(T.fingers, 0, sizeof(T.fingers));
 }
 
@@ -186,11 +183,15 @@ void touch_set_context(TouchContext c) {
   }
 }
 
-bool touch_visible(void) { return T.visible && T.context != TOUCH_CONTEXT_HUB; }
+/* Com input.touch = off, só o jogo fica sem o toque: o hub e os menus precisam
+ * dele até para ligar a opção de novo. */
+static bool off_in_game(void) { return T.mode == TOUCH_OFF && T.context == TOUCH_CONTEXT_GAME; }
+
+bool touch_visible(void) { return T.visible && T.context != TOUCH_CONTEXT_HUB && !off_in_game(); }
 
 float touch_menu_bottom(void) { return touch_visible() ? T.lay.menu.y + T.lay.menu.h : 0; }
 
-bool touch_used(void) { return T.visible && T.mode != TOUCH_OFF; }
+bool touch_used(void) { return T.visible; }
 
 void touch_pointer(float *x, float *y) {
   *x = T.px;
@@ -249,10 +250,10 @@ bool touch_handle_event(const void *sdl_event, int fb_w, int fb_h, InputAction *
   switch (e->type) {
   case SDL_KEYDOWN:
     /* Teclado de verdade esconde o controle (o "voltar" do Android não). */
-    if (T.mode == TOUCH_AUTO && e->key.keysym.scancode != SDL_SCANCODE_AC_BACK) T.visible = false;
+    if (T.mode != TOUCH_ON && e->key.keysym.scancode != SDL_SCANCODE_AC_BACK) T.visible = false;
     return false;
   case SDL_CONTROLLERBUTTONDOWN:
-    if (T.mode == TOUCH_AUTO) T.visible = false;
+    if (T.mode != TOUCH_ON) T.visible = false;
     return false;
   case SDL_MOUSEBUTTONDOWN:
   case SDL_MOUSEBUTTONUP:
@@ -266,7 +267,7 @@ bool touch_handle_event(const void *sdl_event, int fb_w, int fb_h, InputAction *
   default:
     return false;
   }
-  if (T.mode == TOUCH_OFF) return true;
+  if (off_in_game() && e->type != SDL_FINGERUP) return true;
   compute_layout(fb_w, fb_h);
   float x = e->tfinger.x * (float)fb_w, y = e->tfinger.y * (float)fb_h;
 
@@ -276,7 +277,7 @@ bool touch_handle_event(const void *sdl_event, int fb_w, int fb_h, InputAction *
       T.py = y;
       *action = INPUT_ACTION_POINTER;
     }
-    if (T.mode == TOUCH_AUTO) T.visible = true;
+    T.visible = true;
     return true;
   }
 

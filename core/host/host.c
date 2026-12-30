@@ -387,6 +387,16 @@ static bool call_hub_activity(const char *method) {
 }
 #endif
 
+static SDL_atomic_t s_fetching;
+bool host_fetching(void) { return SDL_AtomicGet(&s_fetching) != 0; }
+#ifdef __ANDROID__
+JNIEXPORT void JNICALL Java_org_maverickhub_app_HubActivity_nativeFetching(JNIEnv *env, jclass cls, jboolean on) {
+  (void)env;
+  (void)cls;
+  SDL_AtomicSet(&s_fetching, on ? 1 : 0);
+}
+#endif
+
 bool host_request_file(void) {
 #ifdef __ANDROID__
   /* HubActivity.pickFile() abre o ACTION_OPEN_DOCUMENT, copia o arquivo para

@@ -39,7 +39,7 @@ O identificador do app é `org.maverickhub.app`. Até a v0.1 do Android ele era 
 
 - **Tela**: sempre deitada e em tela cheia. GLES 3.0; os shaders usam `precision highp`.
 - **Escolha da ROM**: tocar no X1 sem ROM abre o seletor de arquivos do sistema (`HubActivity.pickFile`, chamado do C por JNI em `host_request_file`). O arquivo é copiado para a pasta interna do app como `escolhido.tmp` e entregue ao hub como um arquivo arrastado. Se o SHA-256 confere, a cópia passa a se chamar `rom-mmx1.bin` (`host_adopt_file`) e o caminho fica nas opções. Um arquivo errado não apaga a ROM boa escolhida antes, e a cópia recusada é apagada. Um arquivo de outro jogo do hub vai para o jogo dele.
-- **Discos do X4, do X5 e do X6**: escolha o `.bin` (o `.cue` é recusado com um aviso, porque sozinho ele não tem o jogo). A cópia tem mais de 500 MB e fica em `rom-mmx4.bin`, `rom-mmx5.bin` ou `rom-mmx6.bin`; um aviso mostra a porcentagem e depois a conferência. É preciso ter esse espaço livre no aparelho.
+- **Discos do X4, do X5 e do X6**: escolha o `.bin` (o `.cue` é recusado com um aviso, porque sozinho ele não tem o jogo). A cópia tem mais de 500 MB e fica em `rom-mmx4.bin`, `rom-mmx5.bin` ou `rom-mmx6.bin`; durante a cópia e a conferência, o hub mostra "Carregando o disco" e pede para aguardar (`nativeFetching` no Java, `host_fetching` no C). É preciso ter esse espaço livre no aparelho.
 - **Mod do X5 (Tweaks)**: em Instalar mod, escolha o `.xdelta` (extraído do `.7z`) ou um `.zip` com ele. Na primeira vez que o jogo abre com o mod, o disco modificado é montado e ocupa mais 145 MB (docs/context/mods.md).
 - **Pasta de dados**: a pasta externa do app, `Android/data/org.maverickhub.app/files/` (abre pelo USB). Lá ficam o maverick-hub.cfg, as capturas e o MSU-1 (`msu1/mmx1/`). Arquivo posto ali com `adb push` fica do usuário `shell` com permissão 644, e o app (do grupo `ext_data_rw`) não consegue gravar por cima: depois do push, `adb shell chmod 660 <arquivo>`. Foi o que fez o save state falhar ("Não deu pra salvar o estado") em 21/12/2026, com o `mmx1-estado.sav` trocado por adb.
 - **Opções**: gravadas a cada mudança, porque o sistema costuma encerrar o app sem passar pelo fim do main.
@@ -55,7 +55,7 @@ O identificador do app é `org.maverickhub.app`. Até a v0.1 do Android ele era 
 - Do X4 ao X6, os quatro botões trazem os símbolos do PlayStation (✕ ○ □ △) e aparecem também L2 e R2.
 - Na tela inicial não há controle: toque num jogo para escolher e toque de novo para jogar.
 - No menu: toque num item para escolher e de novo para mudar o valor ou confirmar. O direcional e A/B também navegam.
-- Opção `input.touch`: `auto` (padrão: aparece no Android, some quando um controle ou teclado é usado e volta no próximo toque), `on` ou `off`. No menu: Controle > Controle na tela.
+- Opção `input.touch`: `auto` (padrão: aparece no Android, some quando um controle ou teclado é usado e volta no próximo toque), `on` ou `off`. O `off` vale só durante o jogo: no hub e nos menus, o toque continua como em `auto`. No menu: Controle > Controle na tela.
 - O botão "voltar" do Android abre o menu.
 
 ## Testes sem aparelho
@@ -205,8 +205,9 @@ Emulação em ms por quadro, no interpretador, sem janela e sem som (média de 6
 ### No Odin 2 Portal (30/12/2026)
 
 - O mesmo APK, instalado às 12:50 por cima do das 12:31, com o aval do usuário. Os 53 arquivos de dados continuam lá, com os mesmos tamanhos e datas. O hub abre com os seis jogos e acrescentou às opções só as linhas do Remaster do X6.
-- O disco do X6 não está no aparelho.
-- Falta tudo o que depende do disco: velocidade, som, controle e 120 fps do X6.
+- O disco do X6 está na pasta Download, com o SHA-256 conferido, e o usuário já o escolheu no hub.
+- Dois defeitos vistos pelo usuário: o aviso da cópia ficava parado em 0% (o Android não troca o texto de um Toast que já está na tela), e o toque não funcionava no hub, porque lá `input.touch` está em `off` e isso desligava o toque também no hub e nos menus. Corrigidos e conferidos no emulador. O APK novo (SHA-256 `159a382c…a366`) foi instalado às 13:13, com o aval do usuário, e os 53 arquivos de dados continuam iguais; falta abri-lo lá.
+- Falta o que depende de jogar: velocidade, som, controle e 120 fps do X6.
 
 O ícone do app sai de `tools/art/app_icon.py` (desenho próprio com a fonte pesada do core), que grava os `res/mipmap-*/ic_launcher.png`.
 

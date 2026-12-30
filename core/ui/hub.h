@@ -50,6 +50,8 @@ HubEvent hub_handle(Hub *h, InputAction a, const Options *o);
 /* Arquivo arrastado para a janela: confere para o jogo selecionado. */
 HubEvent hub_drop_file(Hub *h, const char *path);
 void hub_draw(const Hub *h, const Options *o, int fb_w, int fb_h);
+/* Por cima do hub enquanto um disco é copiado e conferido. */
+void hub_draw_wait(int fb_w, int fb_h);
 
 /* A ROM guardada para o jogo existe e confere? Preenche h->rom_path. */
 bool hub_check_saved_rom(Hub *h, int game, const Options *o);

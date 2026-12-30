@@ -9,7 +9,7 @@
  *                  usado; volta no próximo toque. No desktop, só aparece
  *                  depois de um toque.
  *   on:  sempre visível.
- *   off: nunca (os toques são ignorados).
+ *   off: nunca no jogo, que ignora os toques; no hub e nos menus, como auto.
  *
  * Contextos: no jogo, os botões vão para o SNES (touch_snes_buttons). Nos
  * menus, o direcional e A/B viram ações de navegação, e um toque fora do

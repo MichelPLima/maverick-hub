@@ -97,6 +97,9 @@ public class HubActivity extends SDLActivity {
         return super.dispatchKeyEvent(event);
     }
 
+    /** Um disco está sendo copiado: o hub mostra o aviso de espera (host_fetching). */
+    private static native void nativeFetching(boolean on);
+
     /** Chamado do código nativo (qualquer thread). */
     public static void pickFile() {
         final SDLActivity activity = (SDLActivity) mSingleton;
@@ -181,12 +184,15 @@ public class HubActivity extends SDLActivity {
                         // arquivo errado não apagar a ROM boa escolhida antes.
                         dropped = new File(getFilesDir(), "escolhido.tmp");
                         long size = fileSize(uri);
-                        copy(in, dropped, ROM_LIMIT, size > (16 << 20) ? new DiscProgress(size) : null);
+                        nativeFetching(size == 0 || size > (16 << 20));
+                        copy(in, dropped, ROM_LIMIT);
                     }
                     SDLActivity.onNativeDropFile(dropped.getAbsolutePath());
                 } catch (Exception e) {
                     Log.e(TAG, "falha ao trazer o arquivo escolhido", e);
                     toast(msg("Não foi possível ler o arquivo.", "Could not read the file.", "No se pudo leer el archivo."));
+                } finally {
+                    nativeFetching(false);
                 }
             }
         }).start();
@@ -276,42 +282,6 @@ public class HubActivity extends SDLActivity {
         });
     }
 
-    /** Quem acompanha uma cópia. */
-    private interface Progress {
-        void at(long total);
-    }
-
-    /** Aviso com a porcentagem, renovado até a cópia do disco acabar (leva dezenas de segundos). */
-    private class DiscProgress implements Progress {
-        private final long size;
-        private long last;
-        private Toast shown;
-
-        DiscProgress(long size) {
-            this.size = size;
-        }
-
-        @Override
-        public void at(long total) {
-            long now = System.nanoTime();
-            final boolean done = total >= size;
-            if (!done && last != 0 && now - last < 1000000000L) return;
-            last = now;
-            // Depois da cópia o hub ainda lê o disco inteiro para conferir.
-            final String text = done ? msg("Conferindo o disco...", "Checking the disc...", "Comprobando el disco...")
-                    : msg("Copiando o disco: ", "Copying the disc: ", "Copiando el disco: ") + total * 100 / size + "%";
-            runOnUiThread(new Runnable() {
-                @Override
-                public void run() {
-                    // O mesmo aviso de novo: o sistema troca o texto no lugar.
-                    if (shown == null) shown = Toast.makeText(HubActivity.this, text, Toast.LENGTH_SHORT);
-                    else shown.setText(text);
-                    shown.show();
-                }
-            });
-        }
-    }
-
     /** Tamanho em bytes, ou 0 quando quem guarda o arquivo não diz. */
     private long fileSize(Uri uri) {
         try (Cursor c = getContentResolver().query(uri, new String[] { OpenableColumns.SIZE }, null, null, null)) {
@@ -362,10 +332,6 @@ public class HubActivity extends SDLActivity {
 
     /** Copia até limit bytes; devolve quantos copiou. */
     private static long copy(InputStream in, File out, long limit) throws IOException {
-        return copy(in, out, limit, null);
-    }
-
-    private static long copy(InputStream in, File out, long limit, Progress progress) throws IOException {
         try (OutputStream os = new FileOutputStream(out)) {
             byte[] buf = new byte[1 << 16];
             long total = 0;
@@ -374,7 +340,6 @@ public class HubActivity extends SDLActivity {
                 total += n;
                 if (total > limit) throw new IOException("arquivo grande demais");
                 os.write(buf, 0, n);
-                if (progress != null) progress.at(total);
             }
             return total;
         }
