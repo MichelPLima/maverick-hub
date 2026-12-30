@@ -1,6 +1,7 @@
 /* Ver mmx5_engine.h. Endereços e rotinas: docs/context/mmx5-motor.md. */
 #include "mmx5_engine.h"
 
+#include "mmx5_glow.h"
 #include "mmx5_ram.h"
 #include "psx_scene.h"
 
@@ -55,6 +56,7 @@ static const XpsGame k_engine = {
     .record_end = 0x0F,
     .hud_piece_right = hud_piece_right,
     .front_tiles = front_tiles,
+    .glow = &g_mmx5_lights,
 };
 
 void mmx5_engine_install(PsxBlockFn *table) {

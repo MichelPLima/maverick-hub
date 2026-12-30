@@ -2,110 +2,37 @@
  * docs/context/mmx4-motor.md, "Aprimoramentos visuais". */
 #include "mmx4_glow.h"
 
-#include <string.h>
-
 #include "mmx4_ram.h"
-#include "psx_scene.h"
 
-/* Códigos: 0 tela limpa; 1 a 6 as três camadas, atrás e na frente dos
- * objetos; 7 em diante cenário aceso, um por regra; 0x20 em diante objetos;
- * 0x80 em diante objetos que são luz (e o personagem), que aparecem mesmo
- * translúcidos. */
-enum { CODE_LAYER = 1, CODE_SCENERY = 7, CODE_OBJECT = 0x20, CODE_LIT = PSX_MARK_SOLID };
-#define SCENERY_CODES (CODE_OBJECT - CODE_SCENERY)
+#define ALL XPS_GLOW_ALL
+#define END XPS_GLOW_END
 
-typedef struct Table {
-  bool playing, charging;
-  uint8_t stage, area;
-  int objects, lit;
-  uint32_t key[256];
-  uint8_t kind[256];
-  int scenery;                      /* regras em uso */
-  uint32_t scenery_key[SCENERY_CODES]; /* camada e regra */
-  const struct Emissive *rule[SCENERY_CODES];
-} Table;
-static Table s_table[2];
-
-/* --- objetos ------------------------------------------------------------------- */
-
-typedef struct Pool {
-  uint32_t at, count, size;
-} Pool;
-static const Pool k_main = {X4_MAIN_OBJECTS, X4_MAIN_COUNT, X4_MAIN_SIZE};
-static const Pool k_visual = {X4_VISUAL_OBJECTS, X4_VISUAL_COUNT, X4_VISUAL_SIZE};
-static const Pool k_shot = {X4_SHOT_OBJECTS, 32, 0x9C};
-static const Pool k_weapon = {X4_WEAPON_OBJECTS, X4_WEAPON_COUNT, X4_WEAPON_SIZE};
-static const Pool k_item = {X4_ITEM_OBJECTS, 32, 0x8C};
-static const Pool k_misc = {X4_MISC_OBJECTS, 64, 0x60};
-static const Pool k_quad = {X4_QUAD_OBJECTS, 32, 0x60};
-static const Pool k_charge = {X4_CHARGE_OBJECTS, 2, 0x50};
-
-static bool in(const Pool *q, uint32_t obj) { return obj - q->at < q->count * q->size; }
-
-/* Tipos que são luz (levantados com psx-run --objects). sub: bits dos
- * subtipos, dos 0 a 31; ~0: todos. */
-typedef struct LitType {
-  uint8_t id;
-  uint32_t sub;
-} LitType;
-#define ALL 0xFFFFFFFFu
-#define END {255, 0}
-static const LitType k_main_lit[] = {{20, ALL}, {42, ALL}, {59, ALL}, {62, ALL}, END};
-static const LitType k_shot_dark[] = { /* os tiros são luz, menos estes: lâminas, bombas, gelo, pedaços, mísseis */
+/* Tipos que são luz (levantados com psx-run --objects). */
+static const XpsGlowType k_main_lit[] = {{20, ALL}, {42, ALL}, {59, ALL}, {62, ALL}, END};
+static const XpsGlowType k_shot_dark[] = { /* os tiros são luz, menos estes: lâminas, bombas, gelo, pedaços, mísseis */
     {0, ALL}, {1, ALL}, {5, ALL}, {7, ALL}, {8, ALL}, {9, ALL}, {10, ALL}, {12, ALL}, {17, ALL}, {19, ALL}, {21, ALL},
     {25, ALL}, {28, ALL}, {29, ALL}, {30, ALL}, {35, ALL}, {37, ALL}, {38, ALL}, {39, ALL}, {43, ALL}, {57, ALL}, END};
-static const LitType k_visual_lit[] = {
+static const XpsGlowType k_visual_lit[] = {
     {1, 1u << 0}, {2, ALL}, {3, 1u << 0 | 1u << 1 | 1u << 4 | 1u << 12}, {4, ALL}, {11, ALL}, {12, 0x5Eu}, {13, ALL},
     {15, ALL}, {16, ALL}, {20, ALL}, {21, ALL}, {25, ALL}, {26, ALL}, {30, ALL}, {31, ALL}, {32, ALL}, {33, ALL},
     {37, ALL}, END};
-static const LitType k_misc_lit[] = {{11, ALL}, {17, ALL}, {24, ALL}, {25, ALL}, {27, ALL},
+static const XpsGlowType k_misc_lit[] = {{11, ALL}, {17, ALL}, {24, ALL}, {25, ALL}, {27, ALL},
                                      {33, ALL}, {36, ALL}, {38, ALL}, {39, ALL}, {55, ALL}, END};
-static const LitType k_quad_lit[] = {{4, ALL}, {9, ALL}, {10, ALL}, {14, ALL}, {15, ALL}, {16, ALL}, END};
+static const XpsGlowType k_quad_lit[] = {{4, ALL}, {9, ALL}, {10, ALL}, {14, ALL}, {15, ALL}, {16, ALL}, END};
+static const XpsGlowType k_item_lit[] = {{2, ALL}, END};
 
-static bool listed(const LitType *t, uint32_t id, uint32_t sub) {
-  for (; t->id != 255; t++)
-    if (t->id == id) return t->sub == ALL || (sub < 32 && t->sub >> sub & 1);
-  return false;
-}
+static const XpsGlowPool k_pools[] = {
+    {X4_CHARGE_OBJECTS, 2, 0x50, GLOW_CHARGE, true, NULL},
+    {X4_WEAPON_OBJECTS, X4_WEAPON_COUNT, X4_WEAPON_SIZE, GLOW_SHOT, true, NULL},
+    {X4_SHOT_OBJECTS, 32, 0x9C, GLOW_ESHOT, true, k_shot_dark},
+    {X4_QUAD_OBJECTS, 32, 0x60, GLOW_ESHOT, false, k_quad_lit},
+    {X4_MAIN_OBJECTS, X4_MAIN_COUNT, X4_MAIN_SIZE, GLOW_FX, false, k_main_lit},
+    {X4_VISUAL_OBJECTS, X4_VISUAL_COUNT, X4_VISUAL_SIZE, GLOW_FX, false, k_visual_lit},
+    {X4_MISC_OBJECTS, 64, 0x60, GLOW_FX, false, k_misc_lit},
+    {X4_ITEM_OBJECTS, 32, 0x8C, GLOW_ITEM, false, k_item_lit},
+};
 
-static int kind_of(const Psx *p, uint32_t obj, uint32_t id) {
-  uint32_t sub = x4_u8(p, obj + 2);
-  if (obj == X4_PLAYER || obj == X4_RIDE) return GLOW_PLAYER;
-  if (in(&k_charge, obj)) return GLOW_CHARGE;
-  if (in(&k_weapon, obj)) return GLOW_SHOT;
-  if (in(&k_shot, obj) && !listed(k_shot_dark, id, sub)) return GLOW_ESHOT;
-  if (in(&k_quad, obj) && listed(k_quad_lit, id, sub)) return GLOW_ESHOT;
-  if (in(&k_main, obj) && listed(k_main_lit, id, sub)) return GLOW_FX;
-  if (in(&k_visual, obj) && listed(k_visual_lit, id, sub)) return GLOW_FX;
-  if (in(&k_misc, obj) && listed(k_misc_lit, id, sub)) return GLOW_FX;
-  if (in(&k_item, obj) && id == 2) return GLOW_ITEM;
-  return PSX_GLOW_OBJECT;
-}
-
-uint8_t mmx4_glow_object(const Psx *p, int buf, uint32_t key) {
-  Table *t = &s_table[buf];
-  for (int c = CODE_OBJECT; c < t->objects; c++)
-    if (t->key[c] == key) return (uint8_t)c;
-  for (int c = CODE_LIT; c < t->lit; c++)
-    if (t->key[c] == key) return (uint8_t)c;
-  int kind = kind_of(p, key >> 8 | 0x80000000u, key & 255);
-  bool lit = kind <= GLOW_PLAYER;
-  int *next = lit ? &t->lit : &t->objects;
-  if (*next == (lit ? 256 : CODE_LIT)) return 0;
-  t->key[*next] = key;
-  t->kind[*next] = (uint8_t)kind;
-  return (uint8_t)(*next)++;
-}
-
-/* --- cenário ---------------------------------------------------------------------- */
-
-/* Paletas do cenário que são luz: lava, lâmpadas, janelas, letreiros. */
-typedef struct Emissive {
-  uint8_t stage, area, layer;
-  uint8_t clut, clut_end; /* 0x7900 +; a última também vale */
-  PsxGlowScenery light;
-} Emissive;
-static const Emissive k_emissive[] = {
+static const XpsGlowScenery k_scenery[] = {
     /* Sky Lagoon */
     {0, 0, 0, 0xCF, 0xCF, {170, 100, 150, 110}},
     {0, 0, 1, 0xCF, 0xCF, {170, 100, 150, 110}},
@@ -186,70 +113,22 @@ static const Emissive k_emissive[] = {
     {12, 1, 1, 0x48, 0x48, {160, 130, 170, 110}},
 };
 
-uint8_t mmx4_glow_tile(int buf, uint32_t layer, int front, uint16_t clut) {
-  Table *t = &s_table[buf];
-  uint8_t plain = (uint8_t)(CODE_LAYER + layer + (front ? 3u : 0u));
-  for (size_t i = 0; i < sizeof(k_emissive) / sizeof(k_emissive[0]); i++) {
-    const Emissive *e = &k_emissive[i];
-    int c = clut - 0x7900;
-    if (e->stage != t->stage || e->layer != layer || e->area != t->area || c < e->clut || c > e->clut_end)
-      continue;
-    uint32_t key = plain | (uint32_t)i << 8;
-    int k = 0;
-    while (k < t->scenery && t->scenery_key[k] != key) k++;
-    if (k == SCENERY_CODES) return plain;
-    if (k == t->scenery) {
-      t->scenery_key[k] = key;
-      t->rule[k] = e;
-      t->scenery++;
-    }
-    return (uint8_t)(CODE_SCENERY + k);
-  }
-  return plain;
-}
-
-/* --- quadro -------------------------------------------------------------------------- */
-
-void mmx4_glow_begin(const Psx *p, int buf) {
-  Table *t = &s_table[buf];
-  t->objects = CODE_OBJECT;
-  t->lit = CODE_LIT;
-  t->scenery = 0;
-  t->stage = x4_u8(p, X4_STAGE);
-  t->area = x4_u8(p, X4_AREA);
-  t->playing = x4_u8(p, X4_ENGINE) == 6 && x4_u8(p, X4_ENGINE + 1) == 0;
-  t->charging = x4_u8(p, X4_PLAYER + 0x9B) || x4_u8(p, X4_PLAYER + 0x9C);
-}
-
-/* Camadas 1 e 2 que andam junto com a primeira: são o mesmo plano, e não o
- * fundo distante (medido andando pelas fases). */
+/* Medido andando pelas fases. */
 static const uint8_t k_near[13][2] = {{2, 2}, {2, 2}, {0, 6}, {2, 2}, {0, 2}, {0, 2}, {0, 0},
                                       {0, 0}, {0, 0}, {0, 0}, {0, 0}, {0, 0}, {2, 2}};
 
-static int plane(const Table *t, int code) {
-  int layer = (code - CODE_LAYER) % 3;
-  if (code >= CODE_LAYER + 3) return PSX_GLOW_FRONT;
-  bool near = !layer || (t->stage < 13 && t->area < 2 && k_near[t->stage][t->area] >> layer & 1);
-  return near ? PSX_GLOW_TERRAIN : PSX_GLOW_FAR;
-}
+const XpsGlowGame g_mmx4_lights = {
+    .engine = X4_ENGINE,
+    .playing = 6,
+    .player = X4_PLAYER,
+    .ride = {X4_RIDE},
+    .pools = k_pools,
+    .pool_count = sizeof(k_pools) / sizeof(k_pools[0]),
+    .scenery = k_scenery,
+    .scenery_count = sizeof(k_scenery) / sizeof(k_scenery[0]),
+    .clut = 0x7900,
+    .near_layers = k_near,
+    .stages = 13,
+};
 
-static void info(const Psx *p, PsxGlowInfo *out) {
-  int buf = psx_scene_shown(p);
-  memset(out, 0, sizeof(*out));
-  if (buf < 0) return;
-  const Table *t = &s_table[buf];
-  out->playing = t->playing;
-  out->charging = t->charging;
-  for (int c = CODE_LAYER; c < CODE_LAYER + 6; c++) out->kind[c] = (uint8_t)plane(t, c);
-  for (int k = 0; k < t->scenery; k++) {
-    out->kind[CODE_SCENERY + k] = (uint8_t)plane(t, t->scenery_key[k] & 255);
-    out->scenery[CODE_SCENERY + k] = t->rule[k]->light;
-  }
-  for (int c = CODE_OBJECT; c < t->lit; c++) {
-    if (c >= t->objects && c < CODE_LIT) continue;
-    out->kind[c] = t->kind[c];
-    out->object[c] = t->key[c];
-  }
-}
-
-const PsxGlowGame g_mmx4_glow = {"mmx4", info};
+const PsxGlowGame g_mmx4_glow = {"mmx4", xps_glow_info};

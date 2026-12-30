@@ -9,12 +9,15 @@
 #include <string.h>
 
 #include "app/psx_game.h"
+#include "mmx5_glow.h"
 #include "mmx5_install.h"
 #include "mmx5_ram.h"
 #include "mmx5_rom_toml.h"
+#include "mmx5_rumble.h"
 #include "mmx5_save.h"
 #include "mmx5_start.h"
 #include "mmx_diff.h"
+#include "video/glow_fx.h"
 #include "xps_diff.h"
 #include "xps_wheel.h"
 
@@ -33,10 +36,25 @@ static const MenuItem k_menu[] = {
     {MENU_ITEM_CHOICE, "120 fps", "video.interpolation", k_off_on, k_no_yes, 0, 0, NULL},
     {MENU_ITEM_CHOICE, "Carregamento rápido", "mmx5.fast_load", k_off_on, k_no_yes, 0, 0, NULL,
      "As telas de \"Now Loading\" passam bem mais depressa."},
-    {MENU_ITEM_CHOICE, "Roda de armas", "mmx5.weapon_wheel", k_off_on, k_no_yes, 0, 0, NULL,
-     "Analógico direito: troca de arma e usa sub-tanque sem pausar."},
     {MENU_ITEM_CHOICE, "Salvamento automático", "mmx5.autosave", k_off_on, k_no_yes, 0, 0, NULL,
      "Grava o progresso ao pegar um item e ao terminar uma fase."},
+    {MENU_ITEM_CHOICE, "Roda de armas", "mmx5.weapon_wheel", k_off_on, k_no_yes, 0, 0, NULL,
+     "Analógico direito: troca de arma e usa sub-tanque sem pausar."},
+    {MENU_ITEM_HEADER, "Aprimoramentos visuais", NULL, NULL, NULL, 0, 0, NULL},
+    {MENU_ITEM_CHOICE, "Brilho dos tiros", "mmx5.visual.glow", glow_level_values, glow_level_labels, 0, 0, NULL,
+     "Os tiros do X e o sabre do Zero brilham com a própria cor e deixam rastro."},
+    {MENU_ITEM_CHOICE, "Brilho dos inimigos", "mmx5.visual.glow_world", k_off_on, k_no_yes, 0, 0, NULL,
+     "Tiros dos inimigos, explosões e itens também brilham."},
+    {MENU_ITEM_CHOICE, "Aura da carga", "mmx5.visual.charge_aura", k_off_on, k_no_yes, 0, 0, NULL,
+     "Enquanto o tiro carrega, o X brilha em volta na cor da carga."},
+    {MENU_ITEM_CHOICE, "Luz no cenário", "mmx5.visual.scene_light", k_off_on, k_no_yes, 0, 0, NULL,
+     "Tiros, carga e explosões iluminam o cenário em volta."},
+    {MENU_ITEM_CHOICE, "Cenário que brilha", "mmx5.visual.glow_scenery", k_off_on, k_no_yes, 0, 0, NULL,
+     "Lava, fios e luzes do cenário brilham em algumas fases."},
+    {MENU_ITEM_CHOICE, "Profundidade", "mmx5.visual.depth", k_off_on, k_no_yes, 0, 0, NULL,
+     "O fundo distante fica suave e enevoado, como se estivesse longe."},
+    {MENU_ITEM_CHOICE, "Sombra do personagem", "mmx5.visual.x_shadow", k_off_on, k_no_yes, 0, 0, NULL,
+     "Tiros e explosões por perto projetam a sombra do X ou do Zero no cenário."},
 };
 
 /* --- opções ------------------------------------------------------------------- */
@@ -64,6 +82,7 @@ static void after_load(Psx *p, const uint8_t *side) {
   xps_view_after_load(p, side);
   mmx5_save_reset();
   xps_wheel_reset();
+  xps_rumble_reset();
 }
 
 static bool place(const Psx *p, char *text, size_t n) {
@@ -90,6 +109,8 @@ static void set_view(Psx *p, int margin, bool mid, bool marks) {
   xps_wide_set(margin);
 }
 
+static void after_frame(Psx *p) { xps_rumble_after_frame(p); }
+
 static PsxGame s_game = {
     .id = "mmx5",
     .title = "Mega Man X5",
@@ -105,6 +126,8 @@ static PsxGame s_game = {
     .wheel_select = xps_wheel_select,
     .wheel_draw = xps_wheel_draw,
     .place = place,
+    .rumble_set_enabled = xps_rumble_set_enabled,
+    .after_frame = after_frame,
     .save_init = mmx5_save_init,
     .save_set_auto = mmx5_save_set_auto,
     .save_after_frame = mmx5_save_after_frame,
@@ -113,6 +136,7 @@ static PsxGame s_game = {
     .busy = mmx5_start_busy,
     .drive = mmx5_start_drive,
     .cancel = mmx5_start_cancel,
+    .glow = &g_mmx5_glow,
 };
 
 static AppResult run(const AppRun *r) {
@@ -120,6 +144,7 @@ static AppResult run(const AppRun *r) {
   s_game.gen_code = &mmx5_gen_code;
 #endif
   s_game.side_size = xps_view_side_size();
+  xps_rumble_game(&g_mmx5_rumble);
   return psx_app_run(&s_game, r);
 }
 

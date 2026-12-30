@@ -2,6 +2,7 @@
 #include "xps_view.h"
 
 #include "psx_scene.h"
+#include "xps_glow.h"
 
 /* As primitivas saem de quatro reservas por tela: objetos, quadrados do
  * cenário, peças do HUD e barras de energia. Cada rotina de desenho anota onde
@@ -190,6 +191,7 @@ void xps_view_install(PsxBlockFn *table, const XpsGame *game) {
   static const PsxBlockFn k_object[XPS_DRAWS] = {on_object0, on_object1, on_object2, on_object3};
   static const PsxBlockFn k_text[XPS_TEXTS] = {on_text0, on_text1, on_text2, on_text3, on_text4, on_text5};
   s_game = game;
+  xps_glow_set(game->glow);
   for (int i = 0; i < XPS_DRAWS; i++) hook(table, game->draw_object[i], k_object[i], &s_object[i]);
   for (int i = 0; i < XPS_TEXTS; i++) hook(table, game->draw_text[i], k_text[i], &s_text[i]);
   hook(table, game->draw_tiles, on_tiles, &s_tiles);
@@ -312,10 +314,10 @@ static void scene_begin(Psx *p, int buf, PsxSceneFrame *out) {
   f->taken = true;
   if (s_mid) find_motion(p, f, &s_frame[buf ^ 1]);
   if (s_marks) {
-    s_game->glow_begin(p, buf);
+    xps_glow_begin(p, buf);
     Pool *q = &f->pool[XPS_POOL_OBJ];
     for (int i = 0; i < q->n; i++)
-      q->at[i].mark = q->at[i].kind == OWNER_OBJ ? s_game->glow_object(p, buf, q->at[i].key) : 0;
+      q->at[i].mark = q->at[i].kind == OWNER_OBJ ? xps_glow_object(p, buf, q->at[i].key) : 0;
   }
   bool stage = f->layer[0].drawn || f->layer[1].drawn || f->layer[2].drawn;
   out->wide = s_margin > 0 && stage && xps_u8(p, s_game->engine) == s_game->playing;
@@ -345,7 +347,7 @@ static void scene_prim(Psx *p, int buf, uint32_t addr, PsxPrimMove *m) {
   m->mid_y = o->my;
   if (s_marks && o->kind == OWNER_OBJ) m->mark = o->mark;
   if (s_marks && o->kind == OWNER_LAYER && o->key < 3) 
-    m->mark = s_game->glow_tile(buf, o->key, s_front, xps_u16(p, addr + 14));
+    m->mark = xps_glow_tile(buf, o->key, s_front, xps_u16(p, addr + 14));
   if (!s_hud_edge) return;
   if (o->kind == OWNER_HUD_LEFT) m->x = -s_margin;
   if (o->kind == OWNER_HUD_RIGHT) m->x = s_margin;
@@ -383,7 +385,7 @@ static void draw_margins(Psx *p, int buf, uint32_t layer, int front, bool moved,
       if (page >= s_game->tile_pages) continue;
       uint32_t mode = xps_u32(p, s_game->tile_modes + (list * s_game->tile_pages + page) * 8u + 4);
       psx_scene_sprite(p, view, c * 16 - fx + mx, r * 16 - fy + my, 16, uv | clut << 16, mode, (t & 0x4000u) != 0,
-                       s_marks ? s_game->glow_tile(buf, layer, front, (uint16_t)clut) : 0);
+                       s_marks ? xps_glow_tile(buf, layer, front, (uint16_t)clut) : 0);
     }
 }
 

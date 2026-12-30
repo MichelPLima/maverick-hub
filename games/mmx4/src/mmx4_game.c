@@ -84,7 +84,7 @@ static void leave(void) {
 static void after_load(Psx *p, const uint8_t *side) {
   xps_view_after_load(p, side);
   xps_wheel_reset();
-  mmx4_rumble_reset();
+  xps_rumble_reset();
   mmx4_save_reset();
 }
 
@@ -110,7 +110,7 @@ static void set_view(Psx *p, int margin, bool mid, bool marks) {
   xps_wide_set(margin);
 }
 
-static void after_frame(Psx *p) { mmx4_rumble_after_frame(p); }
+static void after_frame(Psx *p) { xps_rumble_after_frame(p); }
 
 static PsxGame s_game = {
     .id = "mmx4",
@@ -127,7 +127,7 @@ static PsxGame s_game = {
     .wheel_select = xps_wheel_select,
     .wheel_draw = xps_wheel_draw,
     .place = place,
-    .rumble_set_enabled = mmx4_rumble_set_enabled,
+    .rumble_set_enabled = xps_rumble_set_enabled,
     .after_frame = after_frame,
     .save_init = mmx4_save_init,
     .save_set_auto = mmx4_save_set_auto,
@@ -146,6 +146,7 @@ static AppResult run(const AppRun *r) {
   s_game.gen_code = &mmx4_gen_code;
 #endif
   s_game.side_size = xps_view_side_size();
+  xps_rumble_game(&g_mmx4_rumble);
   return psx_app_run(&s_game, r);
 }
 

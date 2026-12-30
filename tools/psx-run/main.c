@@ -52,6 +52,7 @@
 
 #include "input/pad_script.h"
 #include "mmx4_glow.h"
+#include "mmx5_glow.h"
 #include "mmx4_install.h"
 #include "mmx5_install.h"
 #include "psx.h"
@@ -222,7 +223,7 @@ typedef struct Game {
   const ObjectList *lists;
 } Game;
 static const Game k_games[] = {{"SLUS_005.61", MMX4_CODE, mmx4_install, &g_mmx4_glow, k_mmx4_lists},
-                               {"SLUS_013.34", MMX5_CODE, mmx5_install, NULL, k_mmx5_lists}};
+                               {"SLUS_013.34", MMX5_CODE, mmx5_install, &g_mmx5_glow, k_mmx5_lists}};
 static const Game *s_game; /* NULL: outro disco ou um executável solto */
 
 /* --- mapa do brilho ------------------------------------------------------------- */
