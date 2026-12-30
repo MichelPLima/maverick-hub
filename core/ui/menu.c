@@ -3,6 +3,7 @@
 #include "menu.h"
 
 #include <math.h>
+#include <stdio.h>
 
 #include "input/input.h"
 #include "input/touch.h"
@@ -13,6 +14,15 @@
 static const char *const k_key_hint = "SETAS: escolher e mudar   ENTER: confirmar   ESC: voltar";
 static const char *const k_pad_hint = "DIRECIONAL: escolher e mudar   A: confirmar   B: voltar";
 static const char *const k_touch_hint = "TOQUE: escolher   DE NOVO: mudar   MENU: voltar";
+
+static const char *const k_read_key_hint = "SETAS: virar a página e rolar   ESC: voltar";
+static const char *const k_read_pad_hint = "DIRECIONAL: virar a página e rolar   B: voltar";
+static const char *const k_read_touch_hint = "TOQUE: avançar   À ESQUERDA: página anterior   MENU: voltar";
+
+static const char *read_hint_text(void) {
+  if (touch_used()) return k_read_touch_hint;
+  return hub_input_pad_used() ? k_read_pad_hint : k_read_key_hint;
+}
 
 static const char *hint_text(void) {
   if (touch_used()) return k_touch_hint;
@@ -38,6 +48,7 @@ void menu_reset(Menu *m) {
   m->cursor = 0;
   m->first = 0;
   m->touched = false;
+  m->reading = NULL;
   while (m->cursor < m->count && !selectable(&m->items[m->cursor])) m->cursor++;
 }
 
@@ -51,8 +62,103 @@ static int choice_count(const MenuItem *it) {
   return n;
 }
 
+/* --- leitura --------------------------------------------------------------------- */
+
+static int page_count(const MenuPage *pages) {
+  int n = 0;
+  while (pages[n].title) n++;
+  return n;
+}
+
+static void turn_page(Menu *m, int step) {
+  const int n = page_count(m->reading);
+  m->page = (m->page + step + n) % n;
+  m->line = m->last_line = 0;
+}
+
+static void read_handle(Menu *m, InputAction a) {
+  switch (a) {
+  case INPUT_ACTION_LEFT: turn_page(m, -1); break;
+  case INPUT_ACTION_RIGHT: turn_page(m, 1); break;
+  case INPUT_ACTION_UP:
+    if (m->line > 0) m->line--;
+    break;
+  case INPUT_ACTION_DOWN:
+    if (m->line < m->last_line) m->line++;
+    break;
+  case INPUT_ACTION_ACCEPT: /* o que falta da página e, depois, a seguinte */
+    if (m->line < m->last_line) m->line = m->last_line;
+    else turn_page(m, 1);
+    break;
+  case INPUT_ACTION_BACK:
+  case INPUT_ACTION_MENU:
+  case INPUT_ACTION_OPTIONS: m->reading = NULL; break;
+  default: break;
+  }
+}
+
+/* As linhas da página, já quebradas. */
+#define PAGE_LINES 96
+typedef struct PageLine {
+  const TextStyle *style;
+  char text[160];
+} PageLine;
+
+static int page_lines(const MenuPage *page, float s, float max_w, PageLine *out) {
+  int n = 0;
+  for (const MenuText *t = page->text; t->text; t++) {
+    if (t != page->text && n < PAGE_LINES) out[n++] = (PageLine){&theme_white, ""};
+    if (t->label && n < PAGE_LINES) {
+      out[n].style = &theme_gold;
+      theme_wrap_next(s, &theme_gold, tr(t->label), max_w, out[n].text, sizeof(out[n].text));
+      n++;
+    }
+    for (const char *p = tr(t->text); *p && n < PAGE_LINES; n++) {
+      out[n].style = &theme_white;
+      p = theme_wrap_next(s, &theme_white, p, max_w, out[n].text, sizeof(out[n].text));
+    }
+  }
+  return n;
+}
+
+static void read_draw(Menu *m, int fb_w, int fb_h) {
+  static PageLine lines[PAGE_LINES];
+  const MenuPage *page = &m->reading[m->page];
+  const float s = ui_scale(fb_h), line = video_font_height(s) + 3 * s, pad = 12 * s, title_h = line * 2.2f, foot_h = line * 1.8f;
+  const float w = fminf((float)fb_w - 8 * s, 460 * s), x = floorf(((float)fb_w - w) * 0.5f), max_w = w - pad * 2;
+  const int count = page_lines(page, s, max_w, lines);
+  const int fit = (int)floorf(((float)fb_h - 12 * s - pad * 2 - title_h - foot_h) / line);
+  const int rows = fit < 1 ? 1 : fit;
+  m->last_line = count > rows ? count - rows : 0;
+  if (m->line > m->last_line) m->line = m->last_line;
+  /* A mesma altura em todas as páginas que cabem: virar não faz o painel pular. */
+  const float h = pad * 2 + title_h + foot_h + line * (float)rows, y = floorf(((float)fb_h - h) * 0.5f), top = y + pad + title_h;
+
+  theme_shade((float)fb_w, (float)fb_h);
+  theme_panel(x, y, w, h, s, false, false);
+  video_draw_text_styled(x + pad, y + pad + 2 * s, s, &theme_chrome, tr(page->title));
+  char number[32];
+  snprintf(number, sizeof(number), "< %d/%d >", m->page + 1, page_count(m->reading));
+  video_draw_text_styled(x + w - pad - video_text_width_styled(s, &theme_gold, number), y + pad + 2 * s, s, &theme_gold, number);
+  theme_bar(x + pad, y + pad + line * 1.45f, max_w, 3 * s, s);
+  for (int i = 0; i < rows && m->line + i < count; i++)
+    video_draw_text_styled(x + pad, top + line * (float)i, s, lines[m->line + i].style, lines[m->line + i].text);
+  const float end = top + line * (float)rows, bob = (theme_ticks() / 300) % 2 ? s : 0;
+  if (m->line > 0) theme_arrow_v(x + w * 0.5f, top - 7 * s + bob, 5 * s, -1, 0xFFC040FFu);
+  if (m->line < m->last_line) theme_arrow_v(x + w * 0.5f, end + 6 * s - bob, 5 * s, 1, 0xFFC040FFu);
+  const float fy = end + 8 * s;
+  theme_bar(x + pad, fy, max_w, 3 * s, s);
+  theme_hint(x + pad, floorf((fy + 3 * s + y + h - pad - 7 * s) * 0.5f), s, tr(read_hint_text()));
+}
+
+/* --- lista ----------------------------------------------------------------------- */
+
 MenuResult menu_handle(Menu *m, InputAction a, const Options *o) {
   MenuResult r = {MENU_EVENT_NONE, NULL, NULL, 0};
+  if (m->reading) {
+    read_handle(m, a);
+    return r;
+  }
   if (!m->count) return r;
   const MenuItem *it = &m->items[m->cursor];
   switch (a) {
@@ -82,6 +188,9 @@ MenuResult menu_handle(Menu *m, InputAction a, const Options *o) {
     } else if (it->kind == MENU_ITEM_ACTION && a == INPUT_ACTION_ACCEPT) {
       r.event = MENU_EVENT_ACTION;
       r.action = it->action;
+    } else if (it->kind == MENU_ITEM_READ && a != INPUT_ACTION_LEFT) {
+      m->reading = it->pages;
+      m->page = m->line = m->last_line = 0;
     }
     break;
   case INPUT_ACTION_BACK:
@@ -164,6 +273,10 @@ static void layout(Menu *m, int fb_w, int fb_h, MenuLayout *L) {
 
 MenuResult menu_pointer(Menu *m, float px, float py, const Options *o, int fb_w, int fb_h) {
   MenuResult r = {MENU_EVENT_NONE, NULL, NULL, 0};
+  if (m->reading) {
+    read_handle(m, px < (float)fb_w / 3.0f ? INPUT_ACTION_LEFT : INPUT_ACTION_ACCEPT);
+    return r;
+  }
   MenuLayout L;
   layout(m, fb_w, fb_h, &L);
   if (px < L.x || px >= L.x + L.w || py < L.list_y || py >= L.list_y + L.line * (float)L.rows) return r;
@@ -179,6 +292,10 @@ MenuResult menu_pointer(Menu *m, float px, float py, const Options *o, int fb_w,
 }
 
 void menu_draw(Menu *m, const Options *o, int fb_w, int fb_h) {
+  if (m->reading) {
+    read_draw(m, fb_w, fb_h);
+    return;
+  }
   MenuLayout L;
   layout(m, fb_w, fb_h, &L);
   float s = L.s, line = L.line, pad = L.pad, x = L.x, y = L.y, w = L.w, h = L.h;
@@ -212,6 +329,10 @@ void menu_draw(Menu *m, const Options *o, int fb_w, int fb_h) {
     }
     const TextStyle *st = it->unavailable ? &theme_dim : &theme_white;
     video_draw_text_styled(x + pad + 12 * s, ty, s, st, tr(it->label));
+    if (it->kind == MENU_ITEM_READ) {
+      const char *v = tr("Ler");
+      video_draw_text_styled(x + w - pad - video_text_width_styled(s, st, v), ty, s, sel ? &theme_lcd_text : &theme_gold, v);
+    }
     if (it->kind == MENU_ITEM_CHOICE) {
       const char *v = tr(it->labels[choice_index(it, o)]);
       float vw = video_text_width_styled(s, st, v);

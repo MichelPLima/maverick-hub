@@ -1,8 +1,7 @@
 /* Ver mmx6_fix.h. */
 #include "mmx6_fix.h"
 
-#include <string.h>
-
+#include "mmx6_names.h"
 #include "mmx6_ram.h"
 
 const char *const mmx6_fix_names[MMX6_FIX_COUNT + 1] = {"reploids", "exit", "lives", "parts", "maps", "press", "dive", "shield", "blade", "falcon", "errors", "voices", "title", "fades", NULL};
@@ -13,22 +12,7 @@ static bool on(Mmx6Fix fix) { return (s_mask >> fix & 1u) != 0; }
 
 void mmx6_fix_set(uint32_t mask) { s_mask = mask; }
 
-bool mmx6_fix_parse(const char *text, uint32_t *mask) {
-  *mask = 0;
-  if (strcmp(text, "all") == 0) {
-    *mask = (1u << MMX6_FIX_COUNT) - 1u;
-    return true;
-  }
-  do {
-    const size_t n = strcspn(text, ",");
-    int i = 0;
-    while (mmx6_fix_names[i] && (strlen(mmx6_fix_names[i]) != n || strncmp(mmx6_fix_names[i], text, n) != 0)) i++;
-    if (!mmx6_fix_names[i]) return false;
-    *mask |= 1u << i;
-    text += n + (text[n] == ',');
-  } while (*text);
-  return true;
-}
+bool mmx6_fix_parse(const char *text, uint32_t *mask) { return mmx6_names_parse(mmx6_fix_names, text, mask); }
 
 /* --- Reploids -------------------------------------------------------------------- */
 
@@ -270,6 +254,7 @@ static void on_reset_map(Psx *p) {
 #define FN_CROUCH 0x80035D38u /* ação 0x1A: agachado (a0: jogador) */
 #define PRESS 0x800C4778u     /* o teto que desce: ligado, tipo */
 #define PRESS_KIND 2u
+#define LAST_PRESS_ZERO 0x80047224u /* 0x831 no original; o modo Reforma o muda (mmx6_numbers.c) */
 #define BUTTON_DOWN 8u
 /* As caixas do jogador em pé: metade da altura e quanto ficam abaixo do centro. */
 #define STAND_HALF 19
@@ -296,7 +281,7 @@ static bool press_ceiling(const Psx *p, int *y) {
   } else if (point == 2) {
     if (x >= 0x741 && x < 0x780) zero = 0x7D1;
     if (x >= 0x900 && x < 0xEC1) zero = 0x811;
-    if (x >= 0x1090 && x < 0x1781) zero = 0x831;
+    if (x >= 0x1090 && x < 0x1781) zero = xps_u16(p, LAST_PRESS_ZERO);
   }
   if (zero < 0) return false;
   *y = xps_s16(p, X6_LAYERS + 0xE) - xps_s16(p, X6_LAYERS + XPS_LAYER_SIZE + 0xE) + zero;

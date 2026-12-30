@@ -12,6 +12,7 @@
 #define MMX_CORE_THEME_H
 
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 
 #include "video/video.h"
@@ -64,6 +65,8 @@ extern const TextStyle theme_error;    /* vermelho */
  * usada. Linhas além de max_lines (0 = sem limite) são cortadas. */
 float theme_text_wrap(float x, float y, float scale, const TextStyle *st, const char *text, float max_w,
                       int max_lines);
+/* A primeira linha desse texto, em line. Devolve o resto dele ("": acabou). */
+const char *theme_wrap_next(float scale, const TextStyle *st, const char *text, float max_w, char *line, size_t size);
 
 /* Dica de rodapé: partes "TECLA: ação" separadas por três espaços, a tecla
  * em dourado e a ação em branco. */

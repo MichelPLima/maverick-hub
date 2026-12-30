@@ -83,7 +83,9 @@ set(PSX_HOOK_SOURCES games/common/xps_diff.c games/common/xps_glow.c games/commo
   games/mmx5/src/mmx5_diff.c games/mmx5/src/mmx5_engine.c games/mmx5/src/mmx5_glow.c
   games/mmx5/src/mmx5_wheel.c
   games/mmx6/src/mmx6_engine.c games/mmx6/src/mmx6_fix.c
-  games/mmx6/src/mmx6_magma.c games/mmx6/src/mmx6_wheel.c)
+  games/mmx6/src/mmx6_magma.c games/mmx6/src/mmx6_nightmare.c games/mmx6/src/mmx6_numbers.c
+  games/mmx6/src/mmx6_reform.c games/mmx6/src/mmx6_rescue.c games/mmx6/src/mmx6_rules.c
+  games/mmx6/src/mmx6_stages.c games/mmx6/src/mmx6_wheel.c)
 if(MMX_BUILD_TOOLS)
   add_executable(psx-run tools/psx-run/main.c ${PSX_HOOK_SOURCES})
   target_include_directories(psx-run PRIVATE games/common games/mmx4/src games/mmx5/src games/mmx6/src)
@@ -222,7 +224,7 @@ if(MMX_BUILD_GAMES)
     ${PSX_HOOK_SOURCES}
     games/mmx5/src/mmx5_game.c games/mmx5/src/mmx5_rumble.c games/mmx5/src/mmx5_save.c games/mmx5/src/mmx5_start.c
     games/mmx5/src/mmx5_training.c
-    games/mmx6/src/mmx6_game.c)
+    games/mmx6/src/mmx6_game.c games/mmx6/src/mmx6_notice.c games/mmx6/src/mmx6_pages.c)
   if(ANDROID)
     # O SDLActivity carrega libmain.so e chama SDL_main.
     add_library(maverick-hub SHARED ${MMX_APP_SOURCES})

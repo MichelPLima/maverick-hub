@@ -1078,11 +1078,12 @@ static bool training_restart(void) {
 }
 
 /* Itens do menu do jogo atual, na ordem: começo, seções do jogo e fim. */
-#define MENU_ITEM_MAX 96
+#define MENU_ITEM_MAX 128
+#define MENU_ITEM_SPARE 32 /* os do fim do menu e os que cada lado acrescenta */
 static int all_menu_items(MenuItem *out) {
   int n = 0;
   for (size_t i = 0; i < sizeof(k_menu_head) / sizeof(k_menu_head[0]); i++) out[n++] = k_menu_head[i];
-  for (int i = 0; i < g_game->menu_count && n < MENU_ITEM_MAX / 2; i++) out[n++] = g_game->menu[i];
+  for (int i = 0; i < g_game->menu_count && n < MENU_ITEM_MAX - MENU_ITEM_SPARE; i++) out[n++] = g_game->menu[i];
   for (size_t i = 0; i < sizeof(k_menu_tail) / sizeof(k_menu_tail[0]); i++) {
     if (k_menu_tail[i].key == g_music_key && !g_game->msu_set_enabled) continue;
     if (k_menu_tail[i].key == g_patch_key && on_disc()) {
@@ -1333,8 +1334,8 @@ static bool run_hub(Frontend *fe) {
           touch_pointer(&px, &py);
           host_drawable_size(&pw, &ph);
           r = menu_pointer(&menu, px, py, fe->eff, pw, ph);
-        } else if (actions[i] == INPUT_ACTION_MENU || actions[i] == INPUT_ACTION_OPTIONS ||
-                   actions[i] == INPUT_ACTION_PAUSE) {
+        } else if (!menu.reading && (actions[i] == INPUT_ACTION_MENU || actions[i] == INPUT_ACTION_OPTIONS ||
+                                     actions[i] == INPUT_ACTION_PAUSE)) {
           r.event = actions[i] == INPUT_ACTION_PAUSE ? MENU_EVENT_NONE : MENU_EVENT_BACK;
         } else {
           r = menu_handle(&menu, actions[i], fe->eff);

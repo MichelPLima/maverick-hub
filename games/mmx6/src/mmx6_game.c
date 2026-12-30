@@ -10,7 +10,11 @@
 
 #include "app/psx_game.h"
 #include "mmx6_install.h"
+#include "mmx6_nightmare.h"
+#include "mmx6_notice.h"
+#include "mmx6_pages.h"
 #include "mmx6_ram.h"
+#include "mmx6_reform.h"
 #include "mmx6_rom_toml.h"
 #include "xps_wheel.h"
 
@@ -22,14 +26,43 @@ static const char *const k_off_on[] = {"off", "on", NULL};
 static const char *const k_no_yes[] = {"Não", "Sim", NULL};
 static const char *const k_mode[] = {"original", "fixed", "reform", NULL};
 static const char *const k_mode_labels[] = {"Original", "Corrigido", "Reforma", NULL};
+/* na ordem de Mmx6NightmareWhen */
+static const char *const k_effects[] = {"armed", "always", "never", NULL};
+static const char *const k_effects_labels[] = {"Se tiver a arma", "Sempre", "Nunca", NULL};
 
 static const MenuItem k_menu[] = {
     {MENU_ITEM_HEADER, "Jogo", NULL, NULL, NULL, 0, 0, NULL},
     {MENU_ITEM_CHOICE, "Modo de jogo", "mmx6.mode", k_mode, k_mode_labels, 0, 0, NULL,
      "Corrigido: as mesmas fases, sem as injustiças. Reforma: também com fases refeitas."},
     {MENU_ITEM_HEADER, "No modo Reforma", NULL, NULL, NULL, 0, 0, NULL},
-    {MENU_ITEM_CHOICE, "Magma Area refeita", "mmx6.reform.magma", k_off_on, k_no_yes, 1, 0, NULL,
-     "Uma luta com o anel em vez de cinco, e o magma sobe à vista. Vale ao entrar na fase."},
+    {MENU_ITEM_READ, "O que muda: antes e agora", NULL, NULL, NULL, 0, 0, NULL,
+     "Cada fase e cada regra refeita, explicadas uma a uma. Só leitura.", mmx6_reform_pages},
+    {MENU_ITEM_CHOICE, "Amazon Area", "mmx6.reform.amazon", k_off_on, k_no_yes, 1, 0, NULL,
+     "Uma ilha no fosso largo da caverna e chão no fim da descida às cegas."},
+    {MENU_ITEM_CHOICE, "North Pole Area", "mmx6.reform.north", k_off_on, k_no_yes, 1, 0, NULL,
+     "Neve no lugar dos espinhos em dois fossos, e três passagens sempre abertas."},
+    {MENU_ITEM_CHOICE, "Magma Area", "mmx6.reform.magma", k_off_on, k_no_yes, 1, 0, NULL,
+     "Uma luta com o anel em vez de cinco, e o magma sobe à vista."},
+    {MENU_ITEM_CHOICE, "Recycle Lab", "mmx6.reform.recycle", k_off_on, k_no_yes, 1, 0, NULL,
+     "A prensa faz barulho e a tela treme antes de ela descer."},
+    {MENU_ITEM_CHOICE, "Central Museum", "mmx6.reform.museum", k_off_on, k_no_yes, 1, 0, NULL,
+     "Os portais levam primeiro às salas onde falta resgatar alguém."},
+    {MENU_ITEM_CHOICE, "Inami Temple", "mmx6.reform.inami", k_off_on, k_no_yes, 1, 0, NULL,
+     "A chuva não mata, os alvos caem mais cedo e há menos espinhos no teto."},
+    {MENU_ITEM_CHOICE, "Laser Institute", "mmx6.reform.laser", k_off_on, k_no_yes, 1, 0, NULL,
+     "Área secreta: um piso só para os dois Reploids entre espinhos."},
+    {MENU_ITEM_CHOICE, "Secret Lab 2", "mmx6.reform.labs", k_off_on, k_no_yes, 1, 0, NULL,
+     "Rota do Zero: agachado, dá para se abrigar da última prensa."},
+    {MENU_ITEM_CHOICE, "Resgate justo", "mmx6.reform.rescue", k_off_on, k_no_yes, 1, 0, NULL,
+     "O vírus demora a agarrar o Reploid, e vencer um infectado o traz de volta."},
+    {MENU_ITEM_CHOICE, "Nightmare com escolha", "mmx6.reform.nightmare", k_off_on, k_no_yes, 1, 0, NULL,
+     "Aviso de cada efeito, almas em dobro sob ele e um escuro menos escuro."},
+    {MENU_ITEM_CHOICE, "O Nightmare aparece", "mmx6.reform.effects", k_effects, k_effects_labels, 0, 0, NULL,
+     "Com a opção de cima ligada. A arma é a da fase que causa o efeito."},
+    {MENU_ITEM_CHOICE, "Chefes", "mmx6.reform.bosses", k_off_on, k_no_yes, 1, 0, NULL,
+     "High Max sente o tiro carregado; seis chefes com a vida acertada."},
+    {MENU_ITEM_CHOICE, "Ranks PA e UH mais perto", "mmx6.reform.ranks", k_off_on, k_no_yes, 1, 0, NULL,
+     "2000 e 4000 almas em vez de 5000 e 9999."},
     {MENU_ITEM_HEADER, "Nos modos Corrigido e Reforma", NULL, NULL, NULL, 0, 0, NULL},
     {MENU_ITEM_CHOICE, "Reploids voltam", "mmx6.fix.reploids", k_off_on, k_no_yes, 1, 0, NULL,
      "Quem morreu ou foi infectado está lá de novo quando a fase recomeça."},
@@ -80,7 +113,13 @@ static void set_mode(const Options *o) {
   const char *mode = options_get(o, "mmx6.mode", "original");
   const bool reform = strcmp(mode, "reform") == 0;
   mmx6_fix_set(reform || strcmp(mode, "fixed") == 0 ? mask : 0);
-  mmx6_magma_set_enabled(reform && options_get_bool(o, "mmx6.reform.magma", true));
+  uint32_t parts = 0;
+  for (int i = 0; i < MMX6_REFORM_COUNT; i++) {
+    snprintf(key, sizeof(key), "mmx6.reform.%s", mmx6_reform_names[i]);
+    if (options_get_bool(o, key, true)) parts |= 1u << i;
+  }
+  mmx6_reform_set(reform ? parts : 0);
+  mmx6_nightmare_set_when((Mmx6NightmareWhen)options_get_choice(o, "mmx6.reform.effects", k_effects, MMX6_NIGHTMARE_ARMED));
 }
 
 static void set_hud(const Options *o) {
@@ -152,6 +191,12 @@ static bool place(const Psx *p, char *text, size_t n) {
   return true;
 }
 
+/* Por cima do jogo: o aviso do Nightmare e a roda de armas. */
+static void draw_over(const Psx *p) {
+  mmx6_notice_draw(p);
+  xps_wheel_draw(p);
+}
+
 static PsxGame s_game = {
     .id = "mmx6",
     .title = "Mega Man X6",
@@ -165,7 +210,7 @@ static PsxGame s_game = {
     .wheel_enabled = xps_wheel_enabled,
     .wheel_update = xps_wheel_update,
     .wheel_select = xps_wheel_select,
-    .wheel_draw = xps_wheel_draw,
+    .wheel_draw = draw_over,
     .place = place,
 };
 

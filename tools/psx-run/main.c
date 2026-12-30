@@ -42,7 +42,7 @@
  *     --hud center         com --wide, o HUD no lugar original
  *     --difficulty nome    a opção mmx4.difficulty ou mmx5.difficulty
  *     --fix all|nome[,nome...]  correções do X6 (games/mmx6/src/mmx6_fix.h)
- *     --reform magma       fases refeitas do X6 (games/mmx6/src/mmx6_magma.h)
+ *     --reform all|nome[,nome...]  partes refeitas do X6 (games/mmx6/src/mmx6_reform.h)
  *     --watch endereço[,endereço...]  escreve os bytes a cada mudança
  *     --trace endereço[,endereço...]  escreve cada chamada (a0 a a3, ra); com
  *                          --native, só as que passam pelo laço
@@ -570,7 +570,7 @@ int main(int argc, char **argv) {
   const char *disc_path = NULL, *patch = NULL, *patch_cache = NULL, *load = NULL, *coverage = NULL;
   long frames = 600, hash_every = 0, compare_from = 0, compared = 0;
   bool native = false, compare = false, disc_hash = false;
-  uint32_t fixes = 0;
+  uint32_t fixes = 0, reforms = 0;
   int result = 0;
   Psx *p = (Psx *)calloc(1, sizeof(Psx));
   if (!p) return 1;
@@ -612,7 +612,7 @@ int main(int argc, char **argv) {
     else if (!strcmp(a, "--trace")) ok = parse_trace(v);
     else if (!strcmp(a, "--difficulty")) xps_diff_set(v);
     else if (!strcmp(a, "--fix")) ok = mmx6_fix_parse(v, &fixes), mmx6_fix_set(fixes);
-    else if (!strcmp(a, "--reform")) ok = strcmp(v, "magma") == 0, mmx6_magma_set_enabled(ok);
+    else if (!strcmp(a, "--reform")) ok = mmx6_reform_parse(v, &reforms), mmx6_reform_set(reforms);
     else if (!strcmp(a, "--hud")) xps_view_set_hud_edge(strcmp(v, "center") != 0);
     else if (!strcmp(a, "--wav")) ok = (s_wav = fs_fopen(v, "wb")) != NULL;
     else if (!strcmp(a, "--log")) {

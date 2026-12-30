@@ -21,7 +21,19 @@ typedef enum MenuItemKind {
   MENU_ITEM_CHOICE, /* valor de uma opção, mudado com esquerda e direita */
   MENU_ITEM_ACTION, /* devolve o id ao confirmar */
   MENU_ITEM_HEADER, /* título de seção, não selecionável */
+  MENU_ITEM_READ,   /* abre páginas de texto no lugar da lista */
 } MenuItemKind;
+
+/* Uma página de leitura: rótulos e textos, terminados por um de text NULL.
+ * Rola quando não cabe. */
+typedef struct MenuText {
+  const char *label, *text;
+} MenuText;
+
+typedef struct MenuPage {
+  const char *title;
+  const MenuText *text;
+} MenuPage;
 
 typedef struct MenuItem {
   MenuItemKind kind;
@@ -38,6 +50,8 @@ typedef struct MenuItem {
   const char *unavailable;
   /* Explicação mostrada no rodapé quando o item está escolhido. */
   const char *help;
+  /* Leitura: as páginas, terminadas por uma de título NULL. */
+  const MenuPage *pages;
 } MenuItem;
 
 typedef struct Menu {
@@ -53,6 +67,11 @@ typedef struct Menu {
    * toque cair no mesmo item. Mantido pelo menu. */
   int first;
   bool touched;
+  /* Leitura aberta: as páginas do item, a que está à vista, a primeira linha
+   * dela na tela e a última que pode ser a primeira. NULL: a lista. Enquanto
+   * está aberta, voltar e o botão de menu só a fecham. */
+  const MenuPage *reading;
+  int page, line, last_line;
 } Menu;
 
 typedef enum MenuEvent {

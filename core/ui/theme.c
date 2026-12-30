@@ -176,51 +176,40 @@ void theme_arrow_v(float cx, float tip_y, float size, int dir, uint32_t rgba) {
   }
 }
 
-float theme_text_wrap(float x, float y, float scale, const TextStyle *st, const char *text, float max_w,
-                      int max_lines) {
-  char line[512];
+const char *theme_wrap_next(float scale, const TextStyle *st, const char *text, float max_w, char *line, size_t size) {
   size_t n = 0;
-  int lines = 0;
-  float lh = video_font_height(scale);
   const char *p = text;
-  while (*p) {
+  line[0] = 0;
+  while (*p && *p != '\n') {
     /* Próxima palavra, com o espaço antes dela. */
     const char *w = p;
     while (*w == ' ') w++;
     const char *e = w;
     while (*e && *e != ' ' && *e != '\n') e++;
-    char trial[512];
-    size_t tn = n;
-    memcpy(trial, line, n);
-    if (n && tn < sizeof(trial) - 1) trial[tn++] = ' ';
-    size_t wl = (size_t)(e - w);
-    if (tn + wl >= sizeof(trial)) wl = sizeof(trial) - 1 - tn;
-    memcpy(trial + tn, w, wl);
-    tn += wl;
-    trial[tn] = 0;
-    if (n && video_text_width_styled(scale, st, trial) > max_w) {
+    const size_t gap = n ? 1 : 0, room = size - 1 - n;
+    size_t len = (size_t)(e - w);
+    if (gap + len > room) len = room > gap ? room - gap : 0;
+    if (gap && room) line[n] = ' ';
+    memcpy(line + n + (room ? gap : 0), w, len);
+    const size_t end = n + (room ? gap : 0) + len;
+    line[end] = 0;
+    if (n && video_text_width_styled(scale, st, line) > max_w) {
       line[n] = 0;
-      if (max_lines && lines >= max_lines) return (float)lines * lh;
-      video_draw_text_styled(x, y + (float)lines * lh, scale, st, line);
-      lines++;
-      n = 0;
-      memcpy(line, w, wl);
-      n = wl;
-    } else {
-      memcpy(line, trial, tn);
-      n = tn;
+      return w;
     }
+    n = end;
     p = e;
-    if (*p == '\n') {
-      line[n] = 0;
-      if (!(max_lines && lines >= max_lines)) video_draw_text_styled(x, y + (float)lines * lh, scale, st, line);
-      lines++;
-      n = 0;
-      p++;
-    }
   }
-  if (n && !(max_lines && lines >= max_lines)) {
-    line[n] = 0;
+  return *p == '\n' ? p + 1 : p;
+}
+
+float theme_text_wrap(float x, float y, float scale, const TextStyle *st, const char *text, float max_w,
+                      int max_lines) {
+  char line[512];
+  int lines = 0;
+  const float lh = video_font_height(scale);
+  while (*text && !(max_lines && lines >= max_lines)) {
+    text = theme_wrap_next(scale, st, text, max_w, line, sizeof(line));
     video_draw_text_styled(x, y + (float)lines * lh, scale, st, line);
     lines++;
   }
