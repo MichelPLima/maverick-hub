@@ -131,6 +131,10 @@ void ppu_sprite_limit_set(bool on);
  * as mesmas flags. */
 void ppu_skip_set(bool on);
 
+/* true (padrão): cada linha é decodificada de uma vez. false: o caminho
+ * original, pixel a pixel. A imagem é a mesma; serve de referência no teste. */
+void ppu_fast_set(bool on);
+
 /* 120 fps: grava os registradores de cada linha e o OAM de cada quadro. */
 #include <stdbool.h>
 struct Ppu;

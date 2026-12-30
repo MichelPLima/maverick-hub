@@ -47,6 +47,14 @@
  * linha desenha todos os sprites que a tocam, e não só os 32 primeiros e 34
  * tiles. As flags de excesso ($213E: rangeOver e timeOver) continuam
  * calculadas como no original, para o jogo ler o mesmo valor.
+ *
+ * Sexta mudança (velocidade): os registradores não mudam no meio de uma linha,
+ * então cada plano de fundo é decodificado uma vez por linha, de tile em tile,
+ * e as telas principal e secundária são montadas por plano (ppu_fastSpan). O
+ * original faz tudo isso por pixel, e de novo a cada prioridade. A imagem e os
+ * mapas saem iguais: tests/snes/test_ppu.c compara os dois caminhos. O original
+ * continua valendo para os modos 2, 4, 5, 6 e 7, a cor direta e a alta
+ * resolução, e para tudo com ppu_fast_set(false).
  */
 #include <stddef.h>
 #include <stdio.h>
@@ -370,8 +378,11 @@ static int ppu_getPixelForMode7(Ppu* ppu, int x, int layer, bool priority);
 static bool ppu_getWindowState(Ppu* ppu, int layer, int x);
 static void ppu_evaluateSprites(Ppu* ppu, int line);
 static uint16_t ppu_getVramRemap(Ppu* ppu);
+static void ppu_drawSpan(Ppu* ppu, int x0, int x1, int line);
+static void ppu_fastInit(void);
 
 Ppu* ppu_init(Snes* snes) {
+  ppu_fastInit();
   Ppu* ppu = malloc(sizeof(Ppu));
   ppu->snes = snes;
   ppu_setPixelOutputFormat(ppu, ppu_pixelOutputFormatBGRX);
@@ -763,9 +774,7 @@ static void ppu_renderLine(Ppu* ppu, int line) {
   curObjGlow = glowObjLine;
   curObjEntry = objEntryLine;
   curObjOffset = 0;
-  for(int x = 0; x < 256; x++) {
-    ppu_handlePixel(ppu, x, line);
-  }
+  ppu_drawSpan(ppu, 0, 256, line);
   if(wideLineExtra > 0) {
     // bordas do widescreen: sprites sem limite nas bordas, os do original no centro
     int e = wideLineExtra;
@@ -785,8 +794,8 @@ static void ppu_renderLine(Ppu* ppu, int line) {
     curObjGlow = wideObjGlow;
     curObjEntry = wideObjEntry;
     curObjOffset = e;
-    for(int x = -e; x < 0; x++) ppu_handlePixel(ppu, x, line);
-    for(int x = 256; x < 256 + e; x++) ppu_handlePixel(ppu, x, line);
+    ppu_drawSpan(ppu, -e, 0, line);
+    ppu_drawSpan(ppu, 256, 256 + e, line);
     curObjPixel = ppu->objPixelBuffer;
     curObjPriority = ppu->objPriorityBuffer;
     curObjGlow = glowObjLine;
@@ -1075,6 +1084,313 @@ static int ppu_getPixelForBgLayer(Ppu* ppu, int x, int y, int layer, bool priori
   }
   // return cgram index, or 0 if transparent, palette number in bits 10-8 for 8-color layers
   return pixel == 0 ? 0 : paletteSize * paletteNum + pixel;
+}
+
+// ---- uma linha de cada vez ------------------------------------------------
+
+// Um pixel já escolhido: índice da CGRAM (8 bits), o plano nos bits 8 a 10 (0-3
+// planos de fundo, 4 ou 6 sprites, 5 fundo) e a prioridade nos bits 12 e 13. O
+// índice nunca é 0 num pixel desenhado, então 0 é transparente.
+#define FAST_BACKDROP (5 << 8)
+
+static bool fastOn = true;
+static uint8_t fastSpread[2][256][8]; // [1]: tile espelhado; os 8 bits de um byte, um por coluna
+static uint8_t fastBright[16][32]; // cor de 5 bits com o brilho aplicado
+
+void ppu_fast_set(bool on) { fastOn = on; }
+
+static void ppu_fastInit(void) {
+  for(int v = 0; v < 256; v++) {
+    for(int i = 0; i < 8; i++) {
+      fastSpread[0][v][i] = (v >> (7 - i)) & 1;
+      fastSpread[1][v][i] = (v >> i) & 1;
+    }
+  }
+  for(int b = 0; b < 16; b++) {
+    for(int c = 0; c < 32; c++) fastBright[b][c] = ((c << 3) | (c >> 2)) * b / 15;
+  }
+}
+
+static bool ppu_fastLine(const Ppu* ppu) {
+  if(!fastOn || ppu->pseudoHires) return false;
+  return ppu->mode == 0 || ppu->mode == 1 || (ppu->mode == 3 && !ppu->directColor);
+}
+
+// Os 8 pixels do plano a partir de (x, y) do mapa, com x múltiplo de 8; o mesmo
+// cálculo de ppu_getPixelForBgLayer. Devolve 0 se são todos transparentes, ou o
+// bit da prioridade deles (1 << prioridade).
+static int ppu_fastTile(const Ppu* ppu, int layer, int x, int y, uint16_t* out) {
+  const BgLayer* bg = &ppu->bgLayer[layer];
+  int tileBits = bg->bigTiles ? 4 : 3;
+  int tileHighBit = bg->bigTiles ? 0x200 : 0x100;
+  uint16_t tilemapAdr = bg->tilemapAdr + (((y >> tileBits) & 0x1f) << 5 | ((x >> tileBits) & 0x1f));
+  if((x & tileHighBit) && bg->tilemapWider) tilemapAdr += 0x400;
+  if((y & tileHighBit) && bg->tilemapHigher) tilemapAdr += bg->tilemapWider ? 0x800 : 0x400;
+  uint16_t tile = ppu->vram[tilemapAdr & 0x7fff];
+  int row = (tile & 0x8000) ? 7 - (y & 0x7) : (y & 0x7);
+  int tileNum = tile & 0x3ff;
+  if(bg->bigTiles) {
+    if(((bool) (x & 8)) ^ ((bool) (tile & 0x4000))) tileNum += 1;
+    if(((bool) (y & 8)) ^ ((bool) (tile & 0x8000))) tileNum += 0x10;
+  }
+  int bitDepth = bitDepthsPerMode[ppu->mode][layer];
+  int adr = bg->tileAdr + ((tileNum & 0x3ff) * 4 * bitDepth) + row;
+  uint64_t planes = 0;
+  int any = 0;
+  for(int i = 0; i < bitDepth; i += 2) {
+    uint16_t plane = ppu->vram[(adr + i * 4) & 0x7fff];
+    if(plane == 0) continue;
+    any = 1;
+    uint64_t low, high;
+    memcpy(&low, fastSpread[(tile >> 14) & 1][plane & 0xff], 8);
+    memcpy(&high, fastSpread[(tile >> 14) & 1][plane >> 8], 8);
+    planes |= (low << i) | (high << (i + 1));
+  }
+  if(!any) {
+    memset(out, 0, 8 * sizeof(uint16_t));
+    return 0;
+  }
+  uint8_t pixels[8];
+  memcpy(pixels, &planes, 8);
+  int palette = (tile & 0x1c00) >> 10;
+  if(ppu->mode == 0) palette += 8 * layer;
+  int priority = (tile >> 13) & 1;
+  // com 8 bits por pixel a paleta não entra no índice da CGRAM
+  int base = (bitDepth > 4 ? 0 : palette << bitDepth) | layer << 8 | priority << 12;
+  for(int i = 0; i < 8; i++) out[i] = pixels[i] ? (uint16_t) (base + pixels[i]) : 0;
+  return 1 << priority;
+}
+
+// O plano de fundo nas colunas x0 a x1 - 1 da tela. Devolve as prioridades que
+// aparecem (1 << prioridade).
+static int ppu_fastBg(const Ppu* ppu, int layer, int x0, int x1, int line, uint16_t* out) {
+  const BgLayer* bg = &ppu->bgLayer[layer];
+  bool margin = x0 < 0 || x0 >= 256;
+  if(margin && (((wideMarginHide | wideSparse) >> layer) & 1)) {
+    memset(out, 0, (size_t) (x1 - x0) * sizeof(uint16_t));
+    return 0;
+  }
+  int mosaic = bg->mosaicEnabled && ppu->mosaicSize > 1 ? ppu->mosaicSize : 0;
+  int y = line;
+  if(mosaic) y -= (y - ppu->mosaicStartLine) % mosaic;
+  y = (y + bg->vScroll) & 0x3ff;
+  int seen = 0;
+  if(!margin && !mosaic) {
+    uint16_t tiles[33 * 8];
+    int fine = bg->hScroll & 7;
+    for(int i = 0; i < 33; i++) {
+      seen |= ppu_fastTile(ppu, layer, (bg->hScroll - fine + i * 8) & 0x3ff, y, tiles + i * 8);
+    }
+    memcpy(out, tiles + fine, 256 * sizeof(uint16_t));
+    return seen;
+  }
+  bool figure = wideRangeTo[layer] > wideRangeFrom[layer];
+  uint16_t tile[8];
+  int key = -1;
+  for(int x = x0; x < x1; x++) {
+    if(margin && figure) {
+      int mx = (x + bg->hScroll) & 0x1ff;
+      if(mx < wideRangeFrom[layer] || mx >= wideRangeTo[layer]) {
+        out[x - x0] = 0;
+        continue;
+      }
+    }
+    int lx = margin && !figure ? ppu_wideFillX(layer, x) : x;
+    if(mosaic) lx -= ((lx % mosaic) + mosaic) % mosaic;
+    lx = (lx + bg->hScroll) & 0x3ff;
+    if(lx >> 3 != key) {
+      key = lx >> 3;
+      seen |= ppu_fastTile(ppu, layer, lx & ~7, y, tile);
+    }
+    out[x - x0] = tile[lx & 7];
+  }
+  return seen;
+}
+
+// O que uma linha já calculou, para a tela principal e a secundária.
+typedef struct FastSpan {
+  int x0, count, line;
+  uint16_t pixels[5][256]; // planos de fundo e sprites
+  int seen[5]; // prioridades presentes; -1: ainda não calculado
+  uint16_t pass[6][256]; // 0xffff fora da janela, 0 dentro; [5] é a da cor
+  bool passDone[6];
+} FastSpan;
+
+static const uint16_t* ppu_fastWindow(Ppu* ppu, FastSpan* span, int layer) {
+  uint16_t* pass = span->pass[layer];
+  if(!span->passDone[layer]) {
+    span->passDone[layer] = true;
+    if(!ppu->windowLayer[layer].window1enabled && !ppu->windowLayer[layer].window2enabled) {
+      memset(pass, 0xff, (size_t) span->count * sizeof(uint16_t));
+      return pass;
+    }
+    for(int i = 0; i < span->count; i++) pass[i] = ppu_getWindowState(ppu, layer, span->x0 + i) ? 0 : 0xffff;
+  }
+  return pass;
+}
+
+static void ppu_fastLayer(Ppu* ppu, FastSpan* span, int layer) {
+  if(span->seen[layer] >= 0) return;
+  uint16_t* out = span->pixels[layer];
+  if(layer < 4) {
+    span->seen[layer] = ppu_fastBg(ppu, layer, span->x0, span->x0 + span->count, span->line, out);
+    return;
+  }
+  int seen = 0;
+  const uint8_t* pixel = curObjPixel + span->x0 + curObjOffset;
+  const uint8_t* priority = curObjPriority + span->x0 + curObjOffset;
+  for(int i = 0; i < span->count; i++) {
+    if(pixel[i] == 0) {
+      out[i] = 0;
+      continue;
+    }
+    // sprites com paleta abaixo de 0xc0 são o plano 6
+    out[i] = (uint16_t) (pixel[i] | (pixel[i] < 0xc0 ? 6 : 4) << 8 | priority[i] << 12);
+    seen |= 1 << priority[i];
+  }
+  span->seen[layer] = seen;
+}
+
+// A tela principal ou a secundária (sub): do plano de trás para o da frente.
+static void ppu_fastScreen(Ppu* ppu, FastSpan* span, bool sub, uint16_t* restrict out) {
+  int count = span->count;
+  for(int i = 0; i < count; i++) out[i] = FAST_BACKDROP;
+  int actMode = ppu->mode == 1 && ppu->bg3priority ? 8 : ppu->mode;
+  for(int k = layerCountPerMode[actMode] - 1; k >= 0; k--) {
+    int layer = layersPerMode[actMode][k];
+    if(!(sub ? ppu->layer[layer].subScreenEnabled : ppu->layer[layer].mainScreenEnabled)) continue;
+    int priority = prioritysPerMode[actMode][k];
+    ppu_fastLayer(ppu, span, layer);
+    if(!((span->seen[layer] >> priority) & 1)) continue;
+    const uint16_t* restrict in = span->pixels[layer];
+    const WindowLayer* window = &ppu->windowLayer[layer];
+    if((sub ? ppu->layer[layer].subScreenWindowed : ppu->layer[layer].mainScreenWindowed) &&
+       (window->window1enabled || window->window2enabled)) {
+      const uint16_t* restrict pass = ppu_fastWindow(ppu, span, layer);
+      for(int i = 0; i < count; i++) {
+        uint16_t p = in[i] & pass[i];
+        out[i] = p != 0 && (p >> 12) == priority ? p : out[i];
+      }
+    } else {
+      for(int i = 0; i < count; i++) {
+        uint16_t p = in[i];
+        out[i] = p != 0 && (p >> 12) == priority ? p : out[i];
+      }
+    }
+  }
+}
+
+static int ppu_fastClamp(int c) { return c < 0 ? 0 : c > 31 ? 31 : c; }
+
+// O mesmo que ppu_handlePixel em cada x de x0 a x1 - 1.
+static void ppu_fastSpan(Ppu* ppu, int x0, int x1, int line) {
+  FastSpan span;
+  uint16_t screen[256];
+  uint32_t color[256]; // R, G e B em bytes, com o brilho
+  int count = x1 - x0;
+  const uint8_t* bright = fastBright[ppu->brightness & 15];
+  if(ppu->forcedBlank) {
+    for(int i = 0; i < count; i++) screen[i] = FAST_BACKDROP;
+    memset(color, 0, sizeof(color));
+  } else {
+    span.x0 = x0;
+    span.count = count;
+    span.line = line;
+    for(int i = 0; i < 5; i++) span.seen[i] = -1;
+    for(int i = 0; i < 6; i++) span.passDone[i] = false;
+    ppu_fastScreen(ppu, &span, false, screen);
+    bool anyMath = false;
+    bool math[8] = {false}; // por plano (o 6, sprites de paleta baixa, nunca)
+    if(ppu->preventMathMode != 3) {
+      for(int i = 0; i < 6; i++) {
+        math[i] = ppu->mathEnabled[i];
+        anyMath = anyMath || math[i];
+      }
+    }
+    if(!anyMath && ppu->clipMode == 0) {
+      for(int i = 0; i < count; i++) {
+        uint16_t c = ppu->cgram[screen[i] & 0xff];
+        color[i] = (uint32_t) bright[c & 0x1f] | (uint32_t) bright[(c >> 5) & 0x1f] << 8 | (uint32_t) bright[(c >> 10) & 0x1f] << 16;
+      }
+    } else {
+      uint16_t second[256];
+      if(anyMath && ppu->addSubscreen) ppu_fastScreen(ppu, &span, true, second);
+      // janela da cor: [0] fora dela, [1] dentro
+      const uint16_t* pass = ppu_fastWindow(ppu, &span, 5);
+      bool clip[2] = {ppu->clipMode == 3 || ppu->clipMode == 1, ppu->clipMode == 3 || ppu->clipMode == 2};
+      bool prevent[2] = {ppu->preventMathMode == 1, ppu->preventMathMode == 2};
+      int sign = ppu->subtractColor ? -1 : 1;
+      for(int i = 0; i < count; i++) {
+        int inside = pass[i] == 0;
+        bool clipped = clip[inside];
+        uint16_t c = clipped ? 0 : ppu->cgram[screen[i] & 0xff];
+        int r = c & 0x1f, g = (c >> 5) & 0x1f, b = (c >> 10) & 0x1f;
+        if(math[(screen[i] >> 8) & 7] && !prevent[inside]) {
+          int r2 = ppu->fixedColorR, g2 = ppu->fixedColorG, b2 = ppu->fixedColorB;
+          bool half = ppu->halfColor && !clipped;
+          if(ppu->addSubscreen) {
+            if(((second[i] >> 8) & 7) != 5) {
+              uint16_t c2 = ppu->cgram[second[i] & 0xff];
+              r2 = c2 & 0x1f;
+              g2 = (c2 >> 5) & 0x1f;
+              b2 = (c2 >> 10) & 0x1f;
+            } else {
+              half = false;
+            }
+          }
+          r = ppu_fastClamp((r + sign * r2) >> half);
+          g = ppu_fastClamp((g + sign * g2) >> half);
+          b = ppu_fastClamp((b + sign * b2) >> half);
+        }
+        color[i] = (uint32_t) bright[r] | (uint32_t) bright[g] << 8 | (uint32_t) bright[b] << 16;
+      }
+    }
+  }
+  if(line >= 1 && line <= 239) {
+    size_t at = (size_t) ((line - 1) * PPU_WIDE_MAX_WIDTH + x0 + wideLineExtra);
+    if(wideLineExtra > 0) {
+      for(int i = 0; i < count; i++) wideImage[at + i] = color[i] | 0xff000000u;
+      if(x0 >= 0 && x0 < 256) {
+        memset(wideKeep + at, 0, (size_t) count);
+      } else {
+        for(int i = 0; i < count; i++) {
+          int layer = (screen[i] >> 8) & 7;
+          wideKeep[at + i] = (layer == 4 || layer == 6 || layer == 2) && wideObjKeep[x0 + i + wideLineExtra];
+        }
+      }
+    }
+    if(glowOn) {
+      for(int i = 0; i < count; i++) {
+        int layer = (screen[i] >> 8) & 7;
+        glowMap[at + i] = layer == 4 || layer == 6 ? curObjGlow[x0 + i + curObjOffset] : 0;
+      }
+    }
+    if(layersOn) {
+      for(int i = 0; i < count; i++) {
+        int layer = (screen[i] >> 8) & 7;
+        layerMap[at + i] = layer < 4 ? (uint8_t) ((layer + 1) | (screen[i] >> 12 ? 0x40 : 0)) :
+          layer == 5 ? 0 : (uint8_t) (0x80 | curObjEntry[x0 + i + curObjOffset]);
+        colorMap[at + i] = (uint8_t) screen[i];
+      }
+    }
+  }
+  if(x0 < 0 || x0 >= 256) return;
+  int row = (line - 1) + (ppu->evenFrame ? 0 : 239);
+  uint8_t* out = &ppu->pixelBuffer[row * 2048 + x0 * 8 + ppu->pixelOutputFormat];
+  for(int i = 0; i < count; i++, out += 8) {
+    out[0] = out[4] = (uint8_t) (color[i] >> 16);
+    out[1] = out[5] = (uint8_t) (color[i] >> 8);
+    out[2] = out[6] = (uint8_t) color[i];
+  }
+}
+
+// As colunas x0 a x1 - 1 de uma linha: o 4:3 inteiro ou uma das margens.
+static void ppu_drawSpan(Ppu* ppu, int x0, int x1, int line) {
+  if(ppu_fastLine(ppu)) {
+    ppu_fastSpan(ppu, x0, x1, line);
+    return;
+  }
+  for(int x = x0; x < x1; x++) ppu_handlePixel(ppu, x, line);
 }
 
 static void ppu_calculateMode7Starts(Ppu* ppu, int y) {
