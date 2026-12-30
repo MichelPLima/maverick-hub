@@ -1,5 +1,18 @@
 # Estado atual
 
+**30/12/2026: o X6 entrou no hub, com o modo Corrigido** (branch `feat/mmx6`, criada da `feat/mmx5`, commits locais, sem push). O disco USA v1.1 roda com código recompilado, igual ao interpretador nas 23 áreas testadas, com X e Zero. O menu do X6 tem "Modo de jogo: Original / Corrigido" (começa em Original) e uma opção para cada correção:
+
+- Reploid morto ou infectado volta quando a fase recomeça; Exit Stage em qualquer fase; no mínimo 2 vidas por fase; um espaço para peça desde o rank D;
+- Secret Lab 1 e 2 com passagem para o X sem peça nem armadura;
+- soltar o baixo debaixo da prensa não mata mais; soltar o ataque interrompe o Sentsuizan do Zero;
+- Guard Shell sem dano repetido, desligada por padrão porque o erro ajuda o jogador.
+
+Também há carregamento rápido, a mesma opção do X4 e do X5. O estudo está em docs/context/mmx6-problemas.md; os endereços, os ganchos e os testes, em docs/context/mmx6-motor.md. Os endereços vêm em boa parte da pesquisa de acediez (X6 Tweaks), que precisa de crédito no lançamento.
+
+Ainda não foi feito: ninguém jogou o X6 no hub do começo ao fim (os testes foram por fase, sem janela); widescreen, 120 fps, roda de armas, treino e salvamento automático não existem no X6; não há APK com ele. A pausa ainda diz "You can quit if already cleared", mesmo com a saída livre. A `feat/mmx5` avançou depois da criação desta branch e precisa entrar aqui.
+
+Próximo passo: o usuário jogar o modo Corrigido e dizer o que sente falta; depois, a Magma Area refeita, como prova da reforma.
+
 **29/12/2026: o X4 entrou no hub** (branch `feat/mmx4`, commits locais, sem push). É o primeiro jogo de PlayStation: console e recompilador próprios, sem BIOS, com as melhorias dos outros jogos que se aplicam a ele. Roda no desktop, no emulador do Android e no Odin (testado sem janela); ainda não foi jogado nele nem até o fim. O resumo está em "X4 no hub", no fim de "Feito"; o motor, em docs/context/mmx4-motor.md. O APK com os quatro jogos (29/12, 20:12) foi instalado no Odin às 20:15, com o aval do usuário, e o disco está na pasta Download de lá.
 
 **24/12/2026, 22h: as cinco sugestões de melhoria estão prontas nos três jogos** (branch `feat/mmx3`, commits locais, sem push). Modo Original / Remaster no hub, roda de armas, seis lugares de save com rebobinar, remapear botões com vibração, e treino de chefes. O resumo está em "Cinco melhorias de 24/12", no fim de "Feito". APK novo (21:59) testado no emulador e instalado no Odin às 22:07, com o aval do usuário (ainda não aberto lá).

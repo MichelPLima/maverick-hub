@@ -1,0 +1,12 @@
+# Disco base do Mega Man X6 (X6).
+# O disco não vai para o repositório: o usuário o fornece e o hub confere o hash.
+
+[rom]
+title = "Mega Man X6 (USA) (v1.1)"
+region = "USA"
+revision = 1
+format = "bin"     # setores crus de 2352 bytes, uma faixa
+size = 599985792   # bytes (255.096 setores)
+sha256 = "91ef53c12c3a3eb3362d51d524d3f83cd4ff8e68bf2d2ad6c5c8ea4e0310d318"
+head_sha256 = "99e1b7d96176623e8b8280eb385a63d06934e7984828071e96e9024983ca443e" # primeiro MiB
+serial = "SLUS-01395"

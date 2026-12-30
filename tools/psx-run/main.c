@@ -41,6 +41,7 @@
  *                          subtipo e o que ele é para o brilho)
  *     --hud center         com --wide, o HUD no lugar original
  *     --difficulty nome    a opção mmx4.difficulty ou mmx5.difficulty
+ *     --fix all|nome[,nome...]  correções do X6 (games/mmx6/src/mmx6_fix.h)
  *     --watch endereço[,endereço...]  escreve os bytes a cada mudança
  *     --trace endereço[,endereço...]  escreve cada chamada (a0 a a3, ra); com
  *                          --native, só as que passam pelo laço
@@ -54,6 +55,7 @@
 #include "mmx4_glow.h"
 #include "mmx4_install.h"
 #include "mmx5_install.h"
+#include "mmx6_install.h"
 #include "psx.h"
 #include "psx_disc.h"
 #include "psx_gen.h"
@@ -197,6 +199,12 @@ extern const PsxGenCode mmx5_gen_code;
 #else
 #define MMX5_CODE NULL
 #endif
+#ifdef MMX6_HAS_GEN
+extern const PsxGenCode mmx6_gen_code;
+#define MMX6_CODE &mmx6_gen_code
+#else
+#define MMX6_CODE NULL
+#endif
 
 /* Listas de objetos do jogo, para --objects. */
 typedef struct ObjectList {
@@ -214,6 +222,8 @@ static const ObjectList k_mmx5_lists[] = {
     {0x09A0A0, 0x09A1F8, "jogador"}, {0x0C6A10, 0x0C9310, "item"},    {0x0D1E70, 0x0D1F28, "montaria"},
     {0x0D1F40, 0x0D4F40, "misc"},    {0, 0, NULL}};
 
+static const ObjectList k_mmx6_lists[] = {{0, 0, NULL}};
+
 typedef struct Game {
   const char *exe;
   const PsxGenCode *code;
@@ -222,7 +232,8 @@ typedef struct Game {
   const ObjectList *lists;
 } Game;
 static const Game k_games[] = {{"SLUS_005.61", MMX4_CODE, mmx4_install, &g_mmx4_glow, k_mmx4_lists},
-                               {"SLUS_013.34", MMX5_CODE, mmx5_install, NULL, k_mmx5_lists}};
+                               {"SLUS_013.34", MMX5_CODE, mmx5_install, NULL, k_mmx5_lists},
+                               {"SLUS_013.95", MMX6_CODE, mmx6_install, NULL, k_mmx6_lists}};
 static const Game *s_game; /* NULL: outro disco ou um executável solto */
 
 /* --- mapa do brilho ------------------------------------------------------------- */
@@ -557,6 +568,7 @@ int main(int argc, char **argv) {
   const char *disc_path = NULL, *patch = NULL, *patch_cache = NULL, *load = NULL, *coverage = NULL;
   long frames = 600, hash_every = 0, compare_from = 0, compared = 0;
   bool native = false, compare = false, disc_hash = false;
+  uint32_t fixes = 0;
   int result = 0;
   Psx *p = (Psx *)calloc(1, sizeof(Psx));
   if (!p) return 1;
@@ -597,6 +609,7 @@ int main(int argc, char **argv) {
     else if (!strcmp(a, "--watch")) ok = parse_watch(v);
     else if (!strcmp(a, "--trace")) ok = parse_trace(v);
     else if (!strcmp(a, "--difficulty")) xps_diff_set(v);
+    else if (!strcmp(a, "--fix")) ok = mmx6_fix_parse(v, &fixes), mmx6_fix_set(fixes);
     else if (!strcmp(a, "--hud")) xps_view_set_hud_edge(strcmp(v, "center") != 0);
     else if (!strcmp(a, "--wav")) ok = (s_wav = fs_fopen(v, "wb")) != NULL;
     else if (!strcmp(a, "--log")) {

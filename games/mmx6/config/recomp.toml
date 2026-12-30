@@ -1,0 +1,27 @@
+# Regras da recompilação do X6 (tools/recompiler/psx_recomp.py).
+
+[recomp]
+prefix = "mmx6"
+files = 48          # em quantos arquivos dividir o C gerado
+
+# Rotinas que ficam no interpretador.
+exclude = []
+
+[[recomp.version]]
+name = "usa"
+exe = "SLUS_013.95"
+exe_sha256 = "dd4bea378ac7ad5266d9b44f779097f3bbfe473eac31703566dec5495e6a1046"
+# Onde fica o código. Antes dele estão as tabelas dos switches e depois os dados.
+text = ["800122A4", "8006D5CC"]
+
+# Código que o jogo troca com a partida andando. No começo do arquivo há uma
+# tabela com o setor (contado do próprio arquivo) e o tamanho de cada um.
+[[recomp.version.overlays]]
+file = "ROCK_X6.BIN"
+count = 0x3B
+# A partir de qual overlay, em que endereço. Quem carrega é 0x80016858
+# (número, endereço); os números vêm das tabelas em 0x8006DB78 (fases),
+# 0x8006D9EC e 0x8006DC50 (história).
+bases = [[0x00, ["801EA000"]],   # do personagem
+         [0x02, ["800E9860"]],   # fases e telas
+         [0x21, ["800FA000"]]]   # chefes e o que muda com o ponto da história (fase 0xB)
